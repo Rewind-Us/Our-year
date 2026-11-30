@@ -1,0 +1,19 @@
+"""올해 우리는 API 서버.
+
+실행: uvicorn app.main:app --reload  (server/ 폴더에서)
+문서: http://127.0.0.1:8000/docs
+"""
+
+from fastapi import FastAPI
+
+from app.config import get_settings
+
+settings = get_settings()
+
+app = FastAPI(title="올해 우리는 API", version="0.1.0")
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    """서버가 살아 있는지 확인해요. 설정 값은 응답에 넣지 않아요."""
+    return {"status": "ok"}
