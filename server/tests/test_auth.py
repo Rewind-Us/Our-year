@@ -173,3 +173,20 @@ def test_jwks_key_provider_finds_key_by_kid(monkeypatch):
 
     assert verifier.key_provider._client.uri == f"{ISSUER}/.well-known/jwks.json"
     assert verifier.verify(make_token()).email == "friend@example.com"
+
+
+def test_jwks_connection_failure_is_503_not_401(monkeypatch):
+    # 공개 키 서버에 연결이 안 되면 토큰이 잘못된 게 아니므로 401(로그아웃) 대신 503을 보내요.
+    def fail(self):
+        raise jwt.PyJWKClientConnectionError("connection refused")
+
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fail)
+    verifier = build_verifier(Settings(_env_file=None, supabase_url=SUPABASE_URL))
+    app.dependency_overrides[get_token_verifier] = lambda: verifier
+    try:
+        response = TestClient(app).get("/me", headers=auth_header(make_token()))
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "auth_unavailable"
