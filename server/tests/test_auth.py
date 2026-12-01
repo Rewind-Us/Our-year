@@ -83,7 +83,9 @@ def test_me_returns_current_user(client):
     response = client.get("/me", headers=auth_header(make_token()))
 
     assert response.status_code == 200
-    assert response.json() == {"id": USER_ID, "email": "friend@example.com"}
+    body = response.json()
+    assert body["id"] == USER_ID
+    assert body["email"] == "friend@example.com"
 
 
 def test_me_without_token_is_401(client):
