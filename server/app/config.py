@@ -1,7 +1,7 @@
 """서버 설정.
 
 값은 환경 변수나 server/.env 파일에서 읽어요. 항목 목록은 .env.example에 있어요.
-Supabase 실제 연결은 다음 PR에서 하고, 지금은 값을 읽어 두는 자리만 만들어요.
+로그인 토큰 확인은 SUPABASE_URL(필수)과 SUPABASE_JWT_SECRET(예전 방식 프로젝트만)을 써요.
 """
 
 from functools import lru_cache
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     # 키는 SecretStr로 감싸서 로그나 오류 메시지에 그대로 찍히지 않게 해요.
     supabase_anon_key: SecretStr | None = None
     supabase_service_role_key: SecretStr | None = None
+    # 예전(HS256) 서명 방식 프로젝트에서만 채워요. 새 방식은 비워 두면 공개 키(JWKS)로 확인해요.
+    supabase_jwt_secret: SecretStr | None = None
 
 
 @lru_cache
