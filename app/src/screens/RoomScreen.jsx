@@ -1,0 +1,174 @@
+import * as Clipboard from 'expo-clipboard';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { getRoom } from '../api/endpoints';
+import Avatar from '../components/Avatar';
+import Button from '../components/Button';
+import { FormMessage } from '../components/FieldGroup';
+import Screen from '../components/Screen';
+import { inviteLink } from '../invite/pendingInvite';
+import { clearActiveRoom } from '../rooms/roomStore';
+import { color, radius, space } from '../theme';
+
+// 03 방 대기
+// 방 정보를 GET /rooms/{id}로 불러오고, 친구가 들어올 때까지 3초마다 다시 확인해요.
+const POLL_MS = 3000;
+
+export default function RoomScreen({ navigation, route }) {
+  const { roomId } = route.params;
+  const [room, setRoom] = useState(route.params.room || null);
+  const [message, setMessage] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      let timer = null;
+      const load = async () => {
+        try {
+          const data = await getRoom(roomId);
+          if (!alive) return;
+          setRoom(data);
+          setMessage('');
+          if (data.members.length < data.capacity) timer = setTimeout(load, POLL_MS);
+        } catch (error) {
+          if (!alive) return;
+          if (error.code === 'room_not_found' || error.code === 'not_room_member') {
+            // 없어졌거나 내가 참여자가 아닌 방이에요. 기억해 둔 방을 지우고 다시 확인하지 않아요.
+            await clearActiveRoom();
+            setMessage('이 방을 찾을 수 없어요. 홈에서 새 방을 만들어 주세요.');
+            return;
+          }
+          setMessage(error.code === 'network_error' ? '서버에 연결하지 못했어요. 다시 확인하고 있어요.' : error.message);
+          timer = setTimeout(load, POLL_MS);
+        }
+      };
+      load();
+      return () => {
+        alive = false;
+        if (timer) clearTimeout(timer);
+      };
+    }, [roomId]),
+  );
+
+  const back = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+  };
+
+  if (!room) {
+    return (
+      <Screen onBack={back}>
+        <View style={styles.loading}>
+          <ActivityIndicator color={color.text} accessibilityLabel="방을 불러오는 중" />
+        </View>
+        <FormMessage>{message}</FormMessage>
+      </Screen>
+    );
+  }
+
+  const me = room.members.find((m) => m.is_me) || room.members[0];
+  const friend = room.members.find((m) => !m.is_me);
+  const joined = Boolean(friend);
+
+  const copy = async () => {
+    await Clipboard.setStringAsync(room.invite_code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const share = () => {
+    const link = inviteLink(room.invite_code);
+    Share.share({
+      message: `올해 우리는에서 같이 보낸 순간을 찾아봐요.\n초대 코드: ${room.invite_code}\n${link}`,
+    }).catch(() => {});
+  };
+
+  return (
+    <Screen
+      onBack={back}
+      eyebrow={joined ? '둘 다 모였어요' : '방을 만들었어요.'}
+      title={joined ? `${friend.nickname || '친구'}님이\n들어왔어요` : '친구를\n기다리고 있어요'}
+      footer={
+        <View style={styles.footer}>
+          <Button label="링크 공유" variant="outline" onPress={share} style={styles.half} />
+          <Button
+            label="사진 고르기"
+            onPress={() => navigation.navigate('Select', { roomId })}
+            disabled={!joined}
+            style={styles.half}
+          />
+        </View>
+      }
+    >
+      <View style={styles.card}>
+        <View style={styles.person}>
+          <Avatar name={me?.nickname} size={72} />
+          <Text style={styles.name}>{me?.nickname || '나'}</Text>
+        </View>
+        <View style={styles.lines}>
+          <View style={[styles.line, styles.lineSolid]} />
+          <View style={[styles.line, joined ? styles.lineSolid : styles.lineDashed]} />
+        </View>
+        <View style={styles.person}>
+          {joined ? <Avatar name={friend.nickname} size={72} /> : <Avatar dashed size={72} label="＋" />}
+          <Text style={[styles.name, !joined && styles.muted]}>{joined ? friend.nickname : '대기 중'}</Text>
+        </View>
+      </View>
+
+      <View style={styles.codeBox}>
+        <Text style={styles.codeLabel}>초대 코드</Text>
+        <Text style={styles.code} adjustsFontSizeToFit numberOfLines={1}>{room.invite_code}</Text>
+        <View style={styles.codeFoot}>
+          <Text style={styles.codeNote}>
+            {joined ? '이제 각자 사진을 고르면 돼요.' : '친구가 들어오면 사진을 고를 수 있어요.'}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={copy} style={styles.copy}>
+            <Text style={styles.copyText}>{copied ? '복사됨' : '복사'}</Text>
+          </Pressable>
+        </View>
+      </View>
+      <FormMessage>{message}</FormMessage>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  card: {
+    marginTop: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 26,
+    paddingHorizontal: 22,
+    borderRadius: radius.card,
+    borderWidth: 1.5,
+    borderColor: color.text,
+  },
+  person: { alignItems: 'center', gap: 10 },
+  name: { fontSize: 14, fontWeight: '700', color: color.text },
+  muted: { color: color.muted },
+  lines: { flex: 1, flexDirection: 'row', marginHorizontal: space.sm, marginBottom: 30 },
+  line: { flex: 1, borderTopWidth: 1.5 },
+  lineSolid: { borderColor: color.text },
+  lineDashed: { borderColor: color.dashedLight, borderStyle: 'dashed' },
+  codeBox: {
+    marginTop: 12,
+    paddingVertical: 20,
+    paddingHorizontal: 22,
+    borderRadius: radius.card,
+    backgroundColor: color.soft,
+    borderWidth: 1.5,
+    borderColor: color.text,
+    gap: 6,
+  },
+  codeLabel: { fontSize: 14, color: color.subtle },
+  code: { fontSize: 44, fontWeight: '900', letterSpacing: 4, lineHeight: 50, color: color.text },
+  codeFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
+  codeNote: { flex: 1, fontSize: 13, color: color.subtle },
+  copy: { height: 44, justifyContent: 'center', paddingLeft: space.md },
+  copyText: { fontSize: 16, fontWeight: '700', color: color.text },
+  footer: { flexDirection: 'row', gap: 10 },
+  half: { flex: 1 },
+});

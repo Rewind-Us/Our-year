@@ -11,6 +11,25 @@
     "web": {
       "output": "single",
       "favicon": "./assets/heart-clay.png"
-    }
+    },
+    "scheme": "ouryear",
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "고른 사진에서 친구와 같이 보낸 순간을 찾는 데 써요."
+      }
+    },
+    "plugins": [
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "고른 사진에서 친구와 같이 보낸 순간을 찾는 데 써요.",
+          "savePhotosPermission": false,
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      "expo-notifications",
+      "expo-image"
+    ]
   }
 }
