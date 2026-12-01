@@ -32,6 +32,7 @@
 | KAN-24 | 로그인 확인. 앱이 Supabase Auth로 로그인하고, 서버는 `Authorization: Bearer` 토큰의 서명과 만료를 확인해 `GET /me`로 현재 사용자를 돌려줘요. 토큰 없음이나 위조는 401이에요. | [server/README.md](../server/README.md#로그인-확인-방식) |
 | KAN-25 | 약관 동의와 닉네임 저장. 첫 DB 테이블 `profiles`, `consents`(SQL은 `server/migrations/`). `POST /me/consents`로 이용약관, 개인정보(필수)와 알림(선택) 동의를 버전과 함께 쌓아 기록하고, `PATCH /me`로 닉네임(1~20자)을 저장해요. `GET /me`의 `needs_consent`, `needs_profile`로 앱이 다음 화면을 정해요. 사진 분석 동의는 방마다 사진 제출에서 받아요. | [server/README.md](../server/README.md#내-정보와-약관-동의-appmepy) |
 | KAN-26 | 방 만들기와 초대 코드로 참여하기. `POST /rooms`로 방과 8자 초대 코드를 만들고, `GET /invites/{코드}`로 로그인 전에도 초대 미리보기(만든 사람 닉네임, 자리)를 보여 줘요. `POST /rooms/{id}/join`으로 친구가 들어와요. 정원은 설정값 `ROOM_CAPACITY`(첫 베타 2명)이고 방마다 저장해요. `GET /rooms/{id}`는 참여자만 볼 수 있어요. 참여 세션 대신 로그인 토큰으로 참여자를 확인해요. | [server/README.md](../server/README.md#방과-초대-approomspy) |
+| KAN-27 | Expo 앱 뼈대. 예시 데이터 웹 프로토타입은 `app/demo/`로 옮겨 개발용 화면 목록에서 열 수 있게 두고, 와이어프레임 01~07 화면 이동 구조(자리표시 화면), 공통 컴포넌트와 테마 파일, 서버 호출 함수(`app/src/api/client.js`)를 만들었어요. iOS와 웹 번들 빌드, 브라우저에서 01부터 07까지 이동을 확인했어요. 아이폰 Expo Go 확인은 남았어요. | [app/README.md](../app/README.md) |
 
 프런트의 초대, 분석, 친구의 응답은 예시 데이터로 동작해요. 실제 친구 참여, 기기 사진 접근, 서버 연결과 회고 저장은 연동할 작업이에요. 팀원이 웹앱에서 처음 막히는 단계, 잘못 연결된 장면, 회고를 친구에게 보내고 싶은지를 보고 수정한 뒤 다시 확인해요.
 

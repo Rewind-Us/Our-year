@@ -1,24 +1,65 @@
 # app
 
-올해 우리는의 잇기 웹 프로토타입이에요. 친구 초대부터 사진 선택, 시연용 분석, 내 사진 공개, 같은 순간 확인, 공동 회고까지 휴대폰 브라우저에서 체험할 수 있어요.
+올해 우리는 모바일 앱이에요. Expo(React Native)로 만들고, 개발 중에는 아이폰의 Expo Go에서 확인해요.
 
-Node.js 22.13 이상 또는 24 LTS를 사용해요.
+지금은 와이어프레임 01~07 화면 이동 구조만 있어요. 각 화면은 자리표시 화면이고, 실제 화면은 KAN-28부터 하나씩 만들어요.
+
+## 실행하기
+
+Node.js 22.13 이상 또는 24 LTS를 사용해요. 아이폰에는 앱스토어에서 Expo Go를 설치해요.
 
 ```bash
 cd app
 npm ci
-npm run web
+npx expo start
 ```
 
-터미널에 표시되는 주소로 열어요. 정적 웹 빌드는 `npm run build:web`을 실행하면 `app/dist/`에 나와요. 이 폴더를 로컬 정적 서버에서 열 수 있어요.
+터미널에 나오는 QR 코드를 아이폰 카메라로 찍으면 Expo Go에서 열려요. 컴퓨터와 아이폰이 같은 와이파이에 있어야 해요. 같은 와이파이를 쓸 수 없으면 `npx expo start --tunnel`로 열어요.
 
-## 확인할 수 있는 흐름
+브라우저로 빠르게 볼 때는 `npm run web`을 써요.
 
-1. 홈에서 잇기를 누르고 예시 방에 들어가요. 예시 사진 10장 이상을 골라 제출해요.
-2. 친구 제출과 분석은 시연용 응답으로 진행돼요. 내 사진 공개를 승인하고 서로 찍은 사진을 확인해요.
-3. 후보가 여러 개면 하나씩 확인해요. 다른 순간이거나 내 사진을 보여 주지 않으면 그 후보만 빠지고, 확인한 순간이 하나라도 있으면 공동 회고가 열려요. 분석 실패 화면은 주소 뒤에 `?demo=analysis_failed`를 붙여 확인해요.
-4. 회고를 한 번 만들면 같은 페이지가 열린 동안 홈의 내 회고에서 다시 볼 수 있어요.
+## 서버 주소
 
-`linkingDemo.js`가 방, 후보와 회고에 대한 예시 응답을 제공해요. 실제 초대 링크, 사진첩 접근, 서버 분석과 저장은 연결 전이에요. 시연 사진은 생성된 이미지이며 실제 개인 사진은 업로드되지 않아요.
+`.env.example`을 `.env`로 복사하고 `EXPO_PUBLIC_API_URL`을 적어요. 아이폰에서 내 컴퓨터의 서버에 붙을 때는 `localhost` 대신 컴퓨터의 내부 IP(예: `http://192.168.0.12:8000`)를 적어요. `.env`는 커밋하지 않아요.
 
-정식 앱에서는 사건 묶기, 임베딩과 개인 후보 고르기를 기기에서 처리해요. 기기용 모델 파일은 `ml/on-device/`를 참고해요.
+## 폴더 구조
+
+```
+app/
+├── App.jsx                    # 앱 시작점, 화면 이동 구조를 감싸요
+├── src/
+│   ├── theme.js               # 색, 글자, 간격. 디자인이 나오면 이 파일만 고쳐요
+│   ├── config.js              # 서버 주소
+│   ├── api/client.js          # 서버 호출. 로그인 토큰을 붙이고 오류 코드를 읽어요
+│   ├── components/            # Button, Header, Screen 같은 공통 컴포넌트
+│   ├── navigation/
+│   │   ├── routes.js          # 와이어프레임 화면 목록과 화면끼리 이어지는 버튼
+│   │   └── RootNavigator.jsx  # 화면 이동 구조
+│   └── screens/               # 화면. 아직 만들지 않은 화면은 PlaceholderScreen이 보여 줘요
+├── demo/                      # 예전 웹 체험판(KAN-8). 화면 목록에서 열어요
+└── .env.example
+```
+
+## 화면 만들기
+
+1. `src/screens/`에 화면 파일을 만들어요. 공통 틀은 `Screen`, 버튼은 `Button`을 써요.
+2. `src/navigation/routes.js`에서 해당 화면의 `component`에 만든 화면을 넣어요.
+3. 개발 중에는 화면 오른쪽 위 「화면 목록」으로 원하는 화면에 바로 갈 수 있어요.
+
+## 서버 호출
+
+```js
+import { api, ApiError } from './src/api/client';
+
+try {
+  const room = await api.post('/rooms', {});
+  // room.invite_code, room.members ... 필드 이름은 서버와 같은 snake_case예요
+} catch (error) {
+  if (error instanceof ApiError && error.code === 'room_full') {
+    // 꽉 찬 방 안내
+  }
+}
+```
+
+- 로그인 토큰은 `setTokenProvider`로 등록한 함수에서 가져와 `Authorization: Bearer` 헤더에 붙여요. 로그인 작업(KAN-28)에서 연결해요.
+- 서버 오류는 `error.code`(예: `invite_not_found`, `room_full`)로 구분해요. 서버에 닿지 못하면 `network_error`예요.
