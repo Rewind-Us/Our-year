@@ -1,234 +1,234 @@
 {
-  "awaitingSubmission": {
+  "awaiting_submission": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "awaiting_submission",
-      "jobId": null,
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "awaiting_submission",
+      "job_id": null,
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "pending"
+          "user_id": "p-b",
+          "submission_status": "pending"
         }
       ]
     }
   },
   "analyzing": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "analyzing",
-      "jobId": "job-demo",
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "analyzing",
+      "job_id": "job-demo",
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "submitted"
+          "user_id": "p-b",
+          "submission_status": "submitted"
         }
       ]
     },
     "job": {
-      "jobId": "job-demo",
+      "job_id": "job-demo",
       "status": "processing"
     }
   },
-  "awaitingVisibility": {
+  "awaiting_visibility": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "reviewing",
-      "jobId": "job-demo",
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "reviewing",
+      "job_id": "job-demo",
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "submitted"
+          "user_id": "p-b",
+          "submission_status": "submitted"
         }
       ]
     },
     "job": {
-      "jobId": "job-demo",
+      "job_id": "job-demo",
       "status": "succeeded"
     },
     "candidates": {
       "items": [
         {
-          "candidateId": "event-demo",
-          "candidateStatus": "awaiting_visibility",
-          "viewerOwnedPhotos": [
+          "candidate_id": "event-demo",
+          "candidate_status": "awaiting_visibility",
+          "viewer_owned_photos": [
             {
-              "photoId": "photo-a-03",
-              "capturedAt": "2026-12-14T10:20:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-a-03/preview"
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
             }
           ],
-          "viewerVisibility": "pending",
-          "partnerVisibility": "pending"
+          "viewer_visibility": "pending",
+          "partner_visibility": "pending"
         }
       ]
     }
   },
-  "awaitingConfirmation": {
+  "awaiting_confirmation": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "reviewing",
-      "jobId": "job-demo",
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "reviewing",
+      "job_id": "job-demo",
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "submitted"
+          "user_id": "p-b",
+          "submission_status": "submitted"
         }
       ]
     },
     "candidates": {
       "items": [
         {
-          "candidateId": "event-demo",
-          "candidateStatus": "awaiting_confirmation",
+          "candidate_id": "event-demo",
+          "candidate_status": "awaiting_confirmation",
           "photos": [
             {
-              "participantId": "p-a",
-              "photoId": "photo-a-03",
-              "capturedAt": "2026-12-14T10:20:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-a-03/preview"
+              "user_id": "p-a",
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
             },
             {
-              "participantId": "p-b",
-              "photoId": "photo-b-07",
-              "capturedAt": "2026-12-14T10:21:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-b-07/preview"
+              "user_id": "p-b",
+              "photo_id": "photo-b-07",
+              "captured_at": "2026-12-14T10:21:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"
             }
           ],
-          "viewerConfirmation": "same_moment",
-          "partnerConfirmation": "pending"
+          "viewer_confirmation": "same_moment",
+          "partner_confirmation": "pending"
         }
       ]
     }
   },
   "ready": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "recap_ready",
-      "jobId": "job-demo",
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "recap_ready",
+      "job_id": "job-demo",
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "submitted"
+          "user_id": "p-b",
+          "submission_status": "submitted"
         }
       ]
     },
     "candidates": {
       "items": [
         {
-          "candidateId": "event-demo",
-          "candidateStatus": "confirmed",
+          "candidate_id": "event-demo",
+          "candidate_status": "confirmed",
           "photos": [
             {
-              "participantId": "p-a",
-              "photoId": "photo-a-03",
-              "capturedAt": "2026-12-14T10:20:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-a-03/preview"
+              "user_id": "p-a",
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
             },
             {
-              "participantId": "p-b",
-              "photoId": "photo-b-07",
-              "capturedAt": "2026-12-14T10:21:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-b-07/preview"
+              "user_id": "p-b",
+              "photo_id": "photo-b-07",
+              "captured_at": "2026-12-14T10:21:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"
             }
           ],
-          "viewerConfirmation": "same_moment",
-          "partnerConfirmation": "same_moment"
+          "viewer_confirmation": "same_moment",
+          "partner_confirmation": "same_moment"
         }
       ]
     },
     "recap": {
-      "roomId": "room-demo",
+      "room_id": "room-demo",
       "items": [
         {
-          "candidateId": "event-demo",
-          "eventDate": "2026-12-14",
+          "candidate_id": "event-demo",
+          "event_date": "2026-12-14",
           "photos": [
             {
-              "participantId": "p-a",
-              "photoId": "photo-a-03",
-              "capturedAt": "2026-12-14T10:20:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-a-03/preview"
+              "user_id": "p-a",
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
             },
             {
-              "participantId": "p-b",
-              "photoId": "photo-b-07",
-              "capturedAt": "2026-12-14T10:21:00+09:00",
-              "previewUrl": "/rooms/room-demo/photos/photo-b-07/preview"
+              "user_id": "p-b",
+              "photo_id": "photo-b-07",
+              "captured_at": "2026-12-14T10:21:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"
             }
           ]
         }
       ]
     }
   },
-  "noCandidates": {
+  "no_candidates": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "no_candidates",
-      "jobId": "job-demo",
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "no_candidates",
+      "job_id": "job-demo",
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "submitted"
+          "user_id": "p-b",
+          "submission_status": "submitted"
         }
       ]
     },
     "job": {
-      "jobId": "job-demo",
+      "job_id": "job-demo",
       "status": "succeeded"
     },
     "candidates": {
       "items": []
     }
   },
-  "analysisFailed": {
+  "analysis_failed": {
     "room": {
-      "roomId": "room-demo",
-      "viewerId": "p-a",
-      "roomStatus": "analysis_failed",
-      "jobId": "job-demo",
-      "participants": [
+      "id": "room-demo",
+      "viewer_id": "p-a",
+      "status": "analysis_failed",
+      "job_id": "job-demo",
+      "members": [
         {
-          "id": "p-a",
-          "submissionStatus": "submitted"
+          "user_id": "p-a",
+          "submission_status": "submitted"
         },
         {
-          "id": "p-b",
-          "submissionStatus": "submitted"
+          "user_id": "p-b",
+          "submission_status": "submitted"
         }
       ]
     },
     "job": {
-      "jobId": "job-demo",
+      "job_id": "job-demo",
       "status": "failed",
       "error": {
         "code": "ANALYSIS_FAILED",

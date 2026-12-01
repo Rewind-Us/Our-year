@@ -97,13 +97,23 @@ def _get_or_create_profile(session: Session, user_id: str) -> Profile:
     return profile
 
 
-def _build_me(session: Session, user: CurrentUser) -> MeResponse:
-    profile = session.get(Profile, user.id)
-    latest = _latest_consents(session, user.id)
-    needs_consent = not all(
+def _needs_consent(latest: dict[str, Consent]) -> bool:
+    return not all(
         (row := latest.get(kind)) is not None and row.agreed and row.policy_version == CURRENT_POLICY_VERSION
         for kind in REQUIRED_CONSENTS
     )
+
+
+def onboarding_state(session: Session, user_id: str) -> tuple[bool, bool]:
+    """(needs_consent, needs_profile). 방 API가 "동의와 닉네임을 마쳤는지" 확인할 때도 써요."""
+    profile = session.get(Profile, user_id)
+    return _needs_consent(_latest_consents(session, user_id)), profile is None or profile.nickname is None
+
+
+def _build_me(session: Session, user: CurrentUser) -> MeResponse:
+    profile = session.get(Profile, user.id)
+    latest = _latest_consents(session, user.id)
+    needs_consent = _needs_consent(latest)
     nickname = profile.nickname if profile else None
     return MeResponse(
         id=user.id,

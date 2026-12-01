@@ -1,0 +1,263 @@
+"""방(room) API: 방 만들기, 초대 미리보기, 초대 코드로 참여, 방 조회.
+
+방은 친구와 같이 쓰는 공간이에요. 정원은 설정값 ROOM_CAPACITY(첫 베타는 2명)이고, 방을 만들 때 방마다 저장해요. 흐름은 이래요.
+
+    우경: POST /rooms                    → 방과 초대 코드 "K7Q2-MX9P"가 생겨요. 우경은 1번 자리.
+    우경: 초대 링크를 민지에게 보내요(링크 안에 초대 코드).
+    민지: GET /invites/K7Q2-MX9P         → 로그인 전에도 "우경님이 초대했어요" 미리보기(02.5).
+    민지: 로그인, 동의, 닉네임
+    민지: POST /rooms/{id}/join          → 민지는 2번 자리. 방이 꽉 찼어요.
+    둘 다: GET /rooms/{id}               → 참여자 두 명과 방 상태.
+
+방을 만들거나 들어가려면 약관 동의와 닉네임을 먼저 마쳐야 해요(GET /me의 두 값이 false).
+사진 분석 동의는 방마다 사진 제출 API에서 받아요.
+"""
+
+import secrets
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth import CurrentUser, get_current_user
+from app.config import Settings, get_settings
+from app.db import get_session
+from app.me import onboarding_state
+from app.models import INVITE_CODE_LENGTH, Profile, Room, RoomMember
+
+# 헷갈리는 글자(0과 O, 1과 I와 L)를 뺀 31글자. 8자리면 경우의 수가 약 8,500억 개라 맞혀서 들어오기 어려워요.
+INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+OWNER_SEAT = 1
+
+router = APIRouter(tags=["rooms"])
+
+CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+
+# --- 초대 코드 ---
+
+
+def new_invite_code() -> str:
+    return "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
+
+
+def normalize_invite_code(raw: str) -> str | None:
+    """사람이 입력한 코드를 저장 형태로 바꿔요. "k7q2-mx9p", "K7Q2 MX9P" → "K7Q2MX9P". 형식이 틀리면 None."""
+    code = raw.strip().upper().replace("-", "").replace(" ", "")
+    if len(code) != INVITE_CODE_LENGTH or any(ch not in INVITE_CODE_ALPHABET for ch in code):
+        return None
+    return code
+
+
+def display_invite_code(code: str) -> str:
+    """ "K7Q2MX9P" → "K7Q2-MX9P" (읽고 따라 치기 쉽게 4자씩)."""
+    return f"{code[:4]}-{code[4:]}"
+
+
+# --- 요청과 응답 모양 ---
+
+
+class MemberState(BaseModel):
+    user_id: str
+    nickname: str | None
+    seat: int = Field(description="1은 방을 만든 사람, 2부터는 들어온 순서")
+    is_me: bool
+    joined_at: datetime
+
+
+class RoomResponse(BaseModel):
+    id: str
+    status: str
+    invite_code: str
+    capacity: int
+    viewer_id: str
+    members: list[MemberState]
+    created_at: datetime
+
+
+class InvitePreview(BaseModel):
+    room_id: str
+    invite_code: str
+    owner_nickname: str | None
+    member_count: int
+    capacity: int
+    is_full: bool
+
+
+class JoinRequest(BaseModel):
+    invite_code: str
+
+
+# --- 오류 ---
+
+
+def _error(status_code: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+
+def _invite_not_found() -> HTTPException:
+    # 방이 없을 때와 코드가 틀렸을 때 같은 답을 줘서, 코드를 하나씩 넣어 보며 방을 찾기 어렵게 해요.
+    return _error(
+        status.HTTP_404_NOT_FOUND,
+        "invite_not_found",
+        "초대 코드를 찾을 수 없어요. 링크를 다시 확인해 주세요.",
+    )
+
+
+def _room_full() -> HTTPException:
+    return _error(status.HTTP_409_CONFLICT, "room_full", "방이 꽉 찼어요.")
+
+
+def _require_onboarded(session: Session, user_id: str) -> None:
+    needs_consent, needs_profile = onboarding_state(session, user_id)
+    if needs_consent:
+        raise _error(status.HTTP_403_FORBIDDEN, "consent_required", "약관에 먼저 동의해 주세요.")
+    if needs_profile:
+        raise _error(status.HTTP_403_FORBIDDEN, "profile_required", "닉네임을 먼저 정해 주세요.")
+
+
+# --- DB 읽기 ---
+
+
+def _members(session: Session, room_id: str) -> list[tuple[RoomMember, Profile | None]]:
+    rows = session.execute(
+        select(RoomMember, Profile)
+        .join(Profile, Profile.user_id == RoomMember.user_id, isouter=True)
+        .where(RoomMember.room_id == room_id)
+        .order_by(RoomMember.seat)
+    ).all()
+    return [(member, profile) for member, profile in rows]
+
+
+def _member_count(session: Session, room_id: str) -> int:
+    return session.scalar(select(func.count()).select_from(RoomMember).where(RoomMember.room_id == room_id)) or 0
+
+
+def _is_member(session: Session, room_id: str, user_id: str) -> bool:
+    return session.get(RoomMember, (room_id, user_id)) is not None
+
+
+def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
+    return RoomResponse(
+        id=room.id,
+        status=room.status,
+        invite_code=display_invite_code(room.invite_code),
+        capacity=room.capacity,
+        viewer_id=viewer_id,
+        members=[
+            MemberState(
+                user_id=member.user_id,
+                nickname=profile.nickname if profile else None,
+                seat=member.seat,
+                is_me=member.user_id == viewer_id,
+                joined_at=member.joined_at,
+            )
+            for member, profile in _members(session, room.id)
+        ],
+        created_at=room.created_at,
+    )
+
+
+# --- API ---
+
+
+@router.post("/rooms", response_model=RoomResponse, status_code=status.HTTP_201_CREATED)
+def create_room(user: CurrentUserDep, session: SessionDep, settings: SettingsDep) -> RoomResponse:
+    """방을 만들고 초대 코드를 받아요. 만든 사람은 1번 자리에 바로 들어가요."""
+    _require_onboarded(session, user.id)
+    # 미리 확인해도, 다른 요청이 같은 순간 같은 코드로 방을 만들면 DB의 unique 제약에 걸려요.
+    # 그때는 500 대신 새 코드로 다시 만들어요. 다섯 번 연속 겹칠 일은 사실상 없지만, 생기면 503이에요.
+    for _ in range(5):
+        code = new_invite_code()
+        if session.scalar(select(Room.id).where(Room.invite_code == code)) is not None:
+            continue
+        room = Room(
+            id=str(uuid.uuid4()),
+            invite_code=code,
+            created_by=user.id,
+            status="awaiting_submission",
+            capacity=settings.room_capacity,
+        )
+        session.add(room)
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            continue
+        session.add(RoomMember(room_id=room.id, user_id=user.id, seat=OWNER_SEAT))
+        session.commit()
+        return _build_room(session, room, user.id)
+    raise _error(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "invite_code_busy",
+        "잠시 후 다시 시도해 주세요.",
+    )
+
+
+@router.get("/invites/{invite_code}", response_model=InvitePreview)
+def preview_invite(invite_code: str, session: SessionDep) -> InvitePreview:
+    """초대 미리보기(02.5). 로그인 없이 볼 수 있어서 닉네임과 자리 수만 보여 줘요."""
+    code = normalize_invite_code(invite_code)
+    room = session.scalar(select(Room).where(Room.invite_code == code)) if code else None
+    if room is None:
+        raise _invite_not_found()
+    owner = session.get(Profile, room.created_by)
+    count = _member_count(session, room.id)
+    return InvitePreview(
+        room_id=room.id,
+        invite_code=display_invite_code(room.invite_code),
+        owner_nickname=owner.nickname if owner else None,
+        member_count=count,
+        capacity=room.capacity,
+        is_full=count >= room.capacity,
+    )
+
+
+@router.post("/rooms/{room_id}/join", response_model=RoomResponse)
+def join_room(room_id: uuid.UUID, body: JoinRequest, user: CurrentUserDep, session: SessionDep) -> RoomResponse:
+    """초대 코드로 방에 들어가요. 이미 들어와 있으면 오류 없이 방 정보를 그대로 돌려줘요."""
+    _require_onboarded(session, user.id)
+    code = normalize_invite_code(body.invite_code)
+    room = session.get(Room, str(room_id))
+    if room is None or code is None or not secrets.compare_digest(room.invite_code, code):
+        raise _invite_not_found()
+
+    # 두 사람이 거의 동시에 같은 자리 번호에 앉으려 하면 DB가 한 명만 받아요.
+    # 밀려난 사람은 자리 수를 다시 세고 다음 자리로 한 번 더 시도해요.
+    for _ in range(3):
+        if _is_member(session, room.id, user.id):  # 이미 들어와 있거나, 같은 사람이 버튼을 두 번 누른 경우
+            return _build_room(session, room, user.id)
+        count = _member_count(session, room.id)
+        if count >= room.capacity:
+            raise _room_full()
+        # 다음 자리 번호. 우경(1) 다음은 2, 정원이 4명이면 3, 4까지 이어져요.
+        session.add(RoomMember(room_id=room.id, user_id=user.id, seat=count + 1))
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            continue
+        return _build_room(session, room, user.id)
+    raise _room_full()
+
+
+@router.get("/rooms/{room_id}", response_model=RoomResponse)
+def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep) -> RoomResponse:
+    """방 정보. 방에 들어간 두 사람만 볼 수 있어요."""
+    room = session.get(Room, str(room_id))
+    if room is None:
+        raise _error(status.HTTP_404_NOT_FOUND, "room_not_found", "방을 찾을 수 없어요.")
+    if not _is_member(session, room.id, user.id):
+        raise _error(
+            status.HTTP_403_FORBIDDEN,
+            "not_room_member",
+            "이 방에 참여한 사람만 볼 수 있어요.",
+        )
+    return _build_room(session, room, user.id)
