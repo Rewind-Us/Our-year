@@ -302,3 +302,28 @@ def test_capacity_comes_from_settings_and_is_kept_per_room(client, wookyung, min
 def test_capacity_setting_must_be_sensible(capacity):
     with pytest.raises(ValueError):
         Settings(room_capacity=capacity)
+
+
+def test_create_room_retries_when_invite_code_is_taken_at_the_same_moment(client, wookyung, monkeypatch):
+    # 미리 확인할 때는 비어 있었지만, 저장하는 순간 다른 방이 같은 코드를 가져간 상황이에요.
+    # 500 대신 새 코드로 다시 만들어야 해요.
+    first = client.post("/rooms", headers=wookyung).json()
+    taken = normalize_invite_code(first["invite_code"])
+    codes = iter([taken, "ABCDEFGH"])
+    monkeypatch.setattr("app.rooms.new_invite_code", lambda: next(codes))
+    from sqlalchemy.orm import Session
+
+    real_scalar = Session.scalar
+    checks = {"n": 0}
+
+    def scalar_miss_first_check(self, statement, *args, **kwargs):
+        if "invite_code" in str(statement) and checks["n"] == 0:
+            checks["n"] += 1
+            return None  # 미리 확인할 때는 아직 없던 것처럼
+        return real_scalar(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalar", scalar_miss_first_check)
+    response = client.post("/rooms", headers=wookyung)
+
+    assert response.status_code == 201
+    assert response.json()["invite_code"] == "ABCD-EFGH"

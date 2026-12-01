@@ -172,29 +172,33 @@ def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
 def create_room(user: CurrentUserDep, session: SessionDep, settings: SettingsDep) -> RoomResponse:
     """방을 만들고 초대 코드를 받아요. 만든 사람은 1번 자리에 바로 들어가요."""
     _require_onboarded(session, user.id)
+    # 미리 확인해도, 다른 요청이 같은 순간 같은 코드로 방을 만들면 DB의 unique 제약에 걸려요.
+    # 그때는 500 대신 새 코드로 다시 만들어요. 다섯 번 연속 겹칠 일은 사실상 없지만, 생기면 503이에요.
     for _ in range(5):
         code = new_invite_code()
-        if session.scalar(select(Room.id).where(Room.invite_code == code)) is None:
-            break
-    else:  # 다섯 번 연속 겹칠 일은 사실상 없지만, 생기면 다시 시도하라고 알려요.
-        raise _error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "invite_code_busy",
-            "잠시 후 다시 시도해 주세요.",
+        if session.scalar(select(Room.id).where(Room.invite_code == code)) is not None:
+            continue
+        room = Room(
+            id=str(uuid.uuid4()),
+            invite_code=code,
+            created_by=user.id,
+            status="awaiting_submission",
+            capacity=settings.room_capacity,
         )
-
-    room = Room(
-        id=str(uuid.uuid4()),
-        invite_code=code,
-        created_by=user.id,
-        status="awaiting_submission",
-        capacity=settings.room_capacity,
+        session.add(room)
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            continue
+        session.add(RoomMember(room_id=room.id, user_id=user.id, seat=OWNER_SEAT))
+        session.commit()
+        return _build_room(session, room, user.id)
+    raise _error(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "invite_code_busy",
+        "잠시 후 다시 시도해 주세요.",
     )
-    session.add(room)
-    session.flush()
-    session.add(RoomMember(room_id=room.id, user_id=user.id, seat=OWNER_SEAT))
-    session.commit()
-    return _build_room(session, room, user.id)
 
 
 @router.get("/invites/{invite_code}", response_model=InvitePreview)
