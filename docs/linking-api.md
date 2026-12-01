@@ -21,9 +21,10 @@
 
 | 요청 | 보내는 값 | 받아서 쓰는 값 |
 | --- | --- | --- |
-| `POST /rooms` | 빈 JSON 객체 | `roomId`, `inviteCode`, 생성자 참여 세션 |
-| `POST /rooms/{id}/join` | `inviteCode` | 초대받은 사람의 참여 세션과 방 상태 |
-| `GET /rooms/{id}` | 참여 세션 | `roomStatus`, `viewerId`, `participants`, `jobId` |
+| `POST /rooms` | 로그인 토큰 | `roomId`, `inviteCode` |
+| `GET /invites/{inviteCode}` | 없음(로그인 전에도 가능) | `roomId`, 만든 사람 닉네임, 참여 인원, 정원 |
+| `POST /rooms/{id}/join` | 로그인 토큰, `inviteCode` | 방 상태 |
+| `GET /rooms/{id}` | 로그인 토큰 | `roomStatus`, `viewerId`, `participants`, `jobId` |
 | `POST /rooms/{id}/photos` | 분석 동의 후 사진별 `clientPhotoId`, 축소본, `capturedAt` | 내 `photoId`. 실패한 파일만 다시 올릴 때 같은 `clientPhotoId` 사용 |
 | `POST /rooms/{id}/submit` | `photoIds` | 최신 방 응답. 두 번째 제출이 끝나면 분석 작업의 `jobId` 포함 |
 | `GET /jobs/{jobId}` | 참여 세션 | `queued`, `processing`, `succeeded`, `failed`와 실패 시 `error` |
@@ -32,7 +33,7 @@
 | `POST /events/{id}/confirmation` | `decision` | 해당 후보의 확인 상태 |
 | `GET /rooms/{id}/recap` | 참여 세션 | 두 사람이 확인을 마친 후보로 만든 회고 `items` |
 
-촬영 시각은 시간대가 포함된 ISO 8601 형식으로 전달해요. 시각을 확인할 수 없으면 `null`을 보냅니다. 초대 코드는 참여에 쓰고 이후 요청은 별도 참여 세션으로 인증해요. 세션 전달 방식, 분석 실패 후 재시도 경로, 사진 보관 및 삭제 기준은 실제 연결 전에 합의해요.
+촬영 시각은 시간대가 포함된 ISO 8601 형식으로 전달해요. 시각을 확인할 수 없으면 `null`을 보냅니다. 초대 코드는 참여에 쓰고, 이후 요청은 Supabase 로그인 토큰(`Authorization: Bearer`)으로 참여자를 확인해요. 별도 참여 세션은 두지 않아요. 서버 구현의 실제 필드 이름은 [server/README.md](../server/README.md#방과-초대-approomspy)를 봐요. 분석 실패 후 재시도 경로, 사진 보관 및 삭제 기준은 실제 연결 전에 합의해요.
 
 ## 화면 전환을 결정하는 세 가지 조건
 

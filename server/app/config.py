@@ -7,7 +7,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     supabase_service_role_key: SecretStr | None = None
     # 예전(HS256) 서명 방식 프로젝트에서만 채워요. 새 방식은 비워 두면 공개 키(JWKS)로 확인해요.
     supabase_jwt_secret: SecretStr | None = None
+
+    # 새로 만드는 방의 정원. 첫 베타는 나와 친구 2명이에요. 늘리려면 .env에 ROOM_CAPACITY=4처럼 적어요.
+    # 이미 만든 방은 만들 때의 정원(rooms.capacity)을 그대로 써요.
+    room_capacity: int = Field(default=2, ge=2, le=20)
 
 
 @lru_cache

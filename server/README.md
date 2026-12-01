@@ -9,7 +9,7 @@
 ## 기술 구성
 
 - Python 3.12, FastAPI
-- DB, 사진 저장, 로그인은 Supabase(PostgreSQL, Storage, Auth)를 써요. 지금은 로그인 토큰 확인과 DB(동의, 닉네임)가 연결돼 있어요.
+- DB, 사진 저장, 로그인은 Supabase(PostgreSQL, Storage, Auth)를 써요. 지금은 로그인 토큰 확인과 DB(동의, 닉네임, 방)가 연결돼 있어요.
 
 ## 폴더 구조
 
@@ -18,9 +18,10 @@ server/
 ├── app/
 │   ├── main.py      # FastAPI 앱, /health
 │   ├── me.py        # /me, /me/consents (닉네임, 약관 동의)
+│   ├── rooms.py     # /rooms, /invites (방 만들기, 초대, 참여)
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
-│   ├── models.py    # DB 테이블 모양 (profiles, consents)
+│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members)
 │   └── config.py    # .env에서 설정 읽기
 ├── migrations/      # Supabase SQL Editor에서 실행할 테이블 SQL
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
@@ -112,18 +113,69 @@ GET /me
 
 - 보낸 항목만 바꿔요. 앞뒤 공백은 지우고 1~20자만 받아요. 비었거나 길면 422예요.
 
+## 방과 초대 (`app/rooms.py`)
+
+방은 친구와 같이 쓰는 공간이에요. 첫 베타 정원은 나와 친구 2명이에요. 방을 만들거나 들어가려면 약관 동의와 닉네임을 먼저 마쳐야 해요.
+
+```
+우경  POST /rooms                     201  방 생성, 초대 코드 "K7Q2-MX9P", 우경은 1번 자리
+민지  GET  /invites/K7Q2-MX9P         200  로그인 없이 미리보기 (02.5)
+민지  POST /rooms/{id}/join           200  민지는 2번 자리, 정원 2명이라 방이 꽉 참
+둘 다 GET  /rooms/{id}                200  참여자 두 명과 방 상태
+```
+
+**방 응답** (`POST /rooms`, `POST /rooms/{id}/join`, `GET /rooms/{id}`)
+
+```json
+{"id": "74a3...", "status": "awaiting_submission", "invite_code": "K7Q2-MX9P", "capacity": 2,
+ "viewer_id": "1b2c...",
+ "members": [
+   {"user_id": "8d0f...", "nickname": "우경", "seat": 1, "is_me": false, "joined_at": "..."},
+   {"user_id": "1b2c...", "nickname": "민지", "seat": 2, "is_me": true,  "joined_at": "..."}
+ ],
+ "created_at": "..."}
+```
+
+**초대 미리보기** `GET /invites/{초대 코드}` (로그인 필요 없음)
+
+```json
+{"room_id": "74a3...", "invite_code": "K7Q2-MX9P", "owner_nickname": "우경",
+ "member_count": 1, "capacity": 2, "is_full": false}
+```
+
+**초대 코드로 참여** `POST /rooms/{id}/join` `{"invite_code": "K7Q2-MX9P"}`
+
+| 상황 | 응답 |
+| --- | --- |
+| 방 생성 | 201 |
+| 참여, 이미 들어와 있는 사람이 다시 참여 | 200 (자리는 그대로) |
+| 틀린 코드, 다른 방 코드, 없는 방 | 404 `invite_not_found` (세 경우 모두 같은 답) |
+| 정원이 다 찬 방 | 409 `room_full` |
+| 약관 동의 전 / 닉네임 없음 | 403 `consent_required` / `profile_required` |
+| 방에 없는 사람이 `GET /rooms/{id}` | 403 `not_room_member` |
+| 없는 방 `GET /rooms/{id}` | 404 `room_not_found` |
+| 로그인 안 함 (미리보기 제외) | 401 |
+
+- 초대 코드는 헷갈리는 글자(0, O, 1, I, L)를 뺀 8자예요. 소문자, 하이픈 없음, 앞뒤 공백도 받아요(`k7q2mx9p`).
+- 정원은 설정값 `ROOM_CAPACITY`(기본 2, 2~20)예요. 늘리려면 `.env`에 `ROOM_CAPACITY=4`처럼 적어요. 방을 만들 때 `rooms.capacity`에 저장해서, 설정을 바꿔도 이미 만든 방의 정원은 그대로예요.
+- 자리 번호(`seat`)는 들어온 순서대로 1, 2, 3...이에요. `room_members`의 (방, 자리 번호)가 겹칠 수 없어서, 두 사람이 동시에 마지막 자리에 들어와도 한 명만 들어가요.
+- 로그인 토큰이 참여자를 알려 줘서 API 초안의 "참여 세션"은 따로 만들지 않았어요.
+- 방 목록, 방 나가기와 삭제, 초대 코드 만료는 아직 없어요.
+
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/0001_profiles_consents.sql` 내용을 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
 | --- | --- | --- |
 | `profiles` | 사용자 한 명 | `user_id`(Supabase 사용자 ID), `nickname` |
 | `consents` | 동의 한 번 | `user_id`, `type`, `policy_version`, `agreed`, `decided_at` |
+| `rooms` | 방 하나 | `id`, `invite_code`, `created_by`, `status`, `capacity` |
+| `room_members` | 방에 들어간 사람 한 명 | `room_id`, `user_id`, `seat`(1부터 들어온 순서) |
 
-두 테이블 모두 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.
+모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.
 
 ## 테스트하기
 
