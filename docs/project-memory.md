@@ -28,6 +28,7 @@
 | KAN-16 | 같은 공간 판정 모델 v1 확정. 기준값은 `ml/linking/v1/config.json`에 있어요. 처음 보는 장소 6곳 사진 22장에서 다른 장소와 잘못 묶인 경우는 없었어요. 맥미니에서 팀원 테스트 페이지를 띄울 수 있어요. | [PR #14](https://github.com/Rewind-Us/Our-year/pull/14), [ml/linking/v1](../ml/linking/v1/README.md) |
 | KAN-18 | 휴대폰 사진 변형(augmentation) 학습 실험. 세 가지 변형 모두 v1을 확실히 넘지 못해 v1을 유지해요. 팀원 테스트 페이지를 Cloudflare 터널과 알아보기 쉬운 결과 화면으로 바꿨어요. | [실험 기록](../ml/experiments/2026-11-28-linking-phone-augmentation/README.md) |
 | KAN-17 | 두 사람 사진 수백 장 처리 흐름(`ml/linking/v1/pipeline.py`). 촬영 시각 사건으로 나누고 비슷한 10장만 정밀 비교해요. 348장 시험에서 섞인 묶음 0개였어요. | [실험 기록](../ml/experiments/2026-11-28-linking-scale-test/README.md) |
+| KAN-23 | 백엔드 뼈대. `server/`에 FastAPI 앱, `GET /health`, `.env` 설정 읽기, pytest를 만들었어요. DB, 사진 저장, 로그인은 Supabase로 정했고 실제 연결은 다음 작업에서 해요. | [server/README.md](../server/README.md) |
 
 프런트의 초대, 분석, 친구의 응답은 예시 데이터로 동작해요. 실제 친구 참여, 기기 사진 접근, 서버 연결과 회고 저장은 연동할 작업이에요. 팀원이 웹앱에서 처음 막히는 단계, 잘못 연결된 장면, 회고를 친구에게 보내고 싶은지를 보고 수정한 뒤 다시 확인해요.
 

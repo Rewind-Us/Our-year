@@ -47,3 +47,7 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# 서버 로컬 파일
+.pytest_cache/
+*.db
