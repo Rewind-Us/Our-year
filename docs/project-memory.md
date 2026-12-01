@@ -30,6 +30,7 @@
 | KAN-17 | 두 사람 사진 수백 장 처리 흐름(`ml/linking/v1/pipeline.py`). 촬영 시각 사건으로 나누고 비슷한 10장만 정밀 비교해요. 348장 시험에서 섞인 묶음 0개였어요. | [실험 기록](../ml/experiments/2026-11-28-linking-scale-test/README.md) |
 | KAN-23 | 백엔드 뼈대. `server/`에 FastAPI 앱, `GET /health`, `.env` 설정 읽기, pytest를 만들었어요. DB, 사진 저장, 로그인은 Supabase로 정했고 실제 연결은 다음 작업에서 해요. | [server/README.md](../server/README.md) |
 | KAN-24 | 로그인 확인. 앱이 Supabase Auth로 로그인하고, 서버는 `Authorization: Bearer` 토큰의 서명과 만료를 확인해 `GET /me`로 현재 사용자를 돌려줘요. 토큰 없음이나 위조는 401이에요. | [server/README.md](../server/README.md#로그인-확인-방식) |
+| KAN-25 | 약관 동의와 닉네임 저장. 첫 DB 테이블 `profiles`, `consents`(SQL은 `server/migrations/`). `POST /me/consents`로 이용약관, 개인정보(필수)와 알림(선택) 동의를 버전과 함께 쌓아 기록하고, `PATCH /me`로 닉네임(1~20자)을 저장해요. `GET /me`의 `needs_consent`, `needs_profile`로 앱이 다음 화면을 정해요. 사진 분석 동의는 방마다 사진 제출에서 받아요. | [server/README.md](../server/README.md#내-정보와-약관-동의-appmepy) |
 
 프런트의 초대, 분석, 친구의 응답은 예시 데이터로 동작해요. 실제 친구 참여, 기기 사진 접근, 서버 연결과 회고 저장은 연동할 작업이에요. 팀원이 웹앱에서 처음 막히는 단계, 잘못 연결된 장면, 회고를 친구에게 보내고 싶은지를 보고 수정한 뒤 다시 확인해요.
 
