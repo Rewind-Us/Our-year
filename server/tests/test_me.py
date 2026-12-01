@@ -229,3 +229,31 @@ def test_without_database_url_is_503(client, me, monkeypatch):
 )
 def test_database_url_uses_psycopg(given, expected):
     assert to_sqlalchemy_url(given) == expected
+
+
+def test_profile_created_by_another_request_at_the_same_time_is_reused(db_sessionmaker, monkeypatch):
+    # 다른 요청이 방금 프로필을 만든 상황: 이 요청은 "없음"을 봤지만 만들려는 순간 이미 있어요.
+    # 500 대신 이미 있는 프로필을 그대로 써야 해요.
+    from app.me import _get_or_create_profile
+    from app.models import Profile
+    from sqlalchemy.orm import Session
+
+    with db_sessionmaker() as other:
+        other.add(Profile(user_id=WOOKYUNG, nickname="우경"))
+        other.commit()
+
+    original_get = Session.get
+    calls = {"n": 0}
+
+    def get_once_none(self, entity, ident, **kw):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else original_get(self, entity, ident, **kw)
+
+    monkeypatch.setattr(Session, "get", get_once_none)
+    with db_sessionmaker() as session:
+        profile = _get_or_create_profile(session, WOOKYUNG)
+        session.commit()
+
+    assert profile.nickname == "우경"
+    with db_sessionmaker() as check:
+        assert check.scalar(select(func.count()).select_from(Profile)) == 1

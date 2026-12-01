@@ -18,6 +18,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user
@@ -83,10 +84,16 @@ def _latest_consents(session: Session, user_id: str) -> dict[str, Consent]:
 
 def _get_or_create_profile(session: Session, user_id: str) -> Profile:
     profile = session.get(Profile, user_id)
-    if profile is None:
-        profile = Profile(user_id=user_id)
-        session.add(profile)
-        session.flush()
+    if profile is not None:
+        return profile
+    # 처음 로그인한 사람의 요청 두 개(예: 동의 버튼 두 번)가 거의 동시에 오면 둘 다 "프로필 없음"을 보고
+    # 같은 user_id로 두 번 만들려 해요. 늦은 쪽은 기본 키 중복으로 실패하니, 그 부분만 되돌리고 이미 만든 것을 써요.
+    try:
+        with session.begin_nested():
+            profile = Profile(user_id=user_id)
+            session.add(profile)
+    except IntegrityError:
+        profile = session.scalars(select(Profile).where(Profile.user_id == user_id)).one()
     return profile
 
 
