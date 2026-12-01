@@ -43,6 +43,13 @@ class AuthError(Exception):
     """토큰을 믿을 수 없을 때 내는 오류. 사용자에게는 401로 바뀌어요."""
 
 
+class AuthUnavailableError(Exception):
+    """Supabase 공개 키 서버에 연결하지 못해 토큰을 확인할 수 없을 때 내는 오류. 503으로 바뀌어요.
+
+    토큰이 잘못된 게 아니라 확인을 못 한 것이라, 401을 보내면 앱이 멀쩡한 사용자를 로그아웃시킬 수 있어요.
+    """
+
+
 class KeyProvider(Protocol):
     def get_key(self, token: str) -> object: ...
 
@@ -56,6 +63,9 @@ class JwksKeyProvider:
     def get_key(self, token: str) -> object:
         try:
             return self._client.get_signing_key_from_jwt(token).key
+        except jwt.PyJWKClientConnectionError as exc:
+            # 연결 실패는 토큰 문제가 아니에요. PyJWKClientError보다 먼저 잡아야 해요(하위 클래스라서).
+            raise AuthUnavailableError("로그인 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.") from exc
         except jwt.PyJWKClientError as exc:
             raise AuthError("서명 키를 찾지 못했어요.") from exc
 
@@ -160,3 +170,8 @@ def get_current_user(
         return verifier.verify(credentials.credentials)
     except AuthError as exc:
         raise _unauthorized(str(exc)) from exc
+    except AuthUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "auth_unavailable", "message": str(exc)},
+        ) from exc
