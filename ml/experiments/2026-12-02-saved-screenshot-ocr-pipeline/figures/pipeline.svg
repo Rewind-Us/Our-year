@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" font-family="-apple-system, Apple SD Gothic Neo, sans-serif"><rect width="1000" height="300" fill="#fff"/>
+<text x="20" y="34" font-size="18" font-weight="700" fill="#111">저장만 했던 올해: 스크린샷 파이프라인 (이번 실험)</text>
+<rect x="20" y="70" width="220" height="170" rx="8" fill="#fff" stroke="#111" stroke-width="1.5"/>
+<text x="34" y="102" font-size="17" font-weight="700" fill="#111">1. OCR</text>
+<text x="34" y="138" font-size="13" fill="#333">스크린샷 → 글자 줄과 위치</text>
+<text x="34" y="164" font-size="13" fill="#333">실험: Apple Vision (맥)</text>
+<line x1="34" y1="195" x2="226" y2="195" stroke="#bbb"/>
+<text x="34" y="220" font-size="12" fill="#666">다음: 서버 OCR 검토</text>
+<path d="M243 155 L260 155" stroke="#111" stroke-width="1.5"/><path d="M254 149 L261 155 L254 161" fill="none" stroke="#111" stroke-width="1.5"/>
+<rect x="265" y="70" width="220" height="170" rx="8" fill="#fff" stroke="#111" stroke-width="1.5"/>
+<text x="279" y="102" font-size="17" font-weight="700" fill="#111">2. 전처리</text>
+<text x="279" y="138" font-size="13" fill="#333">잡음 줄 제거, 대화 화면 건너뛰기</text>
+<text x="279" y="164" font-size="13" fill="#333">주소, 가격, 번호 목록, 완료 힌트</text>
+<line x1="279" y1="195" x2="471" y2="195" stroke="#bbb"/>
+<text x="279" y="220" font-size="12" fill="#666">preprocess.js (순수 JS)</text>
+<path d="M488 155 L505 155" stroke="#111" stroke-width="1.5"/><path d="M499 149 L506 155 L499 161" fill="none" stroke="#111" stroke-width="1.5"/>
+<rect x="510" y="70" width="220" height="170" rx="8" fill="#fff" stroke="#111" stroke-width="1.5"/>
+<text x="524" y="102" font-size="17" font-weight="700" fill="#111">3. 그룹핑</text>
+<text x="524" y="138" font-size="13" fill="#333">문장 임베딩 → 비슷한 캡처 묶기</text>
+<text x="524" y="164" font-size="13" fill="#333">ko-sroberta-multitask</text>
+<line x1="524" y1="195" x2="716" y2="195" stroke="#bbb"/>
+<text x="524" y="220" font-size="12" fill="#666">group.py (맥미니)</text>
+<path d="M733 155 L750 155" stroke="#111" stroke-width="1.5"/><path d="M744 149 L751 155 L744 161" fill="none" stroke="#111" stroke-width="1.5"/>
+<rect x="755" y="70" width="220" height="170" rx="8" fill="#fff" stroke="#111" stroke-width="1.5"/>
+<text x="769" y="102" font-size="17" font-weight="700" fill="#111">4. 친구 매칭</text>
+<text x="769" y="138" font-size="13" fill="#333">2명 이상 겹친 그룹 = 공통 관심사</text>
+<text x="769" y="164" font-size="13" fill="#333">예: 맛집 A,B,C,D</text>
+<line x1="769" y1="195" x2="961" y2="195" stroke="#bbb"/>
+<text x="769" y="220" font-size="12" fill="#666">group.py / match.py</text>
+<text x="20" y="280" font-size="12" fill="#666">1, 2는 사용자 기기(또는 업로드 직후 서버), 3, 4는 서버. 실제 사진과 OCR 원문은 저장소 밖(맥미니 private-data)에만 둠.</text></svg>
