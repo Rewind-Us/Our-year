@@ -21,9 +21,15 @@ import ProfileEditScreen from '../screens/ProfileEditScreen';
 import RecapScreen from '../screens/RecapScreen';
 import WaitConfirmScreen from '../screens/WaitConfirmScreen';
 import YearbookScreen from '../screens/YearbookScreen';
+import BucketInviteScreen from '../screens/BucketInviteScreen';
+import BucketOursScreen from '../screens/BucketOursScreen';
+import BucketScreen from '../screens/BucketScreen';
+import ShotCategoryScreen from '../screens/ShotCategoryScreen';
+import ShotDetailScreen from '../screens/ShotDetailScreen';
+import ShotsScreen from '../screens/ShotsScreen';
 
 // 앱 화면 목록이에요. wireframe은 와이어프레임 번호예요.
-// component가 없는 화면은 자리표시 화면(PlaceholderScreen)이 보여 줘요. (11 캡처, 12 버킷리스트는 다음 작업)
+// component가 없는 화면은 자리표시 화면(PlaceholderScreen)이 보여 줘요.
 // devParams는 개발용 「화면 목록」에서 바로 열 때 쓰는 예시 값이에요.
 export const routes = [
   // 1줄: 가입과 방 만들기
@@ -56,6 +62,14 @@ export const routes = [
   { name: 'AlbumMenu', wireframe: '08.6', title: '앨범 옵션', component: AlbumMenuScreen, needsRoom: true, presentation: 'transparentModal' },
   { name: 'MyInfo', wireframe: '10', title: '내정보', component: MyInfoScreen },
   { name: 'ProfileEdit', wireframe: '10.2', title: '프로필 수정', component: ProfileEditScreen },
+
+  // 5줄: 저장만 했던 올해(캡처), 내년 버킷리스트 (분석 서버가 없어 예시 흐름)
+  { name: 'Shots', wireframe: '11', title: '저장만 했던 올해', component: ShotsScreen },
+  { name: 'ShotCategory', wireframe: '11.2', title: '관심사별 모아 보기', component: ShotCategoryScreen, devParams: { cat: 'travel' } },
+  { name: 'ShotDetail', wireframe: '11.5', title: '관심사 다시 보기', component: ShotDetailScreen },
+  { name: 'Bucket', wireframe: '12', title: '내년 버킷리스트', component: BucketScreen },
+  { name: 'BucketInvite', wireframe: '12.5', title: '같이 하자고 보내기', component: BucketInviteScreen, presentation: 'transparentModal', devParams: { friend: '지수' } },
+  { name: 'BucketOurs', wireframe: '12.7', title: '우리 버킷리스트', component: BucketOursScreen, devParams: { friend: '지수' } },
 ];
 
 export const routeByName = Object.fromEntries(routes.map((route) => [route.name, route]));

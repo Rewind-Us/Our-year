@@ -1,8 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
 
-// 아래 떠 있는 탭(앨범, 캡처, 내정보). 캡처(11)는 다음 단계라 안내만 띄워요.
+// 아래 떠 있는 탭(앨범, 캡처, 내정보).
 const TABS = [
   { key: 'Home', label: '앨범', icon: '▢' },
   { key: 'Shots', label: '캡처', icon: '⌗' },
@@ -12,10 +11,6 @@ const TABS = [
 export default function TabBar({ navigation, current }) {
   const go = (key) => {
     if (key === current) return;
-    if (key === 'Shots') {
-      comingSoon('캡처 모아 보기는 다음 단계에서 만들어요.');
-      return;
-    }
     navigation.reset({ index: 0, routes: [{ name: key }] });
   };
   return (
