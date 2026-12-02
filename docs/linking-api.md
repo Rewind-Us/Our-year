@@ -1,52 +1,232 @@
-# 잇기 API 계약 초안
+# 잇기 API 계약
 
-친구 두 명이 각자 고른 사진에서 같이 보낸 순간을 찾아 회고에 담아요. 프런트는 [가상 응답](../data/schema/linking-api-examples.json)을 불러와 화면을 만들고, 서버는 같은 상태와 응답 구조를 기준으로 구현을 시작할 수 있어요. 경로는 연동을 위한 제안이에요. 필드 이름은 서버, DB, AI 워커와 같은 snake_case로 통일해요(2026-12-01 결정).
+친구 두 명이 각자 고른 사진에서 같이 보낸 순간을 찾아 회고에 담아요. 필드 이름은 서버, DB, AI 워커와 같은 snake_case를 써요(2026-12-01 결정). 이 문서의 상태 이름, 값, 경로가 기준이고, 프런트의 예시 흐름(mock)과 서버 구현은 이 문서에 맞춰요.
+
+## 공통 규칙
+
+- **인증**: 초대 미리보기를 빼면 모든 요청에 Supabase 로그인 토큰(`Authorization: Bearer`)을 보내요. 별도 참여 세션은 두지 않아요.
+- **오류 모양**: `{"detail": {"code": "...", "message": "..."}}`. 화면 분기는 `code`로만 하고 `message`는 그대로 보여 줘도 되는 안내 문구예요.
+- **시각**: 시간대가 포함된 ISO 8601(`2026-12-14T10:20:00+09:00`). 촬영 시각을 알 수 없으면 `null`이에요.
+- **ID**: 모든 ID는 문자열이에요. 프런트는 ID의 모양(uuid 여부, 접두어)에 기대지 않아요.
+- **모르는 값 다루기**: 상태 값(enum)은 뒤에 새 값이 더해질 수 있어요. 프런트는 모르는 값을 받으면 오류로 멈추지 말고 "잠시 후 다시 확인" 안내와 다시 조회를 보여 줘요. 응답에 모르는 필드가 있으면 무시해요.
+- **같은 요청 다시 보내기**: 제출, 공개 승인, 확인은 같은 값을 다시 보내도 결과가 한 번 보낸 것과 같아요. 네트워크 오류 뒤에는 그대로 다시 보내면 돼요.
+
+## 상태
+
+### 방 상태 `room.status`
+
+| 값 | 뜻 | 다음 상태 |
+| --- | --- | --- |
+| `awaiting_submission` | 친구를 기다리거나, 한 명 이상이 아직 사진을 내지 않음 | `analyzing` |
+| `analyzing` | 두 사람 모두 제출, 분석 작업 진행 중 | `reviewing`, `no_candidates`, `analysis_failed` |
+| `reviewing` | 후보가 나왔고 공개 승인이나 같은 순간 확인이 남음 | `recap_ready`, `no_candidates` |
+| `recap_ready` | 모든 후보의 결과가 정해졌고 회고에 담긴 순간이 1개 이상 | (끝) |
+| `no_candidates` | 분석 결과 후보가 없거나, 모든 후보가 제외됨 | `awaiting_submission`(다시 고르기) |
+| `analysis_failed` | 분석 작업 실패 | `analyzing`(다시 시도), `awaiting_submission`(다시 고르기) |
+
+친구가 아직 들어오지 않은 상태는 따로 두지 않고 `members` 수와 `capacity`로 판단해요.
+
+### 내 제출 상태 `members[].submission_status`
+
+`pending`(아직 안 냄), `submitted`(냄).
+
+### 후보 상태 `candidates.items[].candidate_status`
+
+| 값 | 뜻 |
+| --- | --- |
+| `awaiting_visibility` | 두 사람 중 누군가 아직 공개 승인을 하지 않음 |
+| `awaiting_confirmation` | 두 사람 모두 공개했고, 같은 순간 확인이 남음 |
+| `confirmed` | 두 사람 모두 `same_moment`. 회고에 들어감 |
+| `excluded` | 한 사람 이상이 공개를 거절했거나(거두었거나) `different_moment`를 고름. 회고에서 빠짐 |
+
+`excluded`인 후보는 `exclusion_reason`(`not_shared`, `different_moment`)을 함께 보내요.
+
+**공개를 거절한 후보는 친구에게 없는 것처럼 보여요(2026-12-02 결정).** 내가 공개를 거절하거나 거둔 후보는 친구의 후보 목록과 회고에서 아예 빠지고, 후보 수에도 세지 않아요. 친구는 그런 후보가 있었다는 것도 알 수 없어요. 나에게는 `viewer_visibility: declined`, `exclusion_reason: not_shared`로 남아서 "공개한 사진 관리"에서 다시 공개할 수 있어요. 다시 공개하면 친구 목록에 다시 나타나요.
+
+### 공개와 확인 값
+
+| 필드 | 값 |
+| --- | --- |
+| `viewer_visibility`, `partner_visibility` | `pending`, `approved`, `declined` |
+| `viewer_confirmation`, `partner_confirmation` | `pending`, `same_moment`, `different_moment` |
 
 ## 화면과 상태
 
-새로 접속하거나 페이지를 새로고침하면 방을 조회해 이어서 볼 화면을 정해요. `viewer_id`는 서버가 인증된 참여자를 기준으로 반환해요. 홈과 내 회고는 앱 공통 화면이고, 아래 계약은 잇기에서 사용해요.
+새로 접속하거나 새로고침하면 `GET /rooms/{id}`로 방을 조회하고, 아래 표로 이어서 볼 화면을 정해요.
 
-| 화면 | 응답에서 확인할 값 | 가능한 행동 |
+| 화면 | 판단 기준 | 가능한 행동 |
 | --- | --- | --- |
-| 친구 초대, 사진 선택 | `status: awaiting_submission`, 내 `submission_status: pending` | 초대 링크 보내기, 사진 선택하고 제출하기 |
-| 친구 제출 대기 | `awaiting_submission`, 내 상태는 `submitted`, 친구는 `pending` | 같은 링크로 돌아와 상태 조회 |
-| 분석 중 | `analyzing`, 작업 `queued` 또는 `processing` | 방과 작업 상태 조회 |
-| 내 사진 공개 | `reviewing`, 후보 `awaiting_visibility` | 내가 보여 줄 사진 승인, 친구 승인 대기 |
-| 같은 순간 확인 | `reviewing`, 후보 `awaiting_confirmation` | `same_moment` 또는 `different_moment` 선택 |
-| 친구 확인 대기 | 내 응답은 `same_moment`, 친구 응답은 `pending` | 후보 상태 조회 |
-| 공동 회고 | `recap_ready` | 두 사람이 같은 순간이라고 확인한 후보 보기 |
-| 검색 결과 없음, 분석 실패 | `no_candidates` 또는 `analysis_failed` | 사진 다시 고르기, 실패 안내와 재시도 |
+| 친구 초대 | `members` 수가 `capacity`보다 적음 | 초대 링크 보내기 |
+| 사진 선택 | `awaiting_submission`, 내 `submission_status: pending` | 사진 올리고 제출하기 |
+| 친구 제출 대기 | `awaiting_submission`, 내 상태 `submitted` | 상태 다시 조회 |
+| 분석 중 | `analyzing` | `GET /jobs/{job_id}`로 진행 조회 |
+| 내 사진 공개 | `reviewing`, 내 `viewer_visibility: pending`인 후보가 있음 | 후보별 공개 여부 저장 |
+| 같은 순간 확인 | `reviewing`, `awaiting_confirmation`이면서 내 `viewer_confirmation: pending`인 후보가 있음 | `same_moment` 또는 `different_moment` |
+| 친구 확인 대기 | `reviewing`, 내가 할 일은 없고 친구 응답이 남음 | 후보 다시 조회 |
+| 공동 회고 | `recap_ready` | `GET /rooms/{id}/recap` |
+| 후보 없음 | `no_candidates` | 다시 고르기 |
+| 분석 실패 | `analysis_failed` | 다시 시도, 다시 고르기 |
+
+"내가 확인을 다 했는지"는 서버에 따로 저장하지 않고 후보 목록에서 계산해요. 내가 볼 수 있는 후보 가운데 `viewer_confirmation: pending`이 없으면 내 확인은 끝난 거예요.
 
 ## 요청과 응답
 
-| 요청 | 보내는 값 | 받아서 쓰는 값 |
+| 요청 | 보내는 값 | 받는 값 |
 | --- | --- | --- |
-| `POST /rooms` | 로그인 토큰 | 방 응답(`id`, `invite_code`, `members`) |
+| `POST /rooms` | 없음 | 방 응답 |
 | `GET /invites/{invite_code}` | 없음(로그인 전에도 가능) | `room_id`, `owner_nickname`, `member_count`, `capacity`, `is_full` |
-| `POST /rooms/{id}/join` | 로그인 토큰, `invite_code` | 방 응답 |
-| `GET /rooms/{id}` | 로그인 토큰 | `status`, `viewer_id`, `members`, `job_id`(사진 제출 이후) |
-| `POST /rooms/{id}/photos` | 분석 동의 후 사진별 `client_photo_id`, 축소본, `captured_at` | 내 `photo_id`. 실패한 파일만 다시 올릴 때 같은 `client_photo_id` 사용 |
-| `POST /rooms/{id}/submit` | 로그인 토큰, `photo_ids` | 최신 방 응답. 두 번째 제출이 끝나면 분석 작업의 `job_id` 포함 |
-| `GET /jobs/{job_id}` | 로그인 토큰 | `queued`, `processing`, `succeeded`, `failed`와 실패 시 `error` |
-| `GET /rooms/{id}/candidates` | 로그인 토큰 | `items`에 후보 ID, 후보별 상태, 현재 공개 범위의 사진 |
-| `PATCH /photos/{id}/visibility` | 로그인 토큰, `candidate_id`, `approved` | 해당 후보의 공개 상태 |
-| `POST /events/{id}/confirmation` | 로그인 토큰, `decision` | 해당 후보의 확인 상태 |
-| `GET /rooms/{id}/recap` | 로그인 토큰 | 두 사람이 확인을 마친 후보로 만든 회고 `items` |
+| `POST /rooms/{room_id}/join` | `invite_code` | 방 응답 |
+| `GET /rooms/{room_id}` | 없음 | 방 응답 |
+| `POST /rooms/{room_id}/photos` | 사진 한 장: `client_photo_id`, 축소본 파일, `captured_at` | `photo_id`, `client_photo_id` |
+| `POST /rooms/{room_id}/submit` | `photo_ids` | 방 응답(두 번째 제출 뒤에는 `job_id` 포함) |
+| `GET /jobs/{job_id}` | 없음 | 작업 응답 |
+| `GET /rooms/{room_id}/candidates` | 없음 | 후보 목록 |
+| `PUT /rooms/{room_id}/visibility` | `items: [{candidate_id, approved}]` | 후보 목록 |
+| `PUT /rooms/{room_id}/candidates/{candidate_id}/confirmation` | `decision` | 후보 하나 |
+| `POST /rooms/{room_id}/analysis/retry` | 없음 | 방 응답 |
+| `POST /rooms/{room_id}/reselect` | 없음 | 방 응답 |
+| `GET /rooms/{room_id}/recap` | 없음 | 회고 |
+| `GET /rooms/{room_id}/photos/{photo_id}/preview` | 없음 | 미리보기 이미지 |
 
-촬영 시각은 시간대가 포함된 ISO 8601 형식으로 전달해요. 시각을 확인할 수 없으면 `null`을 보냅니다. 초대 코드는 참여에 쓰고, 이후 요청은 Supabase 로그인 토큰(`Authorization: Bearer`)으로 참여자를 확인해요. 별도 참여 세션은 두지 않아요. 서버 구현의 실제 필드 이름은 [server/README.md](../server/README.md#방과-초대-approomspy)를 봐요. 분석 실패 후 재시도 경로, 사진 보관 및 삭제 기준은 실제 연결 전에 합의해요.
+방 만들기, 초대, 참여는 이미 구현된 [server/README.md](../server/README.md#방과-초대-approomspy)가 기준이에요. 아래는 그 뒤의 요청이에요.
 
-## 화면 전환을 결정하는 세 가지 조건
+### 방 응답
 
-1. **두 번째 제출이 끝나면 분석을 시작해요.** 서버가 분석 작업을 한 번만 등록해요. 같은 사진 목록을 재전송하면 기존 제출과 작업 ID를 반환해요. 두 제출이 거의 동시에 도착하는 경우에도 방 상태와 작업 등록을 함께 처리해요.
-2. **분석 동의 후 축소본을 보내고, 공개 승인으로 친구에게 보여 줘요.** 분석 단계에서는 원본 없이 축소본과 촬영 시각을 다뤄요. 후보 공개 전에는 `viewer_owned_photos`에 내 사진만 들어가요. 서버는 상대 사진 ID와 미리보기 경로를 응답에서 제외해요. 후보의 양쪽 사진이 각 소유자의 승인을 받으면 `photos`에 두 사람의 사진을 담아요. 미리보기 접근 권한도 같은 기준으로 확인해요.
-3. **두 사람이 같은 순간이라고 답하면 회고에 들어가요.** 확인은 참여자와 후보별로 기록하고 같은 응답을 재전송해도 중복으로 기록하지 않아요. 한 사람이 `different_moment`를 선택하면 해당 후보는 회고에서 제외해요. 다른 후보가 있으면 다음 후보로 이동할 수 있어요.
+```json
+{
+  "id": "room-demo",
+  "status": "reviewing",
+  "invite_code": "K7Q2-MX9P",
+  "capacity": 2,
+  "viewer_id": "p-a",
+  "round": 1,
+  "job_id": "job-demo",
+  "members": [
+    {"user_id": "p-a", "nickname": "하루", "is_me": true, "submission_status": "submitted"},
+    {"user_id": "p-b", "nickname": "지수", "is_me": false, "submission_status": "submitted"}
+  ]
+}
+```
 
-## 실패와 빈 상태
+- `job_id`는 이번 회차의 분석 작업이에요. 두 번째 제출 전에는 `null`이에요.
+- `round`는 다시 고르기를 할 때마다 1씩 늘어요. 프런트가 화면에 저장해 둔 값(선택한 사진 등)이 지난 회차 것인지 구분할 때 써요.
 
-- 아직 분석 결과가 없으면 기다리는 화면을 유지해요. 분석이 완료됐고 후보가 없을 때는 `no_candidates`와 빈 `items`로 사진 다시 고르기를 보여 줘요.
-- 사진 업로드가 일부 실패하면 선택을 그대로 두고 실패한 파일만 다시 올려요. 방의 참여자나 사진 소유자가 아니면 변경을 거절해요.
-- 분석 실패는 `analysis_failed`와 `error.code`로 구분해요. 알 수 없는 상태는 안전하게 다시 조회할 수 있는 안내를 보여 줘요.
+### 사진 올리기와 제출
 
-## 가상 응답으로 확인하기
+1. 분석 동의를 받은 뒤 사진마다 `POST /rooms/{room_id}/photos`(multipart)로 축소본을 올려요. `client_photo_id`는 기기 사진 ID처럼 프런트가 정한 값이에요. 같은 `client_photo_id`로 다시 올리면 새로 만들지 않고 기존 `photo_id`를 돌려줘요. 그래서 실패한 파일만 다시 올리면 돼요.
+2. 모두 올리면 `POST /rooms/{room_id}/submit`에 `photo_ids`를 보내요. 같은 목록을 다시 보내면 기존 제출과 `job_id`를 그대로 돌려줘요. 이미 제출한 뒤 다른 목록을 보내면 409 `already_submitted`예요.
+3. 두 번째 제출이 끝나면 서버가 분석 작업을 한 번만 만들어요. 두 제출이 거의 동시에 와도 작업은 하나예요.
 
-예시 파일의 각 항목은 화면 한 상태를 재현해요. `room`, `job`, `candidates`, `recap`은 해당 API 응답을 나타내고, 사진 ID와 미리보기 경로는 가상 값이에요. `awaiting_visibility`에서 친구 사진이 노출되지 않는지 확인한 뒤 `awaiting_confirmation`과 `ready`에서 두 사람의 확인 상태와 회고 카드가 달라지는지 확인해요.
+| 오류 | 응답 |
+| --- | --- |
+| 방 참여자가 아님 | 403 `not_a_member` |
+| 내 사진이 아니거나 이 방 사진이 아닌 `photo_id` | 422 `invalid_photo` |
+| 사진 0장, 또는 한도 초과 | 422 `photo_count_out_of_range` |
+| 지금 상태에서 할 수 없는 요청(예: 분석 중 제출) | 409 `invalid_room_state` |
+
+### 작업 응답 `GET /jobs/{job_id}`
+
+```json
+{"job_id": "job-demo", "kind": "linking", "status": "processing", "progress": {"done": 12, "total": 40}, "error": null}
+```
+
+- `status`: `queued`, `processing`, `succeeded`, `failed`.
+- `progress`는 없을 수도 있어요(`null`). 있으면 진행 막대에 써요.
+- 실패하면 `error: {"code": "...", "retryable": true}`. `retryable`이 `false`이면 다시 시도 대신 다시 고르기를 보여 줘요.
+- 같은 경로를 캡처 분석 작업(`kind: "shots"`)도 함께 써요.
+
+### 후보 목록 `GET /rooms/{room_id}/candidates`
+
+```json
+{
+  "room_id": "room-demo",
+  "round": 1,
+  "items": [
+    {
+      "candidate_id": "cand-1",
+      "candidate_status": "awaiting_visibility",
+      "event_date": "2026-12-14",
+      "match": {"kind": "same_scene", "time_gap_minutes": 1},
+      "viewer_owned_photos": [
+        {"photo_id": "photo-a-03", "captured_at": "2026-12-14T10:20:00+09:00", "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"}
+      ],
+      "photos": [],
+      "viewer_visibility": "pending",
+      "partner_visibility": "approved",
+      "viewer_confirmation": "pending",
+      "partner_confirmation": "pending",
+      "exclusion_reason": null
+    }
+  ]
+}
+```
+
+- **공개 전에는 친구 사진이 없어요.** `viewer_owned_photos`에는 내 사진만 들어가고 `photos`는 빈 목록이에요. 친구의 사진 ID, 미리보기 경로, 촬영 시각은 응답에 넣지 않아요.
+- 두 사람이 모두 `approved`가 되면 `photos`에 두 사람의 사진이 `user_id`와 함께 들어가요. 미리보기 이미지 접근도 같은 기준으로 확인해요.
+- `partner_visibility`는 `approved`와 `pending`만 와요. 친구가 공개를 거절하거나 거둔 후보는 내 목록에 아예 들어오지 않아요.
+- `match`는 화면 문구용 보조 정보예요. `kind`는 서버가 늘릴 수 있는 값이라 프런트는 아는 값만 문구로 바꾸고, 모르는 값이면 문구를 생략해요. 첫 값은 `same_scene`(같은 장면), `photo_of_each_other`(서로 찍어 준 사진), `together_in_photo`(함께 나온 사진)이에요. 지금 분석이 구분하지 못하면 `match`는 `null`이에요.
+- 후보는 `event_date`가 최근인 것부터 와요.
+
+### 공개 승인 `PUT /rooms/{room_id}/visibility`
+
+```json
+{"items": [{"candidate_id": "cand-1", "approved": true}, {"candidate_id": "cand-2", "approved": false}]}
+```
+
+- 공개 승인 화면에서 한 번에 저장해요. 목록에 없는 후보는 바꾸지 않아요.
+- 후보마다 내 사진이 들어간 공개 여부예요. 같은 사진이 다른 후보에도 들어 있어도 후보별로 따로 정해요.
+- "공개한 사진 관리"에서 승인을 거둘 수도 있어요(`approved: false`). 확인이 끝난 `confirmed` 후보도 거둘 수 있어요(2026-12-02 결정). 거두면 그 후보는 친구의 후보 목록과 두 사람의 회고에서 빠지고, 미리보기 접근도 바로 막혀요. 회고에 남은 순간이 없으면 방은 `no_candidates`가 돼요.
+- 다시 공개하면 후보는 공개 승인 전 단계부터 이어져요. 두 사람이 이미 `same_moment`로 답했던 후보면 답은 그대로라 바로 `confirmed`로 돌아가요.
+- 응답은 갱신된 후보 목록 전체예요.
+
+### 같은 순간 확인 `PUT /rooms/{room_id}/candidates/{candidate_id}/confirmation`
+
+```json
+{"decision": "same_moment"}
+```
+
+- `decision`: `same_moment`, `different_moment`.
+- 후보가 `awaiting_confirmation`일 때만 받아요. 다른 상태면 409 `invalid_candidate_state`.
+- 내 답은 바꿀 수 있어요. 친구가 답하기 전까지는 마지막 값이 기준이고, 두 사람의 답이 모두 정해진 뒤에는 409 `confirmation_closed`.
+- 한 사람이라도 `different_moment`이면 그 후보는 `excluded`(`different_moment`)예요.
+- 모든 후보가 `confirmed` 또는 `excluded`가 되면 방 상태가 바뀌어요. `confirmed`가 1개 이상이면 `recap_ready`, 없으면 `no_candidates`.
+
+### 다시 시도와 다시 고르기
+
+- `POST /rooms/{room_id}/analysis/retry`: `analysis_failed`에서만 받아요. 같은 사진으로 새 작업을 만들고 방은 `analyzing`이 돼요. 새 `job_id`가 방 응답에 들어가요.
+- `POST /rooms/{room_id}/reselect`: 누른 사람만 다시 골라요(2026-12-02 결정). `no_candidates`, `analysis_failed`, 그리고 분석 전 `awaiting_submission`에서 내가 이미 제출한 경우에 받아요.
+  - 누른 사람의 `submission_status`만 `pending`으로 돌아가고, 친구의 제출(사진 목록)은 그대로 남아요. 방은 `awaiting_submission`이 되고 `round`가 1 늘어요.
+  - 친구 화면은 "친구 제출 대기"와 같아요(내 상태 `submitted`, 친구 `pending`).
+  - 다시 고른 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차의 후보와 답은 쓰지 않아요.
+
+### 회고 `GET /rooms/{room_id}/recap`
+
+```json
+{
+  "room_id": "room-demo",
+  "round": 1,
+  "items": [
+    {
+      "candidate_id": "cand-1",
+      "event_date": "2026-12-14",
+      "match": {"kind": "same_scene", "time_gap_minutes": 1},
+      "photos": [
+        {"user_id": "p-a", "photo_id": "photo-a-03", "captured_at": "2026-12-14T10:20:00+09:00", "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"},
+        {"user_id": "p-b", "photo_id": "photo-b-07", "captured_at": "2026-12-14T10:21:00+09:00", "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"}
+      ]
+    }
+  ]
+}
+```
+
+`recap_ready`가 아니면 409 `recap_not_ready`예요. `items`는 `confirmed` 후보만 담아요.
+
+## 가상 응답
+
+[가상 응답](../data/schema/linking-api-examples.json)의 각 항목이 화면 한 상태를 재현해요. 모든 응답은 `p-a`(하루) 기준이에요. 친구 대기, 사진 선택, 분석 중, 공개 승인, 내가 공개를 거절한 후보(`declined_by_viewer`, 같은 순간 친구 목록은 비어 있음), 같은 순간 확인, 회고, 후보 없음, 분석 실패, 다시 고르기 뒤(`after_reselect`)가 있어요.
+
+## 정하지 않은 것
+
+- 원본과 축소본 보관 기간, 삭제 시점(제안: 회고 확정 뒤에도 축소본은 방이 있는 동안만, 원본은 서버에 올리지 않음).
+- 한 사람이 올릴 수 있는 사진 수 한도.
+- `match.kind`를 분석이 실제로 구분할 수 있는지(못 하면 `null`로 두고 화면 문구를 하나로).
