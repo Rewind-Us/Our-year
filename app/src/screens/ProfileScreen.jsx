@@ -1,6 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { joinRoomByCode, updateProfile } from '../api/endpoints';
@@ -10,6 +8,7 @@ import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
 import { NICKNAME_MAX_LENGTH } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
+import { getProfilePhoto, pickProfilePhoto } from '../profile/profilePhoto';
 import { setActiveRoom } from '../rooms/roomStore';
 import { color, font, radius } from '../theme';
 import { joinErrorMessage } from './joinErrors';
@@ -17,7 +16,6 @@ import { joinErrorMessage } from './joinErrors';
 // 01.5 프로필 설정
 // 닉네임을 저장하고(PATCH /me), 초대 링크로 왔으면 그 방으로 바로 들어가요.
 // 프로필 사진은 앨범에서 골라 보여 주지만, 서버에 사진 저장 API가 없어서 이 휴대폰에만 기억해요.
-const PHOTO_KEY = 'ouryear.profilePhoto';
 export default function ProfileScreen({ navigation }) {
   const { me, setMe } = useAuth();
   const [nickname, setNickname] = useState(me?.nickname || '');
@@ -29,21 +27,13 @@ export default function ProfileScreen({ navigation }) {
 
   useEffect(() => {
     loadPendingInvite().then(setInvite);
-    AsyncStorage.getItem(PHOTO_KEY).then(setPhoto).catch(() => {});
+    getProfilePhoto().then(setPhoto);
   }, []);
 
   const pickPhoto = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.7,
-      });
-      if (result.canceled || !result.assets?.length) return;
-      const uri = result.assets[0].uri;
-      setPhoto(uri);
-      AsyncStorage.setItem(PHOTO_KEY, uri).catch(() => {});
+      const uri = await pickProfilePhoto();
+      if (uri) setPhoto(uri);
     } catch {
       setMessage('사진을 불러오지 못했어요.');
     }

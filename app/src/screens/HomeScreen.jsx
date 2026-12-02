@@ -1,26 +1,97 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { createRoom } from '../api/endpoints';
+import { createRoom, getRoom } from '../api/endpoints';
+import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
+import PhotoBox from '../components/PhotoBox';
+import TabBar from '../components/TabBar';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
-import { getActiveRoom, setActiveRoom } from '../rooms/roomStore';
+import { albumStatus, getLinking, recapMoments } from '../rooms/linkingMock';
+import { addRoom, getRooms, removeRoom } from '../rooms/roomStore';
 import { color, font, space } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
 
-// 02 홈 (앨범 없음)
-// 서버에 아직 앨범 목록이 없어서 빈 화면을 보여 줘요.
-// 만들어 둔 방이 있으면 「진행 중인 방」으로 다시 들어갈 수 있어요(와이어프레임에는 없는 임시 버튼).
+// 02 홈(앨범 없음) / 08 앨범 목록
+// 서버에 아직 방 목록 API가 없어서, 이 휴대폰에서 만들거나 들어간 방을 앨범으로 보여 줘요(rooms/roomStore.js).
+// 앨범이 없으면 02 빈 화면, 있으면 08 목록이에요. 앨범을 누르면 진행 단계에 맞는 화면으로 가요.
+async function loadAlbums() {
+  const saved = await getRooms();
+  const now = Date.now();
+  const albums = await Promise.all(
+    saved.map(async ({ id }) => {
+      try {
+        const [room, data] = await Promise.all([getRoom(id), getLinking(id)]);
+        const status = albumStatus(room, data, now);
+        const me = room.members.find((m) => m.is_me);
+        const others = room.members.filter((m) => !m.is_me);
+        const names = [me?.nickname, ...others.map((m) => m.nickname)].filter(Boolean);
+        // 표지는 둘 다 「맞아요」 한 순간만 써요. 아직 확정 전이면 빈 자리로 둬요.
+        const moments = data ? recapMoments(data, now) : [];
+        return { id, room, status, names, covers: moments.map((m) => m.uri) };
+      } catch (error) {
+        // 서버에서 없어진 방은 목록에서 지워요.
+        if (error.code === 'room_not_found' || error.code === 'not_room_member') await removeRoom(id);
+        return null;
+      }
+    }),
+  );
+  return albums.filter(Boolean);
+}
+
+// 와이어프레임 08의 앨범 표지: 반투명 폴더에 사진 3장이 살짝 기울어져 꽂혀 있고,
+// 폴더 왼쪽 아래에 사람, 오른쪽 아래에 상태 아이콘이 있어요. 사진이 없으면 회색 칸이에요.
+function StatusIcon({ icon }) {
+  if (icon === 'done') {
+    return (
+      <View style={[styles.icon, styles.iconRing]}>
+        <Text style={styles.iconCheck}>✓</Text>
+      </View>
+    );
+  }
+  if (icon === 'busy') return <View style={[styles.icon, styles.iconArc]} />;
+  if (icon === 'wait') {
+    return (
+      <View style={[styles.icon, styles.iconRing]}>
+        <View style={styles.handUp} />
+        <View style={styles.handSide} />
+      </View>
+    );
+  }
+  return null;
+}
+
+function AlbumCover({ covers, names, icon }) {
+  return (
+    <View style={styles.cover} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={styles.back} />
+      <PhotoBox uri={covers[0]} radius={6} style={[styles.card, styles.cardLeft]} />
+      <PhotoBox uri={covers[2]} radius={6} style={[styles.card, styles.cardRight]} />
+      <PhotoBox uri={covers[1]} radius={6} style={[styles.card, styles.cardMid]} />
+      <View style={styles.tab} />
+      <View style={styles.front}>
+        <View style={styles.people}>
+          {names.slice(0, 3).map((n) => (
+            <View key={n} style={styles.personRing}>
+              <Avatar name={n} size={24} />
+            </View>
+          ))}
+        </View>
+        <StatusIcon icon={icon} />
+      </View>
+    </View>
+  );
+}
+
 export default function HomeScreen({ navigation }) {
-  const [activeRoom, setActive] = useState(null);
+  const [albums, setAlbums] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
   useFocusEffect(
     useCallback(() => {
-      getActiveRoom().then(setActive);
+      loadAlbums().then(setAlbums);
       // 초대 링크를 연 뒤 기존 계정으로 로그인하면 프로필 화면을 거치지 않고 홈으로 와요.
       // 그때 기억해 둔 초대가 있으면 초대 화면을 다시 열어 그 방으로 들어갈 수 있게 해요.
       loadPendingInvite().then(async (invite) => {
@@ -37,7 +108,7 @@ export default function HomeScreen({ navigation }) {
     setMessage('');
     try {
       const room = await createRoom();
-      await setActiveRoom(room);
+      await addRoom(room);
       setBusy(false);
       navigation.navigate('Room', { roomId: room.id, room });
     } catch (error) {
@@ -46,57 +117,57 @@ export default function HomeScreen({ navigation }) {
     }
   };
 
+  const open = (album) => navigation.navigate(album.status.route, { roomId: album.id, ...(album.status.params || {}) });
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.top}>
         {__DEV__ ? <Button label="화면 목록" variant="text" onPress={() => navigation.navigate('DevMenu')} /> : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="새 앨범"
-          onPress={() => navigation.navigate('JoinCode')}
-          style={styles.plus}
-        >
+        <Pressable accessibilityRole="button" accessibilityLabel="새 앨범" onPress={() => navigation.navigate('JoinCode')} style={styles.plus}>
           <Text style={styles.plusText}>＋</Text>
         </Pressable>
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
 
-      <View style={styles.empty}>
-        <View style={styles.illust} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <View style={styles.illustBack} />
-          <View style={styles.illustPhoto} />
-          <View style={styles.illustFolder} />
+      {albums === null ? (
+        <ActivityIndicator style={styles.loading} color={color.text} />
+      ) : albums.length === 0 ? (
+        <View style={styles.empty}>
+          <View style={styles.illust} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={styles.illustBack} />
+            <View style={styles.illustPhoto} />
+            <View style={styles.illustFolder} />
+          </View>
+          <Text style={styles.emptyTitle}>아직 앨범이 없어요</Text>
+          <Text style={styles.emptyBody}>친구와 방을 만들고 같이 보낸 날 사진을 고르면{'\n'}첫 앨범이 생겨요.</Text>
+          <View style={styles.actions}>
+            <Button label={busy ? '방을 만드는 중' : '새 방 만들기'} onPress={newRoom} disabled={busy} style={styles.action} />
+            <Button label="초대 코드로 참여" variant="secondary" onPress={() => navigation.navigate('JoinCode', { focusCode: true })} style={styles.action} />
+          </View>
+          <FormMessage>{message}</FormMessage>
         </View>
-        <Text style={styles.emptyTitle}>아직 앨범이 없어요</Text>
-        <Text style={styles.emptyBody}>친구와 방을 만들고 같이 보낸 날 사진을 고르면{'\n'}첫 앨범이 생겨요.</Text>
-        <View style={styles.actions}>
-          <Button label={busy ? '방을 만드는 중' : '새 방 만들기'} onPress={newRoom} disabled={busy} style={styles.action} />
-          <Button label="초대 코드로 참여" variant="secondary" onPress={() => navigation.navigate('JoinCode', { focusCode: true })} style={styles.action} />
-          {activeRoom ? (
-            <Button
-              label="진행 중인 방으로 돌아가기"
-              variant="text"
-              onPress={() => navigation.navigate('Room', { roomId: activeRoom.id })}
-            />
-          ) : null}
-        </View>
-        <FormMessage>{message}</FormMessage>
-      </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.list}>
+          <Text accessibilityRole="header" style={styles.section}>함께 만든 앨범 ›</Text>
+          <View style={styles.grid}>
+            {albums.map((album) => (
+              <Pressable
+                key={album.id}
+                accessibilityRole="button"
+                accessibilityLabel={[album.names.join(' & '), album.status.meta].filter(Boolean).join(', ')}
+                onPress={() => open(album)}
+                style={styles.album}
+              >
+                <AlbumCover covers={album.covers} names={album.names} icon={album.status.icon} />
+                <Text style={styles.albumName} numberOfLines={1}>{album.names.join(' & ') || '새 앨범'}</Text>
+                <Text style={styles.albumMeta} numberOfLines={1}>{album.status.meta}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </ScrollView>
+      )}
 
-      <View style={styles.tabBar}>
-        <Pressable accessibilityRole="tab" accessibilityState={{ selected: true }} style={[styles.tab, styles.tabOn]}>
-          <Text style={styles.tabIcon}>▢</Text>
-          <Text style={[styles.tabText, styles.tabTextOn]}>앨범</Text>
-        </Pressable>
-        <Pressable accessibilityRole="tab" onPress={() => comingSoon('캡처 모아 보기는 다음 단계에서 만들어요.')} style={styles.tab}>
-          <Text style={styles.tabIcon}>⌗</Text>
-          <Text style={styles.tabText}>캡처</Text>
-        </Pressable>
-        <Pressable accessibilityRole="tab" onPress={() => comingSoon('내정보는 다음 단계에서 만들어요.')} style={styles.tab}>
-          <Text style={styles.tabIcon}>◯</Text>
-          <Text style={styles.tabText}>내정보</Text>
-        </Pressable>
-      </View>
+      <TabBar navigation={navigation} current="Home" />
     </SafeAreaView>
   );
 }
@@ -107,44 +178,55 @@ const styles = StyleSheet.create({
   plus: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
   plusText: { fontSize: 20, fontWeight: '700', color: color.text },
   title: { marginTop: 6, marginHorizontal: 20, fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
+  loading: { marginTop: 80 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingBottom: 120 },
   illust: { width: 150, height: 124 },
   illustBack: { position: 'absolute', left: 10, right: 10, top: 16, height: 66, borderRadius: 12, backgroundColor: '#E9E9EE' },
-  illustPhoto: {
-    position: 'absolute',
-    left: 51,
-    top: 2,
-    width: 48,
-    height: 58,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: '#C7C7CC',
-    backgroundColor: color.background,
-  },
+  illustPhoto: { position: 'absolute', left: 51, top: 2, width: 48, height: 58, borderRadius: 6, borderWidth: 2, borderStyle: 'dashed', borderColor: '#C7C7CC', backgroundColor: color.background },
   illustFolder: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 76, borderRadius: 14, backgroundColor: '#F6F6F8' },
   emptyTitle: { marginTop: space.lg, marginBottom: space.sm, fontSize: 22, fontWeight: '800', letterSpacing: -0.5, color: color.text },
   emptyBody: { ...font.body, lineHeight: 24, color: color.muted, textAlign: 'center' },
   actions: { alignSelf: 'stretch', gap: 10, marginTop: 28 },
   action: { minHeight: 54 },
-  tabBar: {
+  list: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 140 },
+  section: { fontSize: 20, fontWeight: '700', color: color.text, marginBottom: 14 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 22 },
+  album: { width: '47%', gap: 2 },
+  cover: { height: 132, marginBottom: 8 },
+  back: { position: 'absolute', left: 8, right: 8, top: 20, height: 70, borderRadius: 12, backgroundColor: '#E9E9EE' },
+  card: { position: 'absolute', borderWidth: 2.5, borderColor: '#FFFFFF', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
+  cardLeft: { left: 10, top: 30, width: 46, height: 56, transform: [{ rotate: '-10deg' }] },
+  cardRight: { right: 10, top: 26, width: 46, height: 56, transform: [{ rotate: '9deg' }] },
+  cardMid: { left: '50%', top: 4, width: 50, height: 60, marginLeft: -25 },
+  tab: { position: 'absolute', left: 0, width: '44%', bottom: 82, height: 14, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: 'rgba(246,246,248,0.82)' },
+  front: {
     position: 'absolute',
-    bottom: 26,
-    alignSelf: 'center',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 82,
+    borderTopRightRadius: 14,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
+    backgroundColor: 'rgba(246,246,248,0.82)',
     flexDirection: 'row',
-    gap: 2,
-    padding: 5,
-    borderRadius: 34,
-    backgroundColor: 'rgba(250,250,252,0.96)',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 6 },
   },
-  tab: { width: 84, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  tabOn: { backgroundColor: '#E9E9EE' },
-  tabIcon: { fontSize: 18, color: color.text },
-  tabText: { fontSize: 11, fontWeight: '500', color: color.text },
-  tabTextOn: { fontWeight: '700' },
+  people: { flexDirection: 'row' },
+  personRing: { marginRight: -6, borderRadius: 14, borderWidth: 2, borderColor: '#F6F6F8' },
+  icon: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginBottom: 3 },
+  iconRing: { borderWidth: 2, borderColor: color.text },
+  iconCheck: { fontSize: 9, fontWeight: '900', color: color.text, marginTop: -1 },
+  iconArc: { borderWidth: 2, borderColor: color.text, borderLeftColor: 'transparent', transform: [{ rotate: '45deg' }] },
+  handUp: { position: 'absolute', left: 6, top: 2.5, width: 2, height: 5, borderRadius: 1, backgroundColor: color.text },
+  handSide: { position: 'absolute', left: 6.5, top: 6.5, width: 4, height: 2, borderRadius: 1, backgroundColor: color.text },
+  albumName: { fontSize: 15, fontWeight: '600', color: color.text },
+  albumMeta: { minHeight: 18, fontSize: 13, color: '#6C6C70' },
 });
