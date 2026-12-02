@@ -8,7 +8,7 @@ import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
 import { inviteLink } from '../invite/pendingInvite';
-import { clearActiveRoom } from '../rooms/roomStore';
+import { removeRoom } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
 
 // 03 방 대기
@@ -36,7 +36,7 @@ export default function RoomScreen({ navigation, route }) {
           if (!alive) return;
           if (error.code === 'room_not_found' || error.code === 'not_room_member') {
             // 없어졌거나 내가 참여자가 아닌 방이에요. 기억해 둔 방을 지우고 다시 확인하지 않아요.
-            await clearActiveRoom();
+            await removeRoom(roomId);
             setMessage('이 방을 찾을 수 없어요. 홈에서 새 방을 만들어 주세요.');
             return;
           }

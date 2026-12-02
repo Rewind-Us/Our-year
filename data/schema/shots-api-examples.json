@@ -1,0 +1,198 @@
+{
+  "_comment": "docs/shots-api.md 계약의 가상 응답이에요. 분류 목록은 예시이고 실제 목록은 아직 정하지 않았어요.",
+  "categories": {
+    "category_version": 3,
+    "items": [
+      {
+        "category_id": "food",
+        "label": "음식",
+        "icon_key": "food",
+        "order": 1
+      },
+      {
+        "category_id": "travel",
+        "label": "여행",
+        "icon_key": "travel",
+        "order": 2
+      },
+      {
+        "category_id": "culture",
+        "label": "문화생활",
+        "icon_key": "culture",
+        "order": 3
+      },
+      {
+        "category_id": "other",
+        "label": "기타",
+        "icon_key": "other",
+        "order": 99
+      }
+    ],
+    "retired": [
+      {
+        "category_id": "cafe",
+        "merged_into": "food",
+        "retired_in_version": 2
+      }
+    ]
+  },
+  "batch": {
+    "batch_id": "batch-1",
+    "job_id": "job-shots-1",
+    "items": [
+      {
+        "client_shot_id": "A1B2",
+        "shot_id": "shot-1",
+        "status": "accepted"
+      },
+      {
+        "client_shot_id": "C3D4",
+        "shot_id": "shot-2",
+        "status": "duplicate"
+      },
+      {
+        "client_shot_id": "E5F6",
+        "shot_id": null,
+        "status": "rejected",
+        "error": {
+          "code": "unreadable_image"
+        }
+      }
+    ]
+  },
+  "job": {
+    "job_id": "job-shots-1",
+    "kind": "shots",
+    "status": "processing",
+    "progress": {
+      "done": 120,
+      "total": 702
+    },
+    "error": null
+  },
+  "summary": {
+    "category_version": 3,
+    "total": 702,
+    "analyzed": 690,
+    "pending": 12,
+    "categories": [
+      {
+        "category_id": "other",
+        "count": 210
+      },
+      {
+        "category_id": "food",
+        "count": 120
+      },
+      {
+        "category_id": "travel",
+        "count": 64
+      }
+    ]
+  },
+  "shots": {
+    "category_version": 3,
+    "items": [
+      {
+        "shot_id": "shot-1",
+        "category_id": "food",
+        "category_version": 3,
+        "title": "성수동 빵집",
+        "source_app": {
+          "app_id": "naver_map",
+          "label": "네이버 지도"
+        },
+        "fields": {
+          "place": "어니언 성수",
+          "kind": "베이커리",
+          "address": "서울 성동구"
+        },
+        "saved_at": "2026-04-12T21:03:00+09:00",
+        "saved_count": 4,
+        "decision": null,
+        "friend_also_saved": [
+          {
+            "friend_id": "p-b",
+            "nickname": "지수"
+          }
+        ],
+        "preview_url": null
+      }
+    ],
+    "next_cursor": null
+  },
+  "bucket": {
+    "items": [
+      {
+        "item_id": "b-1",
+        "title": "성수동 빵집 투어",
+        "category_id": "food",
+        "shot_ids": [
+          "shot-1"
+        ],
+        "saved_count": 4,
+        "first_saved_at": "2026-04-12T21:03:00+09:00",
+        "done": false,
+        "created_at": "2026-12-02T20:00:00+09:00"
+      }
+    ]
+  },
+  "bucket_friends": {
+    "items": [
+      {
+        "friend_id": "p-b",
+        "nickname": "지수",
+        "agreed_count": 1,
+        "waiting_count": 1,
+        "incoming_proposal_count": 1,
+        "both_saved_count": 1,
+        "last_activity": "friend_proposed"
+      }
+    ]
+  },
+  "proposal": {
+    "proposal_id": "pr-1",
+    "from_user_id": "p-a",
+    "to_user_id": "p-b",
+    "items": [
+      {
+        "item_id": "b-1",
+        "title": "성수동 빵집 투어"
+      }
+    ],
+    "message": "내년에 같이 가자!",
+    "status": "pending",
+    "created_at": "2026-12-02T20:10:00+09:00"
+  },
+  "shared": {
+    "friend_id": "p-b",
+    "items": [
+      {
+        "shared_item_id": "sh-1",
+        "title": "재즈 페스티벌 가기",
+        "reason": "both_saved",
+        "category_id": "culture",
+        "done_by_me": false,
+        "done_by_friend": true
+      }
+    ],
+    "waiting": [
+      {
+        "proposal_id": "pr-1",
+        "direction": "outgoing",
+        "titles": [
+          "성수동 빵집 투어"
+        ]
+      }
+    ],
+    "incoming": [
+      {
+        "proposal_id": "pr-3",
+        "titles": [
+          "한강 러닝 같이 하기"
+        ],
+        "message": "봄 되면 한강에서 같이 뛰자!"
+      }
+    ]
+  }
+}

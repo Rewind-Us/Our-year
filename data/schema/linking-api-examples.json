@@ -1,17 +1,44 @@
 {
-  "awaiting_submission": {
+  "_comment": "docs/linking-api.md 계약의 화면 상태별 가상 응답이에요. 모든 응답은 p-a(하루) 기준이에요. ID와 미리보기 경로는 가상 값이에요.",
+  "waiting_for_friend": {
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "awaiting_submission",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": null,
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
+          "submission_status": "pending"
+        }
+      ]
+    }
+  },
+  "awaiting_submission": {
+    "room": {
+      "id": "room-demo",
+      "status": "awaiting_submission",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
+      "job_id": null,
+      "members": [
+        {
+          "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "pending"
         }
       ]
@@ -20,51 +47,81 @@
   "analyzing": {
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "analyzing",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": "job-demo",
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "submitted"
         }
       ]
     },
     "job": {
       "job_id": "job-demo",
-      "status": "processing"
+      "kind": "linking",
+      "status": "processing",
+      "progress": {
+        "done": 12,
+        "total": 40
+      },
+      "error": null
     }
   },
   "awaiting_visibility": {
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "reviewing",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": "job-demo",
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "submitted"
         }
       ]
     },
     "job": {
       "job_id": "job-demo",
-      "status": "succeeded"
+      "kind": "linking",
+      "status": "succeeded",
+      "progress": null,
+      "error": null
     },
     "candidates": {
+      "room_id": "room-demo",
+      "round": 1,
       "items": [
         {
-          "candidate_id": "event-demo",
+          "candidate_id": "cand-1",
           "candidate_status": "awaiting_visibility",
+          "event_date": "2026-12-14",
+          "match": {
+            "kind": "same_scene",
+            "time_gap_minutes": 1
+          },
           "viewer_owned_photos": [
             {
               "photo_id": "photo-a-03",
@@ -72,34 +129,118 @@
               "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
             }
           ],
+          "photos": [],
           "viewer_visibility": "pending",
-          "partner_visibility": "pending"
+          "partner_visibility": "approved",
+          "viewer_confirmation": "pending",
+          "partner_confirmation": "pending",
+          "exclusion_reason": null
         }
       ]
     }
   },
-  "awaiting_confirmation": {
+  "declined_by_viewer": {
+    "_comment": "내가 공개를 거절한 후보는 내 목록에만 있어요. 같은 순간 p-b의 목록에는 이 후보가 없어요.",
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "reviewing",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": "job-demo",
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "submitted"
         }
       ]
     },
     "candidates": {
+      "room_id": "room-demo",
+      "round": 1,
       "items": [
         {
-          "candidate_id": "event-demo",
+          "candidate_id": "cand-1",
+          "candidate_status": "excluded",
+          "event_date": "2026-12-14",
+          "match": {
+            "kind": "same_scene",
+            "time_gap_minutes": 1
+          },
+          "viewer_owned_photos": [
+            {
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
+            }
+          ],
+          "photos": [],
+          "viewer_visibility": "declined",
+          "partner_visibility": "pending",
+          "viewer_confirmation": "pending",
+          "partner_confirmation": "pending",
+          "exclusion_reason": "not_shared"
+        }
+      ]
+    },
+    "partner_view_candidates": {
+      "room_id": "room-demo",
+      "round": 1,
+      "items": []
+    }
+  },
+  "awaiting_confirmation": {
+    "room": {
+      "id": "room-demo",
+      "status": "reviewing",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
+      "job_id": "job-demo",
+      "members": [
+        {
+          "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
+          "submission_status": "submitted"
+        },
+        {
+          "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
+          "submission_status": "submitted"
+        }
+      ]
+    },
+    "candidates": {
+      "room_id": "room-demo",
+      "round": 1,
+      "items": [
+        {
+          "candidate_id": "cand-1",
           "candidate_status": "awaiting_confirmation",
+          "event_date": "2026-12-14",
+          "match": {
+            "kind": "same_scene",
+            "time_gap_minutes": 1
+          },
+          "viewer_owned_photos": [
+            {
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
+            }
+          ],
           "photos": [
             {
               "user_id": "p-a",
@@ -114,8 +255,11 @@
               "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"
             }
           ],
+          "viewer_visibility": "approved",
+          "partner_visibility": "approved",
           "viewer_confirmation": "same_moment",
-          "partner_confirmation": "pending"
+          "partner_confirmation": "pending",
+          "exclusion_reason": null
         }
       ]
     }
@@ -123,25 +267,46 @@
   "ready": {
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "recap_ready",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": "job-demo",
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "submitted"
         }
       ]
     },
     "candidates": {
+      "room_id": "room-demo",
+      "round": 1,
       "items": [
         {
-          "candidate_id": "event-demo",
+          "candidate_id": "cand-1",
           "candidate_status": "confirmed",
+          "event_date": "2026-12-14",
+          "match": {
+            "kind": "same_scene",
+            "time_gap_minutes": 1
+          },
+          "viewer_owned_photos": [
+            {
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
+            }
+          ],
           "photos": [
             {
               "user_id": "p-a",
@@ -156,17 +321,60 @@
               "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"
             }
           ],
+          "viewer_visibility": "approved",
+          "partner_visibility": "approved",
           "viewer_confirmation": "same_moment",
-          "partner_confirmation": "same_moment"
+          "partner_confirmation": "same_moment",
+          "exclusion_reason": null
+        },
+        {
+          "candidate_id": "cand-2",
+          "candidate_status": "excluded",
+          "event_date": "2026-12-14",
+          "match": {
+            "kind": "same_scene",
+            "time_gap_minutes": 1
+          },
+          "viewer_owned_photos": [
+            {
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
+            }
+          ],
+          "photos": [
+            {
+              "user_id": "p-a",
+              "photo_id": "photo-a-03",
+              "captured_at": "2026-12-14T10:20:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-a-03/preview"
+            },
+            {
+              "user_id": "p-b",
+              "photo_id": "photo-b-07",
+              "captured_at": "2026-12-14T10:21:00+09:00",
+              "preview_url": "/rooms/room-demo/photos/photo-b-07/preview"
+            }
+          ],
+          "viewer_visibility": "approved",
+          "partner_visibility": "approved",
+          "viewer_confirmation": "different_moment",
+          "partner_confirmation": "same_moment",
+          "exclusion_reason": "different_moment"
         }
       ]
     },
     "recap": {
       "room_id": "room-demo",
+      "round": 1,
       "items": [
         {
-          "candidate_id": "event-demo",
+          "candidate_id": "cand-1",
           "event_date": "2026-12-14",
+          "match": {
+            "kind": "same_scene",
+            "time_gap_minutes": 1
+          },
           "photos": [
             {
               "user_id": "p-a",
@@ -188,52 +396,99 @@
   "no_candidates": {
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "no_candidates",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": "job-demo",
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "submitted"
         }
       ]
     },
     "job": {
       "job_id": "job-demo",
-      "status": "succeeded"
+      "kind": "linking",
+      "status": "succeeded",
+      "progress": null,
+      "error": null
     },
     "candidates": {
+      "room_id": "room-demo",
+      "round": 1,
       "items": []
     }
   },
   "analysis_failed": {
     "room": {
       "id": "room-demo",
-      "viewer_id": "p-a",
       "status": "analysis_failed",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 1,
       "job_id": "job-demo",
       "members": [
         {
           "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
           "submission_status": "submitted"
         },
         {
           "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
           "submission_status": "submitted"
         }
       ]
     },
     "job": {
       "job_id": "job-demo",
+      "kind": "linking",
       "status": "failed",
+      "progress": null,
       "error": {
-        "code": "ANALYSIS_FAILED",
+        "code": "analysis_failed",
         "retryable": true
       }
+    }
+  },
+  "after_reselect": {
+    "_comment": "p-a가 다시 고르기를 누른 뒤예요. p-b의 제출은 그대로 남아요.",
+    "room": {
+      "id": "room-demo",
+      "status": "awaiting_submission",
+      "invite_code": "K7Q2-MX9P",
+      "capacity": 2,
+      "viewer_id": "p-a",
+      "round": 2,
+      "job_id": null,
+      "members": [
+        {
+          "user_id": "p-a",
+          "nickname": "하루",
+          "is_me": true,
+          "submission_status": "pending"
+        },
+        {
+          "user_id": "p-b",
+          "nickname": "지수",
+          "is_me": false,
+          "submission_status": "submitted"
+        }
+      ]
     }
   }
 }

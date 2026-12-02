@@ -6,42 +6,14 @@ import Button from '../components/Button';
 import Check from '../components/Check';
 import Screen from '../components/Screen';
 import { PHOTO_MAX_COUNT } from '../config';
-import { saveSubmission } from '../rooms/roomStore';
+import { loadYear } from '../photos/library';
+import { submitPhotos } from '../rooms/linkingMock';
 import { color, space } from '../theme';
 
 // 04 사진 고르기
 // 한 해 회고라서 올해 찍은 사진만 달별로 묶어서 보여 줘요. 달 전체, 올해 전체를 한 번에 고를 수 있어요.
-// 서버에 사진 제출 API가 아직 없어서, 제출하면 고른 사진 ID만 휴대폰에 저장하고 다음 화면으로 가요.
+// 서버에 사진 제출 API가 아직 없어서, 제출하면 고른 사진을 휴대폰의 예시 흐름(rooms/linkingMock.js)에 넘겨요.
 const thisYear = new Date().getFullYear();
-const PAGE = 500;
-
-async function loadYear(year) {
-  const createdAfter = new Date(year, 0, 1).getTime();
-  const createdBefore = new Date(year + 1, 0, 1).getTime();
-  const assets = [];
-  let after;
-  for (let i = 0; i < 6; i += 1) {
-    const page = await MediaLibrary.getAssetsAsync({
-      mediaType: MediaLibrary.MediaType.photo,
-      sortBy: [[MediaLibrary.SortBy.creationTime, false]],
-      createdAfter,
-      createdBefore,
-      first: PAGE,
-      after,
-    });
-    assets.push(...page.assets);
-    if (!page.hasNextPage) break;
-    after = page.endCursor;
-  }
-  const byMonth = new Map();
-  for (const asset of assets) {
-    const month = new Date(asset.creationTime).getMonth() + 1;
-    if (!byMonth.has(month)) byMonth.set(month, []);
-    byMonth.get(month).push(asset);
-  }
-  return [...byMonth.entries()].sort((a, b) => b[0] - a[0]).map(([month, photos]) => ({ month, photos }));
-}
-
 export default function SelectScreen({ navigation, route }) {
   const { roomId } = route.params;
   const [permission, requestPermission] = MediaLibrary.usePermissions();
@@ -104,8 +76,18 @@ export default function SelectScreen({ navigation, route }) {
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
-    await saveSubmission(roomId, [...selected]);
+    const byId = new Map((months || []).flatMap((m) => m.photos.map((p) => [p.id, p])));
+    await submitPhotos(roomId, [...selected].map((id) => byId.get(id)).filter(Boolean));
     navigation.replace('Notify', { roomId, count });
+  };
+
+  // 개발용: 사진첩을 못 쓰는 곳(웹 미리보기 등)에서 예시 사진으로 다음 단계를 확인해요.
+  const submitSamples = async () => {
+    const base = new Date(year, 10, 14, 14, 30).getTime();
+    const day = 24 * 60 * 60 * 1000;
+    const samples = [0, 0, 0, 40, 40, 90].map((d, i) => ({ id: `sample-${i}`, uri: null, creationTime: base - d * day + i * 60000 }));
+    await submitPhotos(roomId, samples);
+    navigation.replace('Notify', { roomId, count: samples.length });
   };
 
   const close = () => {
@@ -126,6 +108,7 @@ export default function SelectScreen({ navigation, route }) {
           onPress={permission.canAskAgain ? requestPermission : () => Linking.openSettings()}
           style={styles.deniedButton}
         />
+        {__DEV__ ? <Button label="개발용: 예시 사진으로 제출" variant="text" onPress={submitSamples} /> : null}
       </View>
     );
   } else if (!months) {
@@ -195,7 +178,7 @@ export default function SelectScreen({ navigation, route }) {
           </Pressable>
           {over ? <Text style={styles.over}>첫 베타는 {PHOTO_MAX_COUNT}장까지만 분석해요</Text> : null}
           <Button
-            label={canSubmit ? `${count}장 제출하기` : `${count}장 선택 · 동의하면 제출`}
+            label={canSubmit ? `${count}장 제출하기` : `${count}장 선택, 동의하면 제출`}
             onPress={submit}
             disabled={!canSubmit}
           />
