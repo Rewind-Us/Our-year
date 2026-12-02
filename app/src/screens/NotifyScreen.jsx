@@ -1,0 +1,83 @@
+import * as Notifications from 'expo-notifications';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Button from '../components/Button';
+import Screen from '../components/Screen';
+import { color, space } from '../theme';
+
+// 04.5 알림 권한
+// 아직 알림 권한을 묻지 않았을 때만 보여 줘요. 이미 정했으면 바로 분석 상태로 넘어가요.
+// 실제 푸시 발송은 Apple 개발자 계정과 서버 작업 뒤에 붙여요.
+const EXAMPLES = [
+  { time: '지금', text: '친구가 사진을 다 골랐어요. 분석을 시작할게요.' },
+  { time: '3분 전', text: '같이 보낸 순간 3개를 찾았어요. 확인해 볼까요?' },
+  { time: '1시간 전', text: '친구도 확인을 마쳤어요. 회고 카드가 완성됐어요.' },
+];
+
+export default function NotifyScreen({ navigation, route }) {
+  const { roomId, count } = route.params;
+  const [busy, setBusy] = useState(false);
+
+  const next = () => navigation.replace('Status', { roomId });
+
+  useEffect(() => {
+    Notifications.getPermissionsAsync()
+      .then((p) => {
+        if (p.status !== 'undetermined') next();
+      })
+      .catch(() => {});
+    // 처음 한 번만 확인해요.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const allow = async () => {
+    setBusy(true);
+    try {
+      await Notifications.requestPermissionsAsync();
+    } catch {
+      // 권한 창을 못 띄워도 넘어가요.
+    }
+    next();
+  };
+
+  return (
+    <Screen
+      headerTitle=" "
+      eyebrow={`사진 ${count}장을 제출했어요`}
+      title={'친구가 다 고르면\n알려 드릴까요?'}
+      description="기다리는 동안 앱을 닫아도 돼요. 이럴 때만 알려 드려요."
+      footer={
+        <>
+          <Button label="알림 받기" onPress={allow} disabled={busy} />
+          <Button label="나중에 할게요" variant="text" onPress={next} />
+        </>
+      }
+    >
+      <View style={styles.list}>
+        {EXAMPLES.map((item, index) => (
+          <View key={item.time} style={[styles.card, { opacity: 1 - index * 0.25 }]}>
+            <View style={styles.icon} />
+            <View style={styles.body}>
+              <View style={styles.head}>
+                <Text style={styles.app}>올해 우리는</Text>
+                <Text style={styles.time}>{item.time}</Text>
+              </View>
+              <Text style={styles.text}>{item.text}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { marginTop: 26, gap: space.sm },
+  card: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: 22, backgroundColor: color.soft },
+  icon: { width: 38, height: 38, borderRadius: 10, backgroundColor: color.text },
+  body: { flex: 1, gap: 3 },
+  head: { flexDirection: 'row', justifyContent: 'space-between' },
+  app: { fontSize: 13, fontWeight: '700', color: color.text },
+  time: { fontSize: 13, color: color.muted },
+  text: { fontSize: 14, lineHeight: 20, color: color.text },
+});

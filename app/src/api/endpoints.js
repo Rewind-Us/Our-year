@@ -1,0 +1,35 @@
+import { api } from './client';
+
+// 서버 API를 한곳에 모았어요. 응답 모양은 server/README.md를 따라요.
+
+// 내 정보
+export const getMe = () => api.get('/me');
+export const saveConsents = (items) => api.post('/me/consents', { items });
+export const updateProfile = (fields) => api.patch('/me', fields);
+
+// 방과 초대
+export const createRoom = () => api.post('/rooms', {});
+export const getRoom = (roomId) => api.get(`/rooms/${roomId}`);
+export const previewInvite = (code) => api.get(`/invites/${encodeURIComponent(code)}`, { auth: false });
+export const joinRoom = (roomId, inviteCode) => api.post(`/rooms/${roomId}/join`, { invite_code: inviteCode });
+
+// 초대 코드만 알 때 방에 들어가요. 미리보기로 방 ID를 찾은 뒤 참여해요.
+export async function joinRoomByCode(code) {
+  const preview = await previewInvite(code);
+  return joinRoom(preview.room_id, code);
+}
+
+// 초대 코드 입력값을 서버가 받는 모양으로 정리해요. 소문자, 하이픈, 공백은 서버도 받아요.
+export function cleanInviteCode(raw) {
+  return (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+// 붙여넣은 글에서 초대 코드만 꺼내요. "초대 코드: K7Q2-MX9P" 같은 공유 메시지 전체를 붙여넣어도 돼요.
+export function extractInviteCode(text) {
+  const raw = text || '';
+  const link = raw.match(/invite\/([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})/);
+  const labeled = raw.match(/코드[^A-Za-z0-9]*([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})/);
+  const any = raw.match(/\b([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})\b/);
+  const found = (link || labeled || any || [])[1];
+  return cleanInviteCode(found || raw).slice(0, 8);
+}
