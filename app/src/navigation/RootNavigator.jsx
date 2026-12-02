@@ -1,7 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
 import { useEffect, useRef } from 'react';
-import LinkingDemoApp from '../../demo/LinkingDemoApp';
 import { useAuth } from '../auth/AuthProvider';
 import BootScreen from '../screens/BootScreen';
 import DevMenuScreen from '../screens/DevMenuScreen';
@@ -20,6 +19,16 @@ export default function RootNavigator() {
   const url = Linking.useURL();
   const handledUrl = useRef(null);
   const ready = status !== 'loading' && status !== 'meError';
+  const key = `${session?.user?.id ?? 'guest'}:${entryRoute}`;
+  const shownKey = useRef(key);
+
+  // 로그아웃처럼 불러오는 화면을 거치지 않고 로그인 상태가 바뀌면, key가 바뀌어도
+  // NavigationContainer가 이전 화면 기록을 그대로 다시 넣어 줘요. 그래서 직접 첫 화면으로 되돌려요.
+  useEffect(() => {
+    if (!ready || shownKey.current === key) return;
+    shownKey.current = key;
+    if (navigationRef.isReady()) navigationRef.reset({ index: 0, routes: [{ name: entryRoute }] });
+  }, [ready, key, entryRoute]);
 
   // 초대 링크로 앱이 열리면 02.5 초대 화면을 띄워요.
   useEffect(() => {
@@ -41,7 +50,6 @@ export default function RootNavigator() {
 
   if (!ready) return <BootScreen />;
 
-  const key = `${session?.user?.id ?? 'guest'}:${entryRoute}`;
   return (
     <Stack.Navigator key={key} initialRouteName={entryRoute} screenOptions={{ headerShown: false }}>
       {routes.map((route) => (
@@ -53,9 +61,6 @@ export default function RootNavigator() {
         />
       ))}
       {__DEV__ ? <Stack.Screen name="DevMenu" component={DevMenuScreen} options={{ presentation: 'modal' }} /> : null}
-      {__DEV__ ? (
-        <Stack.Screen name="LegacyDemo" component={LinkingDemoApp} options={{ headerShown: true, title: '예전 웹 체험판' }} />
-      ) : null}
     </Stack.Navigator>
   );
 }

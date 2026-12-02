@@ -93,7 +93,8 @@ export default function InviteScreen({ navigation, route }) {
       eyebrow="초대장이 도착했어요"
       title={`${owner}님이 올해를\n같이 이어 보자고 해요`}
       footer={
-        preview.is_full ? (
+        // 꽉 찬 방이어도 이미 참여한 사람은 들어갈 수 있어서, 로그인을 마친 사람에게는 버튼을 열어 둬요.
+        preview.is_full && !ready ? (
           <Button label="이미 두 사람이 들어간 방이에요" disabled />
         ) : (
           <>

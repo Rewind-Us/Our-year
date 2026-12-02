@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { createRoom } from '../api/endpoints';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
+import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { getActiveRoom, setActiveRoom } from '../rooms/roomStore';
 import { color, font, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
@@ -20,7 +21,14 @@ export default function HomeScreen({ navigation }) {
   useFocusEffect(
     useCallback(() => {
       getActiveRoom().then(setActive);
-    }, []),
+      // 초대 링크를 연 뒤 기존 계정으로 로그인하면 프로필 화면을 거치지 않고 홈으로 와요.
+      // 그때 기억해 둔 초대가 있으면 초대 화면을 다시 열어 그 방으로 들어갈 수 있게 해요.
+      loadPendingInvite().then(async (invite) => {
+        if (!invite?.code) return;
+        await clearPendingInvite();
+        navigation.navigate('Invite', { code: invite.code });
+      });
+    }, [navigation]),
   );
 
   const newRoom = async () => {

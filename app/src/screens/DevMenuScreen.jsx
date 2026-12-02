@@ -35,14 +35,6 @@ export default function DevMenuScreen({ navigation }) {
             </Text>
           </Pressable>
         ))}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => navigation.navigate('LegacyDemo')}
-          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-        >
-          <Text style={styles.number}>KAN-8</Text>
-          <Text style={styles.name} numberOfLines={1}>예전 웹 체험판 (예시 데이터)</Text>
-        </Pressable>
         {session ? (
           <Pressable
             accessibilityRole="button"

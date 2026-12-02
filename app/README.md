@@ -88,7 +88,6 @@ app/
 │   │   ├── routes.js          # 와이어프레임 화면 목록과 화면끼리 이어지는 버튼
 │   │   └── RootNavigator.jsx  # 화면 이동 구조
 │   └── screens/               # 화면. 아직 만들지 않은 화면은 PlaceholderScreen이 보여 줘요
-├── demo/                      # 예전 웹 체험판(KAN-8). 화면 목록에서 열어요
 └── .env.example
 ```
 
