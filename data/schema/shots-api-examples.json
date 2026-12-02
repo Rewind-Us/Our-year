@@ -75,6 +75,7 @@
     "total": 702,
     "analyzed": 690,
     "pending": 12,
+    "analyzed_through": "2026-02-03T10:21:00+09:00",
     "categories": [
       {
         "category_id": "other",
