@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330" font-family="-apple-system, Apple SD Gothic Neo, sans-serif"><rect width="1000" height="330" fill="#fff"/>
+<text x="20" y="34" font-size="18" font-weight="700" fill="#111">남은 줄 가운데 잡음으로 판정된 비율 (49장, 낮을수록 좋음)</text>
+<text x="20" y="90" font-size="14" fill="#111">OCR 원문 전체 (1,057줄)</text>
+<rect x="400" y="74" width="500" height="22" fill="#f1f1f1"/>
+<rect x="400" y="74" width="410" height="22" fill="#111"/>
+<text x="818" y="90" font-size="14" font-weight="700" fill="#111">41%</text>
+<text x="20" y="134" font-size="14" fill="#111">OCR 영역 선택: 상태바, 하단 탭 제외</text>
+<rect x="400" y="118" width="500" height="22" fill="#f1f1f1"/>
+<rect x="400" y="118" width="350" height="22" fill="#111"/>
+<text x="758" y="134" font-size="14" font-weight="700" fill="#111">35%</text>
+<text x="20" y="178" font-size="14" fill="#111">영역 선택 + 작은 글씨 제외 (1.2%, 1.8%)</text>
+<rect x="400" y="162" width="500" height="22" fill="#f1f1f1"/>
+<rect x="400" y="162" width="350" height="22" fill="#111"/>
+<text x="758" y="178" font-size="14" font-weight="700" fill="#111">35%</text>
+<text x="20" y="222" font-size="14" fill="#111">전처리 규칙 후 남은 줄 (610줄)</text>
+<rect x="400" y="206" width="500" height="22" fill="#f1f1f1"/>
+<rect x="400" y="206" width="330" height="22" fill="#111"/>
+<text x="738" y="222" font-size="14" font-weight="700" fill="#111">33%</text>
+<text x="20" y="266" font-size="14" fill="#111">전처리 규칙 + 위치, 크기 필터 (491줄)</text>
+<rect x="400" y="250" width="500" height="22" fill="#f1f1f1"/>
+<rect x="400" y="250" width="240" height="22" fill="#111"/>
+<text x="648" y="266" font-size="14" font-weight="700" fill="#111">24%</text>
+<text x="20" y="292" font-size="12" fill="#666">잡음 판정은 간이 규칙(짧은 줄, 한글과 영문이 거의 없는 줄, 도메인, 버튼 문구)이라 정확한 값이 아님. 정답 키워드 세트로 다시 재야 함(검증 필요).</text>
+<text x="20" y="312" font-size="12" fill="#666">축 범위 0~50%. 위치, 크기 필터는 정상 줄 35개도 함께 지움.</text></svg>
