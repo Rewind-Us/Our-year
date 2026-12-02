@@ -9,7 +9,7 @@ import { FormMessage } from '../components/FieldGroup';
 import PhotoBox from '../components/PhotoBox';
 import TabBar from '../components/TabBar';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
-import { albumStatus, getLinking, recapMoments } from '../rooms/linkingMock';
+import { albumStatus, getLinking, myPhoto, recapItems } from '../rooms/linkingMock';
 import { addRoom, getRooms, removeRoom } from '../rooms/roomStore';
 import { color, font, space } from '../theme';
 
@@ -28,8 +28,8 @@ async function loadAlbums() {
         const others = room.members.filter((m) => !m.is_me);
         const names = [me?.nickname, ...others.map((m) => m.nickname)].filter(Boolean);
         // 표지는 둘 다 「맞아요」 한 순간만 써요. 아직 확정 전이면 빈 자리로 둬요.
-        const moments = data ? recapMoments(data, now) : [];
-        return { id, room, status, names, covers: moments.map((m) => m.uri) };
+        const moments = data ? recapItems(data, now) : [];
+        return { id, room, status, names, covers: moments.map((m) => myPhoto(m).preview_url) };
       } catch (error) {
         // 서버에서 없어진 방은 목록에서 지워요.
         if (error.code === 'room_not_found' || error.code === 'not_room_member') await removeRoom(id);

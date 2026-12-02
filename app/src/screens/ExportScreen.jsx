@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
-import { recapMoments } from '../rooms/linkingMock';
+import { myPhoto, recapItems } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
@@ -28,14 +28,14 @@ export default function ExportScreen({ navigation, route }) {
   const cardRef = useRef(null);
   const year = new Date().getFullYear();
 
-  const moments = data ? recapMoments(data, now) : [];
-  const moment = moments.find((m) => m.id === momentId) || moments[0];
+  const moments = data ? recapItems(data, now) : [];
+  const moment = moments.find((m) => m.candidate_id === momentId) || moments[0];
   const title = `${myName} & ${friendName}`;
 
   const share = async (key) => {
     if (key === 'insta') return comingSoon('인스타그램 스토리 공유는 다음 단계에서 붙여요.');
     if (key === 'link') return comingSoon('공유 링크는 웹 페이지가 생기면 붙여요.');
-    const text = format === 'video' ? `${year} 이어북 · ${title}의 올해` : `${year} · ${title} · ${moments.length}개의 순간`;
+    const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${year}, ${title}, ${moments.length}개의 순간`;
     return Share.share({ message: `올해 우리는\n${text}` }).catch(() => {});
   };
 
@@ -96,10 +96,10 @@ export default function ExportScreen({ navigation, route }) {
             </View>
           ) : (
             <View style={styles.imageCard}>
-              <Text style={styles.cardEyebrow}>{year} · {moments.length}개의 순간</Text>
+              <Text style={styles.cardEyebrow}>{year}, {moments.length}개의 순간</Text>
               <Text style={styles.cardTitle}>{title}</Text>
               <View style={styles.pair}>
-                <PhotoBox uri={moment?.uri} radius={12} style={styles.pairPhoto} />
+                <PhotoBox uri={moment ? myPhoto(moment).preview_url : null} radius={12} style={styles.pairPhoto} />
                 <PhotoBox radius={12} style={styles.pairPhoto} label={`${friendName}의 사진`} />
               </View>
             </View>

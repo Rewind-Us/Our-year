@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Button from '../components/Button';
 import Header from '../components/Header';
 import PhotoBox from '../components/PhotoBox';
-import { formatWhen, recapMoments } from '../rooms/linkingMock';
+import { formatWhen, myPhoto, recapItems } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius, space } from '../theme';
 
@@ -12,7 +12,7 @@ import { color, radius, space } from '../theme';
 export default function RecapScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { data, now, myName, friendName } = useLinking(roomId);
-  const moments = data ? recapMoments(data, now) : [];
+  const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
 
   const done = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
@@ -24,12 +24,12 @@ export default function RecapScreen({ navigation, route }) {
         right={<Button label="완료" variant="outline" onPress={done} style={styles.done} />}
       />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>{year} · {moments.length}개의 순간</Text>
+        <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
         <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
         {moments.map((m) => (
-          <View key={m.id} style={styles.card}>
+          <View key={m.candidate_id} style={styles.card}>
             <View style={styles.pair}>
-              <PhotoBox uri={m.uri} style={styles.photo} />
+              <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
               <PhotoBox label={`${friendName}의 사진`} style={styles.photo} />
             </View>
             <View style={styles.pair}>
@@ -37,11 +37,11 @@ export default function RecapScreen({ navigation, route }) {
               <Text style={styles.caption}>{friendName}의 시선</Text>
             </View>
             <View style={styles.foot}>
-              <Text style={styles.when}>{formatWhen(m.time)}</Text>
+              <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="이 순간 공유, 저장"
-                onPress={() => navigation.navigate('Export', { roomId, from: 'recap', momentId: m.id })}
+                onPress={() => navigation.navigate('Export', { roomId, from: 'recap', momentId: m.candidate_id })}
                 style={styles.share}
               >
                 <Text style={styles.shareIcon}>⤴</Text>

@@ -4,13 +4,14 @@ import Button from '../components/Button';
 import Check from '../components/Check';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
-import { formatWhen, setPublic } from '../rooms/linkingMock';
+import { candidateItems, formatWhen, myPhoto, saveVisibility } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
 
 // 06 공개 승인
 // 같이 보낸 순간 후보에 들어간 내 사진만 보여 주고, 친구에게 보여 줄지 골라요.
-// 후보에 안 들어간 사진은 친구에게 보이지 않아서 고를 필요가 없어요(API 초안: 후보마다 공개 승인).
+// 후보에 안 들어간 사진은 친구에게 보이지 않아서 고를 필요가 없어요(계약: 후보마다 공개 승인, PUT /rooms/{id}/visibility로 한 번에 저장).
+// 확인이 끝난 뒤에도 공개를 거둘 수 있고, 거둔 후보는 친구에게 없는 것처럼 보여요.
 // 앨범 옵션이나 내정보에서 「공개한 사진 관리」로 들어오면(manage) 저장만 하고 돌아가요.
 // 서버 API가 없어서 예시 흐름(rooms/linkingMock.js)에 저장해요.
 export default function ApproveScreen({ navigation, route }) {
@@ -19,12 +20,16 @@ export default function ApproveScreen({ navigation, route }) {
   const [pub, setPub] = useState({});
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (data) setPub(data.public);
-  }, [data]);
+  // 후보마다 내 사진 한 장이에요. id는 candidate_id예요.
+  const photos = candidateItems(data).map((c) => {
+    const p = myPhoto(c);
+    return { id: c.candidate_id, uri: p.preview_url, time: p.captured_at, visibility: c.viewer_visibility };
+  });
 
-  // 후보마다 내 사진 한 장이에요.
-  const photos = (data?.candidates || []).map((c) => ({ id: c.photo_id, uri: c.uri, time: c.time }));
+  // 처음 볼 때(pending)는 공개로 켜 둬요. 이미 정한 후보는 저장된 값을 보여 줘요.
+  useEffect(() => {
+    if (data) setPub(Object.fromEntries(candidateItems(data).map((c) => [c.candidate_id, c.viewer_visibility !== 'declined'])));
+  }, [data]);
   const shown = photos.filter((p) => pub[p.id]).length;
 
   const toggle = (id) => setPub((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -32,7 +37,7 @@ export default function ApproveScreen({ navigation, route }) {
 
   const submit = async () => {
     setBusy(true);
-    await setPublic(roomId, pub);
+    await saveVisibility(roomId, photos.map((p) => ({ candidate_id: p.id, approved: Boolean(pub[p.id]) })));
     setBusy(false);
     if (manage) navigation.goBack();
     else navigation.navigate('Candidates', { roomId });

@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import TabBar from '../components/TabBar';
-import { bucketItems, CATEGORIES, countScreenshots, getBucket, SAMPLE_GROUPS, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
+import { bucketItems, CATEGORIES, categoryIcon, countScreenshots, getBucket, SAMPLE_GROUPS, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { color, radius } from '../theme';
 
 // 11 저장만 했던 올해
@@ -21,7 +21,9 @@ export default function ShotsScreen({ navigation }) {
     }, [year]),
   );
 
-  const cats = CATEGORIES.slice(0, 4).map((c) => ({ ...c, count: SHOTS.filter((s) => s.cat === c.key).length }));
+  const cats = CATEGORIES.filter((c) => c.category_id !== 'other')
+    .slice(0, 4)
+    .map((c) => ({ ...c, count: SHOTS.filter((s) => s.category_id === c.category_id).length }));
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -43,13 +45,13 @@ export default function ShotsScreen({ navigation }) {
         <View style={styles.grid}>
           {cats.map((c) => (
             <Pressable
-              key={c.key}
+              key={c.category_id}
               accessibilityRole="button"
               accessibilityLabel={`${c.label} ${c.count}개`}
-              onPress={() => navigation.navigate('ShotCategory', { cat: c.key })}
+              onPress={() => navigation.navigate('ShotCategory', { cat: c.category_id })}
               style={styles.cat}
             >
-              <View style={styles.catIcon}><Text style={styles.catIconText}>{c.icon}</Text></View>
+              <View style={styles.catIcon}><Text style={styles.catIconText}>{categoryIcon(c.icon_key)}</Text></View>
               <Text style={styles.catLabel}>{c.label}</Text>
               <Text style={styles.catCount}>{c.count}개</Text>
             </Pressable>

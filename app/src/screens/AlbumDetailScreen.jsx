@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../components/Avatar';
 import Header from '../components/Header';
 import PhotoBox from '../components/PhotoBox';
-import { formatWhen, recapMoments } from '../rooms/linkingMock';
+import { formatWhen, myPhoto, recapItems } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius, space } from '../theme';
 
@@ -12,7 +12,7 @@ import { color, radius, space } from '../theme';
 export default function AlbumDetailScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { room, data, now, myName, friendName } = useLinking(roomId);
-  const moments = data ? recapMoments(data, now) : [];
+  const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
   const names = room ? room.members.map((m) => m.nickname).filter(Boolean) : [myName, friendName];
 
@@ -34,13 +34,13 @@ export default function AlbumDetailScreen({ navigation, route }) {
         }
       />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>{year} · {moments.length}개의 순간</Text>
+        <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
         <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
         <View style={styles.members}>
           <View style={styles.avatars}>
             {names.map((n) => <Avatar key={n} name={n} size={28} />)}
           </View>
-          <Text style={styles.membersText}>{names.join(', ')} · {names.length}명</Text>
+          <Text style={styles.membersText}>{names.join(', ')}, {names.length}명</Text>
         </View>
 
         <Pressable accessibilityRole="button" accessibilityLabel={`${year} 이어북 재생`} onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook}>
@@ -57,16 +57,16 @@ export default function AlbumDetailScreen({ navigation, route }) {
           <Text style={styles.sectionCount}>{moments.length}개</Text>
         </View>
         {moments.map((m) => (
-          <Pressable key={m.id} accessibilityRole="button" onPress={() => navigation.navigate('Recap', { roomId })} style={styles.moment}>
+          <Pressable key={m.candidate_id} accessibilityRole="button" onPress={() => navigation.navigate('Recap', { roomId })} style={styles.moment}>
             <View style={styles.pair}>
-              <PhotoBox uri={m.uri} style={styles.photo} radius={14} />
+              <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} radius={14} />
               <PhotoBox style={styles.photo} radius={14} label={`${friendName}의 사진`} />
             </View>
             <View style={styles.pair}>
               <Text style={styles.caption}>{myName}의 시선</Text>
               <Text style={styles.caption}>{friendName}의 시선</Text>
             </View>
-            <Text style={styles.when}>{formatWhen(m.time)}</Text>
+            <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
           </Pressable>
         ))}
       </ScrollView>

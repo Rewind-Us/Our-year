@@ -8,16 +8,45 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 // 서버 API가 생기면 이 파일만 서버 호출로 바꿔요.
 const KEY = 'ouryear.bucket';
 
-export const CATEGORIES = [
-  { key: 'food', label: '음식', icon: '🍽' },
-  { key: 'travel', label: '여행', icon: '📍' },
-  { key: 'study', label: '공부', icon: '📖' },
-  { key: 'culture', label: '문화생활', icon: '♪' },
-  { key: 'hobby', label: '취미', icon: '✦' },
-];
+// GET /shots/categories 응답 모양(docs/shots-api.md). 분류 목록은 아직 정하지 않았고, 서버가 주는 목록을 그대로 그려요.
+// 화면은 이 목록을 코드에 적지 않고 이 응답에서만 읽어요. 서버가 생기면 이 값 대신 응답을 받아요.
+export const CATEGORY_RESPONSE = {
+  category_version: 1,
+  items: [
+    { category_id: 'food', label: '음식', icon_key: 'food', order: 1 },
+    { category_id: 'travel', label: '여행', icon_key: 'travel', order: 2 },
+    { category_id: 'study', label: '공부', icon_key: 'study', order: 3 },
+    { category_id: 'culture', label: '문화생활', icon_key: 'culture', order: 4 },
+    { category_id: 'hobby', label: '취미', icon_key: 'hobby', order: 5 },
+    { category_id: 'other', label: '기타', icon_key: 'other', order: 99 },
+  ],
+  retired: [],
+};
+export const CATEGORIES = [...CATEGORY_RESPONSE.items].sort((a, b) => a.order - b.order);
 
-// 예시 캡처. month는 저장한 달, times는 저장한 횟수, linked는 잇기 앨범에서 찾은 관련 사진이에요.
-const s = (id, cat, title, month, times = 1, linked = '') => ({ id, cat, title, month, times, linked });
+// icon_key를 아이콘으로 바꿔요. 모르는 키는 기본 아이콘이에요.
+const ICONS = { food: '🍽', travel: '📍', study: '📖', culture: '♪', hobby: '✦' };
+export const categoryIcon = (iconKey) => ICONS[iconKey] || '•';
+
+// 없어진 키는 retired의 merged_into로, 모르는 키는 other로 봐요.
+export function categoryOf(categoryId) {
+  const moved = CATEGORY_RESPONSE.retired.find((r) => r.category_id === categoryId)?.merged_into;
+  const id = moved || categoryId;
+  return CATEGORIES.find((c) => c.category_id === id) || CATEGORIES.find((c) => c.category_id === 'other');
+}
+
+// 예시 캡처. GET /shots 의 items 모양이에요. linked(잇기 앨범에서 찾은 관련 사진)는 아직 계약에 없는 예시 전용 값이에요.
+const s = (shot_id, category_id, title, month, saved_count = 1, linked = '') => ({
+  shot_id,
+  category_id,
+  title,
+  saved_at: `2026-${String(month).padStart(2, '0')}-15T21:00:00+09:00`,
+  saved_count,
+  decision: null,
+  linked,
+});
+// 저장한 달(화면 표시용)
+export const savedMonth = (shot) => new Date(shot.saved_at).getMonth() + 1;
 export const SHOTS = [
   s('t1', 'travel', '교토 료칸 정보', 3, 3, '8월 사진에서 교토 여행을 찾았어요'),
   s('c1', 'culture', '재즈 페스티벌 라인업', 5, 2),
@@ -51,11 +80,11 @@ export const SAMPLE_GROUPS = 48;
 
 // 내 버킷리스트 첫 예시(와이어프레임 12). 캡처에서 「내년에 해 볼래요」를 누르면 여기에 더해져요.
 const FIRST_BUCKET = [
-  { id: 'b-jazz', title: '재즈 페스티벌 가기', meta: '문화생활 · 5월에 2번 저장' },
-  { id: 'b-climb', title: '클라이밍 원데이 클래스', meta: '취미 · 9월에 저장' },
-  { id: 'b-bread', title: '성수동 빵집 투어', meta: '음식 · 4번 저장' },
-  { id: 'b-toeic', title: '토익 900 넘기기', meta: '공부 · 2월에 저장' },
-  { id: 'b-jeju', title: '제주 한 달 살기', meta: '여행 · 7월에 3번 저장' },
+  { id: 'b-jazz', title: '재즈 페스티벌 가기', meta: '문화생활, 5월에 2번 저장' },
+  { id: 'b-climb', title: '클라이밍 원데이 클래스', meta: '취미, 9월에 저장' },
+  { id: 'b-bread', title: '성수동 빵집 투어', meta: '음식, 4번 저장' },
+  { id: 'b-toeic', title: '토익 900 넘기기', meta: '공부, 2월에 저장' },
+  { id: 'b-jeju', title: '제주 한 달 살기', meta: '여행, 7월에 3번 저장' },
 ];
 
 // 예시 친구(와이어프레임 12, 12.5, 12.7 그대로).
@@ -74,7 +103,7 @@ export const FRIENDS = [
     ],
     waiting: ['클라이밍 원데이 클래스'],
     proposal: null,
-    status: '3개 같이 하기로 · 지수가 답했어요',
+    status: '3개 같이 하기로, 지수가 답했어요',
   },
   {
     name: '민호',
@@ -82,7 +111,7 @@ export const FRIENDS = [
     agreed: [],
     waiting: ['제주 한 달 살기', '성수동 빵집 투어'],
     proposal: null,
-    status: '2개 보냈어요 · 답을 기다리는 중',
+    status: '2개 보냈어요, 답을 기다리는 중',
   },
   {
     name: '서연',
@@ -90,7 +119,7 @@ export const FRIENDS = [
     agreed: [{ title: '필름 카메라 출사', meta: '둘 다 취미로 저장한 것' }],
     waiting: [],
     proposal: { title: '한강 러닝 같이 하기', message: '봄 되면 한강에서 같이 뛰자!' },
-    status: '1개 같이 하기로 · 서연이가 하나 제안했어요',
+    status: '1개 같이 하기로, 서연이가 하나 제안했어요',
   },
 ];
 
@@ -141,16 +170,16 @@ export function bucketItems(state) {
   return [...FIRST_BUCKET, ...extra].map((b) => ({ ...b, done: state.done.includes(b.id) }));
 }
 
-const catLabel = (key) => CATEGORIES.find((c) => c.key === key)?.label || '';
 
-// 11.5에서 캡처 하나를 정해요. bucket(내년에 해 볼래요), done(이미 했어요), pass(지난 관심)
-export const decide = (shot, choice) =>
+// 11.5에서 캡처 하나를 정해요. PATCH /shots/{shot_id} decision: next_year(내년에 해 볼래요), done(이미 했어요), past(지난 관심)
+export const decide = (shot, decision) =>
   update((st) => {
-    const decisions = { ...st.decisions, [shot.id]: choice };
-    const added = st.added.filter((a) => a.id !== `s-${shot.id}`);
-    if (choice === 'bucket') {
-      const when = shot.times > 1 ? `${shot.month}월에 ${shot.times}번 저장` : `${shot.month}월에 저장`;
-      added.push({ id: `s-${shot.id}`, title: shot.title, meta: `${catLabel(shot.cat)} · ${when}` });
+    const decisions = { ...st.decisions, [shot.shot_id]: decision };
+    const added = st.added.filter((a) => a.id !== `s-${shot.shot_id}`);
+    if (decision === 'next_year') {
+      const month = savedMonth(shot);
+      const when = shot.saved_count > 1 ? `${month}월에 ${shot.saved_count}번 저장` : `${month}월에 저장`;
+      added.push({ id: `s-${shot.shot_id}`, title: shot.title, meta: `${categoryOf(shot.category_id).label}, ${when}` });
     }
     return { ...st, decisions, added };
   });
@@ -187,10 +216,10 @@ export function oursSummary(state, name) {
   const friend = friendByName(name);
   if (!state.sent[name] && !state.ours[name]) return friend.status;
   const { items, proposal, waiting } = oursFor(state, name);
-  if (items.length && proposal) return `${items.length}개 같이 하기로 · ${subject(friend.name)} 하나 제안했어요`;
-  if (items.length && waiting.length) return `${items.length}개 같이 하기로 · ${waiting.length}개 답을 기다리는 중`;
+  if (items.length && proposal) return `${items.length}개 같이 하기로, ${subject(friend.name)} 하나 제안했어요`;
+  if (items.length && waiting.length) return `${items.length}개 같이 하기로, ${waiting.length}개 답을 기다리는 중`;
   if (items.length) return `${items.length}개 같이 하기로`;
-  if (waiting.length) return `${waiting.length}개 보냈어요 · 답을 기다리는 중`;
+  if (waiting.length) return `${waiting.length}개 보냈어요, 답을 기다리는 중`;
   return '아직 보낸 게 없어요';
 }
 

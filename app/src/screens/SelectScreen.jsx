@@ -178,7 +178,7 @@ export default function SelectScreen({ navigation, route }) {
           </Pressable>
           {over ? <Text style={styles.over}>첫 베타는 {PHOTO_MAX_COUNT}장까지만 분석해요</Text> : null}
           <Button
-            label={canSubmit ? `${count}장 제출하기` : `${count}장 선택 · 동의하면 제출`}
+            label={canSubmit ? `${count}장 제출하기` : `${count}장 선택, 동의하면 제출`}
             onPress={submit}
             disabled={!canSubmit}
           />

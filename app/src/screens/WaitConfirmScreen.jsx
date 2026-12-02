@@ -2,21 +2,21 @@ import { StyleSheet, Text, View } from 'react-native';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
-import { allFriendAnswered, formatWhen, friendAnswer, recapMoments, visibleCandidates } from '../rooms/linkingMock';
+import { formatWhen, myPhoto, partnerConfirmDone, recapItems, sharedCandidates } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius } from '../theme';
 
 // 06.7 친구 확인 대기
 // 내가 「맞아요」한 순간마다 친구 응답을 보여 줘요. 친구 응답은 예시로 3초마다 하나씩 들어와요.
-const LABEL = { yes: '맞아요', no: '아니에요' };
+const LABEL = { same_moment: '맞아요', different_moment: '아니에요' };
 
 export default function WaitConfirmScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { data, now, friendName } = useLinking(roomId, { tickMs: 1000 });
 
-  const rows = visibleCandidates(data).filter((c) => data.answers[c.id] === 'yes');
-  const done = data ? allFriendAnswered(data, now) : false;
-  const count = data ? recapMoments(data, now).length : 0;
+  const rows = sharedCandidates(data, now).filter((c) => c.viewer_confirmation === 'same_moment');
+  const done = data ? partnerConfirmDone(data, now) : false;
+  const count = data ? recapItems(data, now).length : 0;
 
   return (
     <Screen
@@ -28,19 +28,19 @@ export default function WaitConfirmScreen({ navigation, route }) {
     >
       <View style={styles.list}>
         {rows.map((c, i) => {
-          const fr = friendAnswer(data, i, now);
+          const fr = c.partner_confirmation === 'pending' ? null : c.partner_confirmation;
           return (
-            <View key={c.id} style={[styles.row, i < rows.length - 1 && styles.rowLine]}>
+            <View key={c.candidate_id} style={[styles.row, i < rows.length - 1 && styles.rowLine]}>
               <View style={styles.thumbs}>
-                <PhotoBox uri={c.uri} radius={0} style={[styles.thumb, styles.thumbLeft]} />
+                <PhotoBox uri={myPhoto(c).preview_url} radius={0} style={[styles.thumb, styles.thumbLeft]} />
                 <PhotoBox radius={0} style={[styles.thumb, styles.thumbRight]} />
               </View>
               <View style={styles.info}>
-                <Text style={styles.when}>{formatWhen(c.time)}</Text>
+                <Text style={styles.when}>{formatWhen(myPhoto(c).captured_at)}</Text>
                 <View style={styles.chips}>
-                  <Text style={[styles.chip, styles.chipOn]}>나 · 맞아요</Text>
+                  <Text style={[styles.chip, styles.chipOn]}>나, 맞아요</Text>
                   <Text style={[styles.chip, fr ? styles.chipOn : styles.chipWait]}>
-                    {friendName} · {fr ? LABEL[fr] : '확인 중'}
+                    {friendName}, {fr ? LABEL[fr] : '확인 중'}
                   </Text>
                 </View>
               </View>

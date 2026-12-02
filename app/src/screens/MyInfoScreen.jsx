@@ -8,7 +8,7 @@ import Avatar from '../components/Avatar';
 import ConfirmDialog from '../components/ConfirmDialog';
 import TabBar from '../components/TabBar';
 import { getProfilePhoto } from '../profile/profilePhoto';
-import { clearLinking, getLinking, recapMoments } from '../rooms/linkingMock';
+import { candidateItems, clearLinking, getLinking, recapItems } from '../rooms/linkingMock';
 import { getRooms } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
@@ -27,10 +27,11 @@ async function loadStats() {
     const d = await getLinking(r.id);
     if (!d) continue;
     // 친구에게 보이는 건 후보에 들어간 사진 중 공개한 것뿐이에요.
-    const own = d.approved_at ? (d.candidates || []).filter((c) => d.public[c.photo_id]).length : 0;
+    const own = candidateItems(d, now).filter((c) => c.viewer_visibility === 'approved').length;
     shown += own;
-    if (!firstRoom && d.approved_at) firstRoom = r.id;
-    moments += recapMoments(d, now).length;
+    const decided = candidateItems(d, now).some((c) => c.viewer_visibility !== 'pending');
+    if (!firstRoom && decided) firstRoom = r.id;
+    moments += recapItems(d, now).length;
   }
   return { albums: rooms.length, shown, moments, firstRoom };
 }

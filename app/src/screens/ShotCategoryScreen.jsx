@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Header from '../components/Header';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CATEGORIES, SHOTS } from '../shots/shotsMock';
+import { CATEGORIES, categoryOf, savedMonth, SHOTS } from '../shots/shotsMock';
 import { color } from '../theme';
 
 // 11.2 관심사별 모아 보기
@@ -10,9 +10,10 @@ import { color } from '../theme';
 const HEIGHTS = [72, 96, 60, 84];
 
 export default function ShotCategoryScreen({ navigation, route }) {
-  const [cat, setCat] = useState(route.params?.cat || CATEGORIES[0].key);
-  const current = CATEGORIES.find((c) => c.key === cat) || CATEGORIES[0];
-  const shots = SHOTS.filter((s) => s.cat === current.key);
+  const [cat, setCat] = useState(route.params?.cat || CATEGORIES[0].category_id);
+  const current = categoryOf(cat);
+  // 목록에 없는 분류의 캡처는 기타로 보여 줘요.
+  const shots = SHOTS.filter((s) => categoryOf(s.category_id).category_id === current.category_id);
   const columns = [shots.filter((_, i) => i % 2 === 0), shots.filter((_, i) => i % 2 === 1)];
 
   return (
@@ -20,20 +21,20 @@ export default function ShotCategoryScreen({ navigation, route }) {
       <Header
         onBack={navigation.goBack}
         right={
-          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('ShotDetail', { cat: current.key })} style={styles.pill}>
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('ShotDetail', { cat: current.category_id })} style={styles.pill}>
             <Text style={styles.pillText}>하나씩 보기</Text>
           </Pressable>
         }
       />
       <View style={styles.head}>
-        <Text style={styles.eyebrow}>관심사 · {shots.length}장</Text>
+        <Text style={styles.eyebrow}>관심사, {shots.length}장</Text>
         <Text accessibilityRole="header" style={styles.title}>{current.label}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={styles.tabs} style={styles.tabsWrap}>
         {CATEGORIES.map((c) => {
-          const on = c.key === current.key;
+          const on = c.category_id === current.category_id;
           return (
-            <Pressable key={c.key} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setCat(c.key)} style={[styles.tab, on && styles.tabOn]}>
+            <Pressable key={c.category_id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setCat(c.category_id)} style={[styles.tab, on && styles.tabOn]}>
               <Text style={[styles.tabText, on && styles.tabTextOn]}>{c.label}</Text>
             </Pressable>
           );
@@ -45,10 +46,10 @@ export default function ShotCategoryScreen({ navigation, route }) {
             <View key={ci} style={styles.column}>
               {col.map((s, i) => (
                 <Pressable
-                  key={s.id}
+                  key={s.shot_id}
                   accessibilityRole="button"
                   accessibilityLabel={`${s.title} 캡처`}
-                  onPress={() => navigation.navigate('ShotDetail', { cat: current.key, id: s.id })}
+                  onPress={() => navigation.navigate('ShotDetail', { cat: current.category_id, id: s.shot_id })}
                   style={styles.card}
                 >
                   <View style={[styles.thumb, { height: HEIGHTS[(i * 2 + ci) % 4] + 40 }]}>
@@ -58,7 +59,7 @@ export default function ShotCategoryScreen({ navigation, route }) {
                     <View style={styles.block} />
                   </View>
                   <Text style={styles.cardTitle} numberOfLines={2}>{s.title}</Text>
-                  <Text style={styles.cardWhen}>{s.month}월{s.times > 1 ? ` · ${s.times}번` : ''}</Text>
+                  <Text style={styles.cardWhen}>{savedMonth(s)}월{s.saved_count > 1 ? `, ${s.saved_count}번` : ''}</Text>
                 </Pressable>
               ))}
             </View>

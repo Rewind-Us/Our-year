@@ -5,7 +5,7 @@ import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
 import { loadYear, pickForMonth } from '../photos/library';
-import { recapMoments } from '../rooms/linkingMock';
+import { myPhoto, recapItems } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
 
@@ -48,15 +48,17 @@ export default function YearbookScreen({ navigation, route }) {
 
   const frames = useMemo(() => {
     const linked = {};
-    for (const m of data ? recapMoments(data, now) : []) {
-      const month = new Date(m.time).getMonth() + 1;
+    for (const m of data ? recapItems(data, now) : []) {
+      const at = myPhoto(m).captured_at;
+      if (!at) continue;
+      const month = new Date(at).getMonth() + 1;
       if (!linked[month]) linked[month] = m;
     }
     const list = [{ kind: 'intro' }];
     for (let month = 1; month <= 12; month += 1) {
       const l = linked[month];
       const a = album?.[month];
-      if (l) list.push({ kind: 'photo', month, uri: l.uri, date: new Date(l.time), linked: true });
+      if (l) list.push({ kind: 'photo', month, uri: myPhoto(l).preview_url, date: new Date(myPhoto(l).captured_at), linked: true });
       else if (a) list.push({ kind: 'photo', month, uri: a.uri, date: new Date(a.creationTime), linked: false });
       else list.push({ kind: 'empty', month });
     }
@@ -99,7 +101,7 @@ export default function YearbookScreen({ navigation, route }) {
           <>
             <PhotoBox uri={f.uri} radius={0} style={StyleSheet.absoluteFill} />
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>{f.month}월{f.linked ? ` · ${friendName}님과` : ''}</Text>
+              <Text style={styles.badgeText}>{f.month}월{f.linked ? `, ${friendName}님과` : ''}</Text>
             </View>
             <View style={styles.caption}>
               <Text style={styles.captionText}>{f.month}월 {f.date.getDate()}일</Text>

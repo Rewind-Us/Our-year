@@ -6,13 +6,13 @@ import { color, radius } from '../theme';
 
 // 07.5 예외: 후보 없음, 분석 실패
 const COPY = {
-  failed: {
+  analysis_failed: {
     eyebrow: '분석 실패',
     title: '분석하지\n못했어요',
     sub: '고른 사진은 그대로 남아 있어요.',
     tips: ['다시 시도해도 사진이 두 번 올라가지 않아요', '계속 안 되면 잠시 후에 다시 열어 주세요'],
   },
-  none: {
+  no_candidates: {
     eyebrow: '후보 없음',
     title: '같이 보낸 순간을\n찾지 못했어요',
     sub: '촬영 시각이 가깝거나 장소가 비슷한 사진이 없었어요.',
@@ -42,9 +42,10 @@ function Faces({ dashed }) {
 }
 
 export default function EmptyScreen({ navigation, route }) {
-  const { roomId, kind = 'none' } = route.params || {};
-  const copy = COPY[kind] || COPY.none;
-  const failed = kind === 'failed';
+  // kind는 계약의 방 상태예요: no_candidates, analysis_failed
+  const { roomId, kind = 'no_candidates' } = route.params || {};
+  const copy = COPY[kind] || COPY.no_candidates;
+  const failed = kind === 'analysis_failed';
 
   const home = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   const retry = async () => {

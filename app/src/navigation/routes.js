@@ -53,7 +53,7 @@ export const routes = [
   { name: 'Candidates', wireframe: '06.5', title: '후보 확인', component: CandidatesScreen, needsRoom: true },
   { name: 'WaitConfirm', wireframe: '06.7', title: '친구 확인 대기', component: WaitConfirmScreen, needsRoom: true },
   { name: 'Recap', wireframe: '07', title: '회고 카드', component: RecapScreen, needsRoom: true },
-  { name: 'Empty', wireframe: '07.5', title: '후보 없음, 분석 실패', component: EmptyScreen, needsRoom: true, devParams: { kind: 'failed' } },
+  { name: 'Empty', wireframe: '07.5', title: '후보 없음, 분석 실패', component: EmptyScreen, needsRoom: true, devParams: { kind: 'analysis_failed' } },
   { name: 'Yearbook', wireframe: '07.8', title: '이어북', component: YearbookScreen, needsRoom: true },
   { name: 'Export', wireframe: '09', title: '공유 시트', component: ExportScreen, needsRoom: true, presentation: 'transparentModal', devParams: { from: 'recap' } },
 
