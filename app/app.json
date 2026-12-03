@@ -15,8 +15,10 @@
     "scheme": "ouryear",
     "ios": {
       "supportsTablet": false,
+      "bundleIdentifier": "com.rewindus.ouryear",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "고른 사진에서 친구와 같이 보낸 순간을 찾는 데 써요."
+        "NSPhotoLibraryUsageDescription": "고른 사진에서 친구와 같이 보낸 순간을 찾는 데 써요.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "plugins": [

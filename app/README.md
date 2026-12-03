@@ -45,6 +45,36 @@ npx expo start
 
 브라우저로 빠르게 볼 때는 `npm run web`을 써요.
 
+## 아이폰 개발 빌드와 TestFlight
+
+Expo Go 대신 우리 앱 전용 개발 빌드를 쓰면 푸시 알림처럼 Expo Go에서 안 되는 기능도 확인할 수 있어요. Apple 개발자 계정이 필요하고, Apple 로그인은 계정 담당자(대흠)가 직접 해요.
+
+- 번들 ID: `com.rewindus.ouryear`
+- 빌드 설정: `eas.json` (development, preview, production)
+
+### 처음 한 번
+
+```bash
+cd app
+npx eas-cli login          # Expo 계정
+npx eas-cli init           # Expo 프로젝트와 연결, app.json에 projectId가 추가돼요
+```
+
+### 내 아이폰에 개발 빌드 설치
+
+1. `npx eas-cli device:create`로 나오는 링크를 아이폰에서 열어 기기를 등록해요. 팀원 폰도 같은 방법으로 등록해요.
+2. `npx eas-cli build --profile development --platform ios`로 빌드해요. Apple 로그인을 물으면 개발자 계정으로 로그인해요. 인증서와 프로비저닝 프로파일은 EAS가 만들어요.
+3. 빌드가 끝나면 나오는 링크로 아이폰에 설치해요.
+4. 그다음부터는 `npx expo start`로 켜고, 설치한 개발 빌드 앱에서 열어요.
+
+기기를 새로 등록했다면 2번을 다시 해야 그 폰에 설치돼요.
+
+### 팀원에게 TestFlight로 보내기
+
+1. `npx eas-cli build --profile production --platform ios`
+2. `npx eas-cli submit --platform ios` (App Store Connect에 앱이 없으면 이때 만들어져요)
+3. App Store Connect의 TestFlight 탭에서 팀원 이메일을 내부 테스터로 추가해요. 내부 테스터는 심사 없이 바로 설치해요.
+
 ## 예시 모드 (키, 서버 없이 확인하기)
 
 Supabase 키나 서버가 없어도 01~05를 끝까지 눌러 볼 수 있어요.
