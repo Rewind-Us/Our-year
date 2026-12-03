@@ -32,6 +32,12 @@
       ],
       "expo-notifications",
       "expo-image"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3bc13aa9-faa0-4e2b-8786-f67f95dfe4dc"
+      }
+    },
+    "owner": "damisoda"
   }
 }
