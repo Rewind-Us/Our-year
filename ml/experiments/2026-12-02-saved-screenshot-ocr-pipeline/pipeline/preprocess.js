@@ -43,8 +43,11 @@ const NOISE_PATTERNS = [
   /^(?:팔로우|팔로잉)\s*\d*$/, // 팔로우 12
   /^[★☆]\s*[\d.]+$/, // ★ 4.6
   /^알림톡(?:\s*도착)?$/, // 알림톡 도착
+  /^(?:영업\s*(?:중|종료)|라스트\s*오더)$/, // 카드에서 떨어져 나온 영업 상태 조각
+  /^(?:Ch|Cb)?\s*\+?\s*채널\s*추가$/, // 카카오 알림톡 상단
+  /^(?:알림톡\s*차단|추천\s*공고\s*보기|상담\s*연결)$/, // 카카오 알림톡 버튼
   /^@[A-Za-z0-9._-]{2,30}$/, // @dami.log
-  /^[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+$/, // dami.log
+  /^[a-z0-9_-]+\.[a-z0-9._-]+$/, // dami.log (계정명은 소문자)
 ];
 
 // 인스타/소셜 화면의 계정명·시간·슬라이드 표시
@@ -54,6 +57,8 @@ const SOCIAL_NOISE_PATTERNS = [
   /^오디오(?:를)?\s*이용할\s*수\s*없음\.?$/,
   /^\d{1,2}\s*\/\s*\d{1,2}$/, // 2/5
 ];
+
+const DOMAIN_RE = /(?:^shop\.|\.(?:com|kr|net|shop|io|ai|me)(?:\/|$))/i;
 
 // 계정형 토큰: 점/밑줄이 있거나 @로 시작하는 짧은 영문 토큰
 const ACCOUNT_RE = /^@?[A-Za-z0-9._-]{3,}(?:\s+[A-Za-z0-9._-]{1,3})?$/;
@@ -142,7 +147,33 @@ function isMusicLine(line) {
 function isAccountLine(line) {
   const normalized = line.trim();
   if (!ACCOUNT_RE.test(normalized)) return false;
-  return normalized.startsWith("@") || /[._]/.test(normalized);
+  // 쇼핑몰 주소(kyeo.kr, 3en3ai.com)와 @브랜드 태그는 내용이다.
+  // 계정 줄은 앞 단계 템플릿이 위치로 걸러 내므로 여기서는 점이나 밑줄이 든 계정명만 버린다.
+  if (DOMAIN_RE.test(normalized)) return false;
+  if (normalized.startsWith("@")) return false;
+  // 인스타 계정명은 소문자만 쓴다. "U.S.Route 50"처럼 대문자가 있으면 내용이다.
+  if (/[A-Z]/.test(normalized)) return false;
+  return /[._]/.test(normalized);
+}
+
+// "이자카야·4.97·리뷰980", "645m·서울마포구"처럼 가운데점으로 이어진 카드 줄에서
+// 별점, 리뷰 수, 거리, 영업 상태 조각만 떼어 낸다.
+const META_SEGMENT_RES = [
+  /^\d\.\d{1,2}$/, // 4.97
+  /^(?:리뷰|후기|방문자리뷰|블로그리뷰)\s*[\d,.]+(?:천|만)?$/, // 리뷰980
+  /^\d+(?:\.\d+)?\s*k?m$/i, // 645m, 7.3km
+  /^영업\s*(?:중|종료|전)/, // 영업중, 영업종료
+  /(?:라스트\s*오더|영업\s*(?:시작|종료)|에\s*영업)/, // 21:00에 영업 종료
+  /^조회수?\s*[\d.,]+(?:천|만|억)?회?/, // 조회수 3만회
+  /^\d+\s*(?:분|시간|일|주|개월|년)\s*전$/, // 2주 전
+];
+
+function stripMetaSegments(line) {
+  if (!/[·•]/.test(line)) return line;
+  const kept = line
+    .split(/\s*[·•]\s*/)
+    .filter((seg) => seg && !META_SEGMENT_RES.some((re) => re.test(seg.replace(/\s+/g, ""))));
+  return kept.join(" ");
 }
 
 function isNoiseLine(line) {
@@ -150,6 +181,8 @@ function isNoiseLine(line) {
   if (!normalized) return true;
   if (isStatusBarLine(normalized)) return true;
   if (isMusicLine(normalized)) return true;
+  // 쇼핑몰 주소와 @브랜드 태그는 아래 계정명 규칙보다 먼저 살린다.
+  if (DOMAIN_RE.test(normalized) || /^@[A-Za-z]/.test(normalized)) return false;
   if (isAccountLine(normalized)) return true;
   if (SOCIAL_NOISE_PATTERNS.some((re) => re.test(normalized))) return true;
   if (NOISE_LABELS.has(stripLabel(normalized))) return true;
@@ -305,13 +338,16 @@ export function preprocess(lines) {
   const seen = new Set();
   for (const line of rawLines) {
     if (isNoiseLine(line)) continue;
-    const normalized = line.trim().replace(/\s+/g, " ");
-    if (!normalized || seen.has(normalized)) continue;
+    const normalized = stripMetaSegments(line.trim().replace(/\s+/g, " ")).trim();
+    if (!normalized || isNoiseLine(normalized) || seen.has(normalized)) continue;
     seen.add(normalized);
     cleaned.push(normalized);
   }
 
-  let text = cleaned.join(" ").slice(0, 300).trim();
+  // 글자 수로 자르지 않는다. 임베딩 모델 입력 한도(128토큰, 한국어 약 200자)를 넘는 화면은
+  // 줄 경계에서 여러 조각(chunks)으로 나누고, 임베딩 단계에서 조각별 벡터를 평균한다.
+  let text = cleaned.join(" ").trim();
+  let chunks = toChunks(cleaned);
   const hints = extractHints(cleaned);
 
   if (mapInfo) {
@@ -320,8 +356,8 @@ export function preprocess(lines) {
     text = [mapInfo.place, mapInfo.category, mapInfo.region]
       .filter(Boolean)
       .join(" ")
-      .slice(0, 300)
       .trim();
+    chunks = [text];
   }
 
   let skip = false;
@@ -339,7 +375,52 @@ export function preprocess(lines) {
   }
 
   // 건너뛴 화면(특히 메신저)의 사적 텍스트는 downstream에 남기지 않는다.
-  return { skip, skip_reason: skipReason, text: skip ? "" : text, hints };
+  return {
+    skip,
+    skip_reason: skipReason,
+    text: skip ? "" : text,
+    chunks: skip ? [] : chunks,
+    hints,
+  };
+}
+
+const CHUNK_CHARS = 180; // ko-sroberta 128토큰 안에 들어가도록 한국어 기준 여유를 둔 길이
+
+// 줄을 순서대로 이어 붙이다가 CHUNK_CHARS를 넘으면 새 조각을 시작한다.
+// 한 줄이 그보다 길면 문장 끝(. ! ? 다 요)이나 공백에서 나눈다.
+function toChunks(lines) {
+  const pieces = [];
+  for (const line of lines) {
+    if (line.length <= CHUNK_CHARS) {
+      pieces.push(line);
+      continue;
+    }
+    let rest = line;
+    while (rest.length > CHUNK_CHARS) {
+      const head = rest.slice(0, CHUNK_CHARS);
+      const cut = Math.max(
+        head.search(/[.!?](?!.*[.!?])/),
+        head.lastIndexOf(" ")
+      );
+      const at = cut > CHUNK_CHARS / 2 ? cut + 1 : CHUNK_CHARS;
+      pieces.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) pieces.push(rest);
+  }
+
+  const chunks = [];
+  let current = "";
+  for (const piece of pieces) {
+    if (current && current.length + 1 + piece.length > CHUNK_CHARS) {
+      chunks.push(current);
+      current = piece;
+    } else {
+      current = current ? `${current} ${piece}` : piece;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
 }
 
 // ── CLI ──────────────────────────────────────────────────────────

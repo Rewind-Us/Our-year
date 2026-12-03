@@ -53,10 +53,12 @@ def load_clean(path: str) -> tuple[list[dict[str, Any]], int]:
                 skipped += 1
                 continue
 
+            chunks = [str(c).strip() for c in (row.get("chunks") or []) if str(c).strip()]
             items.append(
                 {
                     "file": str(row.get("file") or f"line{line_no}"),
                     "text": text,
+                    "chunks": chunks or [text],
                 }
             )
 
@@ -64,19 +66,28 @@ def load_clean(path: str) -> tuple[list[dict[str, Any]], int]:
 
 
 def embed_texts(
-    texts: list[str], model_name: str, batch_size: int
+    docs: list[list[str]], model_name: str, batch_size: int
 ) -> np.ndarray:
-    """E5 query 접두어를 붙여 정규화된 임베딩을 만든다."""
+    """화면마다 조각(chunks)을 임베딩하고 평균해 정규화한다.
+
+    글자 수로 자르지 않으므로 모델 입력 한도를 넘는 화면은 여러 조각으로 들어온다.
+    "query: " 접두어는 E5 계열 모델에만 붙인다.
+    """
     model = SentenceTransformer(model_name)
-    prefixed = [f"query: {text}" for text in texts]
+    prefix = "query: " if "e5" in model_name.lower() else ""
+    flat = [prefix + chunk for chunks in docs for chunk in chunks]
+    owner = [i for i, chunks in enumerate(docs) for _ in chunks]
     vectors = model.encode(
-        prefixed,
+        flat,
         batch_size=batch_size,
         normalize_embeddings=True,
         convert_to_numpy=True,
         show_progress_bar=False,
     )
-    return np.asarray(vectors, dtype=np.float32)
+    out = np.zeros((len(docs), vectors.shape[1]), dtype=np.float32)
+    np.add.at(out, np.asarray(owner), vectors)
+    out /= np.linalg.norm(out, axis=1, keepdims=True).clip(min=1e-12)
+    return out
 
 
 def cluster_vectors(vectors: np.ndarray, threshold: float) -> np.ndarray:
@@ -180,7 +191,7 @@ def main() -> None:
 
     if items:
         vectors = embed_texts(
-            [item["text"] for item in items],
+            [item["chunks"] for item in items],
             model_name=args.model,
             batch_size=args.batch_size,
         )
