@@ -38,19 +38,53 @@ Node.js 22.13 이상 또는 24 LTS를 사용해요. 아이폰에는 앱스토어
 ```bash
 cd app
 npm ci
-npx expo start
+npx expo start --go
 ```
 
-터미널에 나오는 QR 코드를 아이폰 카메라로 찍으면 Expo Go에서 열려요. 컴퓨터와 아이폰이 같은 와이파이에 있어야 해요. 같은 와이파이를 쓸 수 없으면 `npx expo start --tunnel`로 열어요.
+터미널에 나오는 QR 코드를 아이폰 카메라로 찍으면 Expo Go에서 열려요. 컴퓨터와 아이폰이 같은 와이파이에 있어야 해요. 같은 와이파이를 쓸 수 없으면 `npx expo start --go --tunnel`로 열어요.
+
+`expo-dev-client`가 들어 있어서 `--go` 없이 켜면 개발 빌드를 찾아요. Expo Go로 볼 때는 `--go`를 붙여요.
+
+Mac에 Xcode가 있으면 `npx expo start --go --ios`로 아이폰 시뮬레이터에서 바로 열 수 있어요. Apple 개발자 계정이 없어도 돼요.
 
 브라우저로 빠르게 볼 때는 `npm run web`을 써요.
+
+## 아이폰 개발 빌드와 TestFlight
+
+Expo Go 대신 우리 앱 전용 개발 빌드를 쓰면 푸시 알림처럼 Expo Go에서 안 되는 기능도 확인할 수 있어요. Apple 개발자 계정이 필요하고, Apple 로그인은 계정 담당자(대흠)가 직접 해요.
+
+- 번들 ID: `com.rewindus.ouryear`
+- 빌드 설정: `eas.json` (development, preview, production)
+
+### 처음 한 번
+
+```bash
+cd app
+npx eas-cli login          # Expo 계정
+npx eas-cli init           # Expo 프로젝트와 연결, app.json에 projectId가 추가돼요
+```
+
+### 내 아이폰에 개발 빌드 설치
+
+1. `npx eas-cli device:create`로 나오는 링크를 아이폰에서 열어 기기를 등록해요. 팀원 폰도 같은 방법으로 등록해요.
+2. `npx eas-cli build --profile development --platform ios`로 빌드해요. Apple 로그인을 물으면 개발자 계정으로 로그인해요. 인증서와 프로비저닝 프로파일은 EAS가 만들어요.
+3. 빌드가 끝나면 나오는 링크로 아이폰에 설치해요.
+4. 그다음부터는 `npx expo start`로 켜고, 설치한 개발 빌드 앱에서 열어요.
+
+기기를 새로 등록했다면 2번을 다시 해야 그 폰에 설치돼요.
+
+### 팀원에게 TestFlight로 보내기
+
+1. `npx eas-cli build --profile production --platform ios`
+2. `npx eas-cli submit --platform ios` (App Store Connect에 앱이 없으면 이때 만들어져요)
+3. App Store Connect의 TestFlight 탭에서 팀원 이메일을 내부 테스터로 추가해요. 내부 테스터는 심사 없이 바로 설치해요.
 
 ## 예시 모드 (키, 서버 없이 확인하기)
 
 Supabase 키나 서버가 없어도 01~05를 끝까지 눌러 볼 수 있어요.
 
 1. `app/.env`에 `EXPO_PUBLIC_DEMO=1`을 적어요.
-2. `npx expo start`(같은 와이파이가 아니면 `--tunnel`)로 아이폰 Expo Go에서 열어요.
+2. `npx expo start --go`(같은 와이파이가 아니면 `--tunnel`)로 아이폰 Expo Go에서 열어요.
 3. 시작 화면에 「예시 모드」가 보이면 아무 이메일, 8자 이상 비밀번호로 가입해요.
 4. 방을 만들면 5초 뒤에 예시 친구 「지수」가 들어와요. 사진 고르기는 진짜 사진첩을 써요.
 
