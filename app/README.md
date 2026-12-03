@@ -38,10 +38,14 @@ Node.js 22.13 이상 또는 24 LTS를 사용해요. 아이폰에는 앱스토어
 ```bash
 cd app
 npm ci
-npx expo start
+npx expo start --go
 ```
 
-터미널에 나오는 QR 코드를 아이폰 카메라로 찍으면 Expo Go에서 열려요. 컴퓨터와 아이폰이 같은 와이파이에 있어야 해요. 같은 와이파이를 쓸 수 없으면 `npx expo start --tunnel`로 열어요.
+터미널에 나오는 QR 코드를 아이폰 카메라로 찍으면 Expo Go에서 열려요. 컴퓨터와 아이폰이 같은 와이파이에 있어야 해요. 같은 와이파이를 쓸 수 없으면 `npx expo start --go --tunnel`로 열어요.
+
+`expo-dev-client`가 들어 있어서 `--go` 없이 켜면 개발 빌드를 찾아요. Expo Go로 볼 때는 `--go`를 붙여요.
+
+Mac에 Xcode가 있으면 `npx expo start --go --ios`로 아이폰 시뮬레이터에서 바로 열 수 있어요. Apple 개발자 계정이 없어도 돼요.
 
 브라우저로 빠르게 볼 때는 `npm run web`을 써요.
 
@@ -80,7 +84,7 @@ npx eas-cli init           # Expo 프로젝트와 연결, app.json에 projectId�
 Supabase 키나 서버가 없어도 01~05를 끝까지 눌러 볼 수 있어요.
 
 1. `app/.env`에 `EXPO_PUBLIC_DEMO=1`을 적어요.
-2. `npx expo start`(같은 와이파이가 아니면 `--tunnel`)로 아이폰 Expo Go에서 열어요.
+2. `npx expo start --go`(같은 와이파이가 아니면 `--tunnel`)로 아이폰 Expo Go에서 열어요.
 3. 시작 화면에 「예시 모드」가 보이면 아무 이메일, 8자 이상 비밀번호로 가입해요.
 4. 방을 만들면 5초 뒤에 예시 친구 「지수」가 들어와요. 사진 고르기는 진짜 사진첩을 써요.
 
