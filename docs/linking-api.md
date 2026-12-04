@@ -206,11 +206,12 @@
 
 ### 다시 시도와 다시 고르기
 
-- `POST /rooms/{room_id}/analysis/retry`: `analysis_failed`에서만 받아요. 같은 사진으로 새 작업을 만들고 방은 `analyzing`이 돼요. 새 `job_id`가 방 응답에 들어가요.
+- `POST /rooms/{room_id}/analysis/retry`: `analysis_failed`에서만 받아요. 같은 사진으로 새 작업을 만들고 방은 `analyzing`이 돼요. 새 `job_id`가 방 응답에 들어가요. 이미 `analyzing`이면 돌고 있는 작업을 그대로 돌려주고, 다른 상태는 409 `invalid_room_state`예요(KAN-41).
 - `POST /rooms/{room_id}/reselect`: 누른 사람만 다시 골라요(2026-12-02 결정). `no_candidates`, `analysis_failed`, 그리고 분석 전 `awaiting_submission`에서 내가 이미 제출한 경우에 받아요.
   - 누른 사람의 `submission_status`만 `pending`으로 돌아가고, 친구의 제출(사진 목록)은 그대로 남아요. 방은 `awaiting_submission`이 되고 `round`가 1 늘어요.
   - 친구 화면은 "친구 제출 대기"와 같아요(내 상태 `submitted`, 친구 `pending`).
   - 다시 고른 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차의 후보와 답은 쓰지 않아요.
+  - 이미 다시 고르는 중(방 `awaiting_submission`, 내 상태 `pending`)에 또 보내면 `round`를 올리지 않고 방 응답을 그대로 돌려줘요. 받지 않는 상태는 409 `invalid_room_state`예요(KAN-41).
 
 ### 회고 `GET /rooms/{room_id}/recap`
 

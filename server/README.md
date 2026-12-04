@@ -19,7 +19,7 @@ server/
 │   ├── main.py      # FastAPI 앱, /health
 │   ├── me.py        # /me, /me/consents (닉네임, 약관 동의)
 │   ├── rooms.py     # /rooms, /invites (방 만들기, 초대, 참여)
-│   ├── photos.py    # /rooms/{id}/photos, /rooms/{id}/submit (사진 올리기, 제출)
+│   ├── photos.py    # /rooms/{id}/photos, /submit, /analysis/retry, /reselect (사진 올리기, 제출, 다시 시도, 다시 고르기)
 │   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
 │   ├── analysis.py  # 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
@@ -217,6 +217,19 @@ GET /me
 | 이미 낸 뒤 다른 목록 제출, 낸 뒤 사진 올리기 | 409 `already_submitted` |
 | 지금 상태에서 할 수 없음(예: 분석 중) | 409 `invalid_room_state` |
 | Storage 설정 없음 / 연결 실패 | 503 `storage_not_configured` / `storage_unavailable` |
+
+**다시 시도** `POST /rooms/{id}/analysis/retry` → 방 응답
+
+- `analysis_failed`에서만 받아요. 같은 사진으로 새 작업을 만들고 방은 `analyzing`, 응답에 새 `job_id`예요. `round`는 그대로예요.
+- 이미 `analyzing`이면(두 사람이 같이 눌렀거나 다시 보낸 경우) 돌고 있는 작업을 그대로 돌려줘요. 다른 상태는 409 `invalid_room_state`.
+
+**다시 고르기** `POST /rooms/{id}/reselect` → 방 응답
+
+- `no_candidates`, `analysis_failed`, 그리고 분석 전 `awaiting_submission`에서 내가 이미 낸 경우에 받아요. 다른 상태(`analyzing`, `reviewing`, `recap_ready`)는 409 `invalid_room_state`.
+- **누른 사람의 제출만** 지워요. 친구 제출은 그대로예요. 방은 `awaiting_submission`, `round` +1, `job_id`는 `null`.
+- 다시 고른 사람이 내면 새 사진과 친구의 기존 사진으로 새 작업을 만들어요. 지난 회차 후보와 답은 쓰지 않아요(후보 목록은 지금 회차만 보여 줘요).
+- 올린 사진과 분석 동의 기록은 남아요. 같은 `client_photo_id`로 다시 올리면 처음 사진을 그대로 써요. 올리기 한도(60장)는 회차를 합쳐 세요.
+- 이미 다시 고르는 중에 또 보내면 `round`를 더 올리지 않고 방 응답을 그대로 돌려줘요.
 
 ## 공개 승인, 같은 순간 확인, 회고 (`app/candidates.py`)
 
