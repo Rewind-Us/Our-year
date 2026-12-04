@@ -35,8 +35,10 @@ class Settings(BaseSettings):
     # 이미 만든 방은 만들 때의 정원(rooms.capacity)을 그대로 써요.
     room_capacity: int = Field(default=2, ge=2, le=20)
 
-    # 한 사람이 한 방에 올리고 제출할 수 있는 사진 수 한도. 첫 베타 설계는 10~20장이고 팀이 아직 확정하지 않았어요.
+    # 한 사람이 한 방에 제출할 수 있는 사진 수 한도. 첫 베타 설계는 10~20장이에요.
     photo_limit: int = Field(default=20, ge=1, le=500)
+    # 한 사람이 한 방에 올릴 수 있는 사진 수 한도. 제출 한도보다 넉넉해서, 올린 뒤 다른 사진으로 바꿔 골라도 돼요.
+    photo_upload_limit: int = Field(default=60, ge=1, le=2000)
     # 사진 한 장(축소본)의 최대 크기. 앱이 줄여서 보내니 넉넉히 5MB예요.
     photo_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).

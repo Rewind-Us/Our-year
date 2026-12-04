@@ -5,7 +5,7 @@
 ## 공통 규칙
 
 - **인증**: 초대 미리보기를 빼면 모든 요청에 Supabase 로그인 토큰(`Authorization: Bearer`)을 보내요. 별도 참여 세션은 두지 않아요.
-- **오류 모양**: `{"detail": {"code": "...", "message": "..."}}`. 화면 분기는 `code`로만 하고 `message`는 그대로 보여 줘도 되는 안내 문구예요.
+- **오류 모양**: `{"detail": {"code": "...", "message": "..."}}`. 화면 분기는 `code`로만 하고 `message`는 그대로 보여 줘도 되는 안내 문구예요. 입력 검사 오류는 422 `validation_error`이고, 틀린 칸을 `fields`(예: `["body.file"]`)로 더 알려 줘요. 없는 주소는 404 `not_found`예요.
 - **시각**: 시간대가 포함된 ISO 8601(`2026-12-14T10:20:00+09:00`). 촬영 시각을 알 수 없으면 `null`이에요.
 - **ID**: 모든 ID는 문자열이에요. 프런트는 ID의 모양(uuid 여부, 접두어)에 기대지 않아요.
 - **모르는 값 다루기**: 상태 값(enum)은 뒤에 새 값이 더해질 수 있어요. 프런트는 모르는 값을 받으면 오류로 멈추지 말고 "잠시 후 다시 확인" 안내와 다시 조회를 보여 줘요. 응답에 모르는 필드가 있으면 무시해요.
@@ -78,7 +78,7 @@
 | `POST /rooms/{room_id}/join` | `invite_code` | 방 응답 |
 | `GET /rooms/{room_id}` | 없음 | 방 응답 |
 | `POST /rooms/{room_id}/photos` | 사진 한 장: `client_photo_id`, 축소본 파일, `captured_at` | `photo_id`, `client_photo_id` |
-| `POST /rooms/{room_id}/submit` | `photo_ids` | 방 응답(두 번째 제출 뒤에는 `job_id` 포함) |
+| `POST /rooms/{room_id}/submit` | `photo_ids`, `consent` | 방 응답(두 번째 제출 뒤에는 `job_id` 포함) |
 | `GET /jobs/{job_id}` | 없음 | 작업 응답 |
 | `GET /rooms/{room_id}/candidates` | 없음 | 후보 목록 |
 | `PUT /rooms/{room_id}/visibility` | `items: [{candidate_id, approved}]` | 후보 목록 |
@@ -114,15 +114,23 @@
 ### 사진 올리기와 제출
 
 1. 분석 동의를 받은 뒤 사진마다 `POST /rooms/{room_id}/photos`(multipart)로 축소본을 올려요. `client_photo_id`는 기기 사진 ID처럼 프런트가 정한 값이에요. 같은 `client_photo_id`로 다시 올리면 새로 만들지 않고 기존 `photo_id`를 돌려줘요. 그래서 실패한 파일만 다시 올리면 돼요.
-2. 모두 올리면 `POST /rooms/{room_id}/submit`에 `photo_ids`를 보내요. 같은 목록을 다시 보내면 기존 제출과 `job_id`를 그대로 돌려줘요. 이미 제출한 뒤 다른 목록을 보내면 409 `already_submitted`예요.
+2. 모두 올리면 `POST /rooms/{room_id}/submit`에 `{"photo_ids": [...], "consent": true}`를 보내요. `consent`는 사진 분석 동의이고, 서버가 언제 동의했는지 기록해요(2026-12-04 결정). 같은 목록을 다시 보내면 기존 제출과 `job_id`를 그대로 돌려줘요. 이미 제출한 뒤 다른 목록을 보내면 409 `already_submitted`예요.
 3. 두 번째 제출이 끝나면 서버가 분석 작업을 한 번만 만들어요. 두 제출이 거의 동시에 와도 작업은 하나예요.
+
+사진 수 한도(2026-12-04 결정): 한 사람이 한 방에 제출은 20장, 올리기는 60장까지예요. 올리기 한도가 넉넉해서 올린 뒤 다른 사진으로 바꿔 골라도 돼요. 제출에 넣지 않은 사진은 분석에 쓰지 않아요. 두 값은 서버 설정(`PHOTO_LIMIT`, `PHOTO_UPLOAD_LIMIT`)이에요.
 
 | 오류 | 응답 |
 | --- | --- |
 | 방 참여자가 아님 | 403 `not_room_member` |
 | 내 사진이 아니거나 이 방 사진이 아닌 `photo_id` | 422 `invalid_photo` |
-| 사진 0장, 또는 한도 초과 | 422 `photo_count_out_of_range` |
+| 사진 0장, 또는 한도 초과(제출 20장, 올리기 60장) | 422 `photo_count_out_of_range` |
+| 같은 `photo_id`가 두 번 들어 있음 | 422 `invalid_photo` |
+| 분석 동의(`consent: true`)가 없음 | 422 `analysis_consent_required` |
+| 사진이 아닌 파일(JPEG, PNG, WebP, HEIC만 받음) | 422 `unsupported_image` |
+| 사진 한 장이 너무 큼(기본 5MB) | 413 `photo_too_large` |
+| 이미 제출한 뒤 다른 목록 제출, 제출한 뒤 사진 올리기 | 409 `already_submitted` |
 | 지금 상태에서 할 수 없는 요청(예: 분석 중 제출) | 409 `invalid_room_state` |
+| 서버 사진 저장소 설정이 없거나 연결 실패 | 503 `storage_not_configured`, `storage_unavailable` |
 
 ### 작업 응답 `GET /jobs/{job_id}`
 
@@ -134,6 +142,7 @@
 - `progress`는 없을 수도 있어요(`null`). 있으면 진행 막대에 써요.
 - 실패하면 `error: {"code": "...", "retryable": true}`. `retryable`이 `false`이면 다시 시도 대신 다시 고르기를 보여 줘요.
 - 같은 경로를 캡처 분석 작업(`kind: "shots"`)도 함께 써요.
+- 없는 작업은 404 `job_not_found`, 작업이 속한 방의 참여자가 아니면 403 `not_room_member`예요.
 
 ### 후보 목록 `GET /rooms/{room_id}/candidates`
 
@@ -228,5 +237,4 @@
 ## 정하지 않은 것
 
 - 원본과 축소본 보관 기간, 삭제 시점(제안: 회고 확정 뒤에도 축소본은 방이 있는 동안만, 원본은 서버에 올리지 않음).
-- 한 사람이 올릴 수 있는 사진 수 한도.
 - `match.kind`를 분석이 실제로 구분할 수 있는지(못 하면 `null`로 두고 화면 문구를 하나로).

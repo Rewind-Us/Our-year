@@ -191,7 +191,9 @@ GET /me
 
 응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 다만 파일 안의 EXIF에 위치가 남을 수 있어서, 앱이 축소본을 만들 때 EXIF를 지우고 보내야 해요(앱 연결 작업에서 할 일).
 
-**제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."]}` → 방 응답
+**제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."], "consent": true}` → 방 응답
+
+- `consent`는 사진 분석 동의예요. `true`가 아니면 422 `analysis_consent_required`. 제출할 때마다 `analysis_consents`에 한 줄 쌓여요(지우지 않음).
 
 - 같은 목록(순서 상관없음)을 다시 보내면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 `already_submitted`.
 - 마지막 사람이 내면 분석 작업을 하나 만들고 방이 `analyzing`이 돼요. 친구가 아직 안 들어왔으면 먼저 내도 되고, 작업은 친구가 낸 뒤에 생겨요.
@@ -206,7 +208,8 @@ GET /me
 | --- | --- |
 | 방 참여자가 아님 | 403 `not_room_member` |
 | 없는 방 / 없는 작업 | 404 `room_not_found` / `job_not_found` |
-| 사진 0장, 한도(`PHOTO_LIMIT`, 기본 20) 초과 | 422 `photo_count_out_of_range` |
+| 제출 사진 0장, 제출 한도(`PHOTO_LIMIT`, 기본 20) 초과, 올리기 한도(`PHOTO_UPLOAD_LIMIT`, 기본 60) 초과 | 422 `photo_count_out_of_range` |
+| 분석 동의 없음 | 422 `analysis_consent_required` |
 | 내 사진이 아니거나 이 방 사진이 아님, 같은 사진 두 번 | 422 `invalid_photo` |
 | 사진이 아닌 파일 / 너무 큰 파일(`PHOTO_MAX_BYTES`, 기본 5MB) | 422 `unsupported_image` / 413 `photo_too_large` |
 | 이미 낸 뒤 다른 목록 제출, 낸 뒤 사진 올리기 | 409 `already_submitted` |
@@ -223,7 +226,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -235,6 +238,7 @@ GET /me
 | `photos` | 올린 사진 한 장 | `room_id`, `user_id`, `client_photo_id`, `storage_path`, `captured_at` |
 | `submissions` | 한 사람의 제출 | `room_id`, `user_id`, `round` |
 | `submission_photos` | 제출에 넣은 사진 한 장 | `room_id`, `user_id`, `photo_id` |
+| `analysis_consents` | 사진 분석 동의 한 번 | `room_id`, `user_id`, `round`, `agreed_at` |
 | `jobs` | 분석 작업 하나 | `room_id`, `round`, `kind`, `status`, `progress_done`, `progress_total` |
 
 모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.

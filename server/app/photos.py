@@ -12,7 +12,9 @@
 - 같은 client_photo_id로 다시 올리면 새로 만들지 않고 처음 올린 사진을 돌려줘요(200). 새로 만들면 201.
 - 같은 photo_ids로 다시 제출하면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 already_submitted.
 - 두 사람이 거의 동시에 제출해도 방 줄을 잠그고(SELECT ... FOR UPDATE) 차례로 처리해서 작업은 하나만 생겨요.
-- 사진 수 한도는 설정값 PHOTO_LIMIT(기본 20)예요. 올릴 때와 제출할 때 모두 확인해요.
+- 제출 한도는 설정값 PHOTO_LIMIT(기본 20), 올리기 한도는 PHOTO_UPLOAD_LIMIT(기본 60)예요.
+  올리기 한도가 넉넉해서 올린 뒤 다른 사진으로 바꿔 골라도 돼요. 제출에 안 넣은 사진은 분석에 쓰지 않아요.
+- 제출할 때 사진 분석 동의(consent: true)를 받아 analysis_consents에 기록해요. 없거나 false면 422예요.
 - 위치 정보는 받지 않아요. 촬영 시각만 받아요.
 """
 
@@ -32,6 +34,7 @@ from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
 from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
+    AnalysisConsent,
     Job,
     Photo,
     Room,
@@ -62,6 +65,8 @@ class PhotoUploaded(BaseModel):
 class SubmitRequest(BaseModel):
     # 한도(PHOTO_LIMIT)는 코드에서 확인해 photo_count_out_of_range로 알려 줘요. 1000은 터무니없는 요청만 막는 값이에요.
     photo_ids: list[str] = Field(max_length=1000)
+    # 사진 분석 동의. true여야 제출돼요. 빠지거나 false면 422 analysis_consent_required.
+    consent: bool | None = None
 
 
 # --- 오류 ---
@@ -82,6 +87,14 @@ def _photo_count_out_of_range(limit: int) -> Exception:
         status.HTTP_422_UNPROCESSABLE_CONTENT,
         "photo_count_out_of_range",
         f"사진은 1장부터 {limit}장까지 고를 수 있어요.",
+    )
+
+
+def _upload_limit_reached(limit: int) -> Exception:
+    return _error(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "photo_count_out_of_range",
+        f"이 방에는 사진을 {limit}장까지 올릴 수 있어요.",
     )
 
 
@@ -208,8 +221,8 @@ def upload_photo(
         raise _already_submitted()
     if room.status != "awaiting_submission":
         raise _invalid_room_state()
-    if _my_photo_count(session, room.id, user.id) >= settings.photo_limit:
-        raise _photo_count_out_of_range(settings.photo_limit)
+    if _my_photo_count(session, room.id, user.id) >= settings.photo_upload_limit:
+        raise _upload_limit_reached(settings.photo_upload_limit)
 
     captured = parse_captured_at(captured_at)
     data = file.file.read(settings.photo_max_bytes + 1)
@@ -281,6 +294,12 @@ def submit_photos(
     # 방 줄을 잠가서 같은 방의 제출을 한 번에 하나씩 처리해요.
     # 잠그지 않으면 두 사람이 동시에 제출할 때 서로의 제출을 못 보고 둘 다 "아직 한 명 남았다"고 판단할 수 있어요.
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    if body.consent is not True:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "analysis_consent_required",
+            "사진 분석에 동의해야 제출할 수 있어요.",
+        )
     requested = body.photo_ids
 
     wanted = _normalize_ids(requested)
@@ -311,6 +330,8 @@ def submit_photos(
     if mine != wanted:
         raise _invalid_photo()
 
+    # 동의 기록은 지우지 않고 쌓아요. 다시 고르기로 제출 줄이 지워져도 "언제 동의했는지"는 남아요.
+    session.add(AnalysisConsent(room_id=room.id, user_id=user.id, round=room.round))
     session.add(Submission(room_id=room.id, user_id=user.id, round=room.round))
     session.flush()  # submission_photos가 가리킬 제출 줄을 먼저 넣어요.
     session.add_all(SubmissionPhoto(room_id=room.id, user_id=user.id, photo_id=photo_id) for photo_id in wanted)

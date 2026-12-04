@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from app import analysis
 from app.config import Settings, get_settings
 from app.main import app
-from app.models import Job, Room
+from app.models import AnalysisConsent, Job, Room
 from app.photos import parse_captured_at, sniff_image_type
 from app.storage import MemoryPhotoStorage, get_photo_storage
 from tests.helpers import join
@@ -34,10 +34,12 @@ def storage():
 
 @pytest.fixture
 def photo_limit():
-    """사진 수 한도를 바꿔요. 예: photo_limit(2)"""
+    """사진 수 한도를 바꿔요. 예: photo_limit(2) → 제출 2장, photo_limit(2, upload=3) → 올리기 3장"""
 
-    def set_limit(limit: int) -> None:
-        app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, photo_limit=limit)
+    def set_limit(limit: int, upload: int = 60) -> None:
+        app.dependency_overrides[get_settings] = lambda: Settings(
+            _env_file=None, photo_limit=limit, photo_upload_limit=upload
+        )
 
     yield set_limit
     app.dependency_overrides.pop(get_settings, None)
@@ -71,8 +73,11 @@ def upload_many(client, headers, room, times):
     return ids
 
 
-def submit(client, headers, room, photo_ids):
-    return client.post(f"/rooms/{room['id']}/submit", headers=headers, json={"photo_ids": photo_ids})
+def submit(client, headers, room, photo_ids, consent=True):
+    body = {"photo_ids": photo_ids}
+    if consent is not None:
+        body["consent"] = consent
+    return client.post(f"/rooms/{room['id']}/submit", headers=headers, json=body)
 
 
 def statuses(room_response):
@@ -130,15 +135,24 @@ def test_upload_without_login_is_401(client, full_room, storage):
     assert upload(client, {}, full_room).status_code == 401
 
 
-def test_photo_limit_on_upload(client, full_room, wookyung, storage, photo_limit):
-    photo_limit(2)
-    upload_many(client, wookyung, full_room, ["2026-12-14T10:20:00+09:00"] * 2)
+def test_upload_limit_is_separate_and_generous(client, full_room, wookyung, storage, photo_limit):
+    """제출은 2장까지여도 올리기는 3장까지 돼요. 올린 뒤 다른 사진으로 바꿔 골라도 되게요."""
+    photo_limit(2, upload=3)
+    ids = upload_many(client, wookyung, full_room, ["2026-12-14T10:20:00+09:00"] * 3)
 
     response = upload(client, wookyung, full_room, client_photo_id="IMG_9999")
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "photo_count_out_of_range"
+    assert "3장" in response.json()["detail"]["message"]
     # 이미 올린 사진을 다시 올리는 건 한도와 상관없이 돼요.
     assert upload(client, wookyung, full_room, client_photo_id="IMG_0000").status_code == 200
+    # 올린 3장 중 2장만 골라 제출해요.
+    assert submit(client, wookyung, full_room, ids[1:]).status_code == 200
+
+
+def test_default_limits():
+    settings = Settings(_env_file=None)
+    assert (settings.photo_limit, settings.photo_upload_limit) == (20, 60)
 
 
 def test_not_an_image_is_rejected(client, full_room, wookyung, storage):
@@ -293,6 +307,30 @@ def test_submit_before_friend_joins_waits(client, room, wookyung, minji, storage
     theirs = upload_many(client, minji, room, ["2026-12-14T10:25:00+09:00"])
     assert submit(client, minji, room, theirs).json()["status"] == "analyzing"
     assert job_count(db_sessionmaker, room["id"]) == 1
+
+
+@pytest.mark.parametrize("consent", [None, False])
+def test_submit_needs_analysis_consent(client, full_room, wookyung, storage, db_sessionmaker, consent):
+    ids = upload_many(client, wookyung, full_room, ["2026-12-14T10:20:00+09:00"])
+
+    response = submit(client, wookyung, full_room, ids, consent=consent)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "analysis_consent_required"
+    assert statuses(client.get(f"/rooms/{full_room['id']}", headers=wookyung).json())[WOOKYUNG] == "pending"
+    with db_sessionmaker() as session:
+        assert session.scalar(select(func.count()).select_from(AnalysisConsent)) == 0
+
+
+def test_submit_records_analysis_consent(client, full_room, wookyung, storage, db_sessionmaker):
+    ids = upload_many(client, wookyung, full_room, ["2026-12-14T10:20:00+09:00"])
+    submit(client, wookyung, full_room, ids)
+    submit(client, wookyung, full_room, ids)  # 같은 제출을 다시 보내도 동의 기록은 한 줄이에요.
+
+    with db_sessionmaker() as session:
+        rows = session.scalars(select(AnalysisConsent)).all()
+    assert [(row.room_id, row.user_id, row.round) for row in rows] == [(full_room["id"], WOOKYUNG, 1)]
+    assert rows[0].agreed_at is not None
 
 
 # --- 두 사람 제출, 분석 작업 ---

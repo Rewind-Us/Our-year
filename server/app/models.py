@@ -14,6 +14,7 @@
   (방, 사용자, client_photo_id)가 겹치지 않아서 같은 사진을 다시 올려도 한 줄만 생겨요.
 - submissions: 한 사람이 사진을 제출하면 한 줄. 이 줄이 있으면 members[].submission_status가 submitted예요.
 - submission_photos: 제출에 들어간 사진 한 장당 한 줄.
+- analysis_consents: 사진 분석 동의 한 번당 한 줄(제출할 때). 지우거나 고치지 않고 쌓아요.
 - jobs: 분석 작업 하나당 한 줄. 두 사람이 모두 제출하면 방마다 회차(round)당 하나 생겨요.
 
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
@@ -199,6 +200,26 @@ class SubmissionPhoto(Base):
         ForeignKey("photos.id", ondelete="CASCADE"),
         primary_key=True,
     )
+
+
+class AnalysisConsent(Base):
+    __tablename__ = "analysis_consents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["room_id", "user_id"],
+            ["room_members.room_id", "room_members.user_id"],
+            ondelete="CASCADE",
+            name="analysis_consents_member_fkey",
+        ),
+        Index("analysis_consents_room_user_idx", "room_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
+    # 동의한 회차. 다시 고르기 뒤 다시 제출하면 새 회차로 한 줄 더 쌓여요.
+    round: Mapped[int] = mapped_column(Integer)
+    agreed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class Job(Base):
