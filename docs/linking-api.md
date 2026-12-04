@@ -143,6 +143,7 @@
 - `status`: `queued`, `processing`, `succeeded`, `failed`.
 - `progress`는 없을 수도 있어요(`null`). 있으면 진행 막대에 써요.
 - 실패하면 `error: {"code": "...", "retryable": true}`. `retryable`이 `false`이면 다시 시도 대신 다시 고르기를 보여 줘요.
+- **분석이 10분(서버 설정 `ANALYSIS_TIMEOUT_SECONDS`) 넘게 끝나지 않으면 서버가 작업을 `failed`(`error.code: "analysis_timeout"`, `retryable: true`)로, 방을 `analysis_failed`로 바꿔요(KAN-41).** 서버가 분석 도중 재시작돼도 방이 "분석 중"에 멈추지 않게 하려는 거예요. 방이나 작업을 조회할 때, 다시 시도나 다시 고르기를 누를 때 확인하니 앱은 하던 대로 조회하면 돼요.
 - 같은 경로를 캡처 분석 작업(`kind: "shots"`)도 함께 써요.
 - 없는 작업은 404 `job_not_found`, 작업이 속한 방의 참여자가 아니면 403 `not_room_member`예요.
 

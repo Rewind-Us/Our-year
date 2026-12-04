@@ -31,7 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.analysis import run_fake_analysis
+from app.analysis import expire_stale_analysis, run_fake_analysis
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
@@ -377,10 +377,15 @@ def retry_analysis(
     background_tasks: BackgroundTasks,
     user: CurrentUserDep,
     session: SessionDep,
+    settings: SettingsDep,
     make_session: SessionMakerDep,
 ) -> RoomResponse:
-    """분석이 실패한 방에서 같은 사진으로 새 분석 작업을 만들어요. 방은 analyzing, 응답에 새 job_id."""
+    """분석이 실패한 방에서 같은 사진으로 새 분석 작업을 만들어요. 방은 analyzing, 응답에 새 job_id.
+
+    분석이 너무 오래 멈춰 있던 방도 먼저 analysis_failed로 바꾼 뒤 새 작업을 만들어요.
+    """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    expire_stale_analysis(session, room, settings.analysis_timeout_seconds)
     if room.status == "analyzing":
         # 두 사람이 거의 동시에 누르거나 네트워크 오류 뒤 다시 보낸 경우. 이미 돌고 있는 작업을 그대로 돌려줘요.
         return _build_room(session, room, user.id)
@@ -398,13 +403,16 @@ def retry_analysis(
 
 
 @router.post("/rooms/{room_id}/reselect", response_model=RoomResponse)
-def reselect_photos(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep) -> RoomResponse:
+def reselect_photos(
+    room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, settings: SettingsDep
+) -> RoomResponse:
     """누른 사람만 사진을 다시 골라요. 친구의 제출은 그대로 남고, 방은 awaiting_submission, round가 1 늘어요.
 
     받는 상태: no_candidates, analysis_failed, 그리고 분석 전 awaiting_submission에서 내가 이미 낸 경우.
     다시 낸 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차 후보와 답은 쓰지 않아요.
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    expire_stale_analysis(session, room, settings.analysis_timeout_seconds)  # 멈춘 분석이면 analysis_failed로
     mine = session.get(Submission, (room.id, user.id))
     if room.status == "awaiting_submission" and mine is None:
         # 이미 다시 고르는 중이에요(네트워크 오류 뒤 다시 보낸 경우 등). 회차를 또 올리지 않아요.

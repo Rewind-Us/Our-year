@@ -204,6 +204,7 @@ GET /me
 **분석 작업** `GET /jobs/{job_id}` → `{"job_id", "kind": "linking", "status", "progress": {"done", "total"} | null, "error": {"code", "retryable"} | null}`
 
 - `status`: `queued`, `processing`, `succeeded`, `failed`. 작업이 속한 방의 참여자만 볼 수 있어요.
+- **분석이 `ANALYSIS_TIMEOUT_SECONDS`(기본 600초) 넘게 끝나지 않으면 멈춘 것으로 보고 작업은 `failed`(`analysis_timeout`, 다시 시도 가능), 방은 `analysis_failed`로 바꿔요.** 따로 도는 감시 프로그램 없이 `GET /rooms/{id}`, `GET /jobs/{id}`, 다시 시도, 다시 고르기에서 확인해요. 실패로 바뀐 뒤 늦게 끝난 분석 결과는 저장하지 않아요.
 - 지금은 **가짜 분석**(`app/analysis.py`)이에요. 사진을 촬영 시각 순으로 늘어놓고 30분 안쪽이면 같은 묶음으로 이어서, 두 사람 사진이 모두 든 묶음을 후보로 저장해요(시각 차이가 작은 순서로 최대 3개). 후보가 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 `find_fake_candidates`만 진짜 분석으로 바꿔요.
 
 | 상황 | 응답 |

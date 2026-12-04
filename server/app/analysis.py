@@ -6,6 +6,12 @@ run_fake_analysis를 불러요. 흐름은 진짜 분석과 같아요.
     queued → processing → succeeded  → 후보 저장, 방 reviewing(후보 있음) 또는 no_candidates(후보 없음)
                         → failed     → 방 analysis_failed
 
+분석이 너무 오래 끝나지 않으면(설정 ANALYSIS_TIMEOUT_SECONDS, 기본 10분) 멈춘 것으로 보고 실패로 바꿔요.
+서버가 분석 도중 재시작되면 작업을 이어 할 곳이 없어서, 그대로 두면 방이 영원히 analyzing에 머물러요.
+따로 도는 감시 프로그램 없이, 방이나 작업을 조회할 때와 다시 시도, 다시 고르기를 누를 때 확인해요(expire_stale_analysis).
+
+    queued/processing 이 10분 넘음 → failed(analysis_timeout, retryable) → 방 analysis_failed → 「다시 시도」, 「다시 고르기」
+
 가짜 분석 규칙: 제출한 사진을 촬영 시각 순으로 늘어놓고, 앞 사진과 30분 안쪽이면 같은 묶음으로 이어요.
 서로 다른 두 사람 이상의 사진이 든 묶음이 후보예요. 두 사람 사진의 시각 차이가 가장 작은 묶음부터 최대 3개(MAX_CANDIDATES)를 골라요.
 사진 내용은 보지 않아요. MegaLoc 모델(ml/linking/v1)을 붙이는 작업(묶음 D)에서 find_fake_candidates만
@@ -128,6 +134,35 @@ def _finish_room(session: Session, job: Job, room_status: str) -> None:
         room.status = room_status
 
 
+def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int) -> bool:
+    """방의 분석 작업이 timeout_seconds 넘게 끝나지 않았으면 실패로 바꿔요. 바꿨으면 True(커밋은 부른 쪽에서).
+
+    방 줄을 잠근(with_for_update) 상태에서 불러요. 시작 시각이 있으면 시작부터, 없으면(대기 중) 만든 때부터 재요.
+    """
+    if room.status != "analyzing" or room.job_id is None:
+        return False
+    job = session.get(Job, room.job_id, with_for_update=True, populate_existing=True)
+    if job is not None and job.status == "succeeded":
+        return False
+    if job is not None and job.status != "failed":  # 실패한 작업인데 방만 analyzing으로 남은 경우는 바로 맞춰요.
+        since = as_utc(job.started_at or job.created_at)
+        if utc_now() - since < timedelta(seconds=timeout_seconds):
+            return False
+        job.status = "failed"
+        job.error_code = "analysis_timeout"
+        job.error_retryable = True
+        job.finished_at = utc_now()
+        logger.warning("분석 작업 %s가 %d초 넘게 끝나지 않아 실패로 바꿨어요", job.id, timeout_seconds)
+    room.status = "analysis_failed"
+    return True
+
+
+def _still_mine(session: Session, job: Job) -> bool:
+    """결과를 저장하기 직전에 작업을 잠그고 다시 읽어요. 그사이 시간 초과로 실패 처리됐으면 False."""
+    session.refresh(job, with_for_update=True)
+    return job.status == "processing"
+
+
 def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
     with make_session() as session:
         job = session.get(Job, job_id, with_for_update=True)
@@ -149,6 +184,10 @@ def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
             ]
 
             drafts = find_fake_candidates(photos)
+            if not _still_mine(session, job):
+                # 너무 오래 걸려 이미 실패로 바뀐 작업이에요. 늦게 나온 결과는 버려요(사용자는 다시 시도로 새 작업을 만들어요).
+                session.rollback()
+                return
             save_candidates(session, job, drafts)
             found = bool(drafts)
             job.progress_total = len(rows)
@@ -160,8 +199,8 @@ def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
         except Exception:
             logger.exception("분석 작업 %s 실패", job_id)
             session.rollback()
-            job = session.get(Job, job_id)
-            if job is None:
+            job = session.get(Job, job_id, with_for_update=True)
+            if job is None or job.status != "processing":  # 이미 시간 초과로 실패 처리된 작업
                 return
             job.status = "failed"
             job.error_code = "analysis_error"
