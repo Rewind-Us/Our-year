@@ -21,12 +21,14 @@ server/
 │   ├── rooms.py     # /rooms, /invites (방 만들기, 초대, 참여)
 │   ├── photos.py    # /rooms/{id}/photos, /rooms/{id}/submit (사진 올리기, 제출)
 │   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
-│   ├── analysis.py  # 가짜 분석 (MegaLoc 연결 전 자리표시)
+│   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
+│   ├── analysis.py  # 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
+│   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
-│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, jobs)
+│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, jobs, candidates, candidate_photos, candidate_responses)
 │   └── config.py    # .env에서 설정 읽기
 ├── migrations/      # Supabase SQL Editor에서 실행할 테이블 SQL
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
@@ -189,7 +191,7 @@ GET /me
 | `file` | 축소본 파일. JPEG, PNG, WebP, HEIC. 파일 앞부분으로 종류를 확인해요 |
 | `captured_at` | 촬영 시각, 시간대가 들어간 ISO 8601(`2026-12-14T10:20:00+09:00`). 모르면 빼요 |
 
-응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 다만 파일 안의 EXIF에 위치가 남을 수 있어서, 앱이 축소본을 만들 때 EXIF를 지우고 보내야 해요(앱 연결 작업에서 할 일).
+응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 파일 안의 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)는 서버가 Storage에 넣기 전에 지워요(`app/image_meta.py`, KAN-41). 다시 압축하지 않아서 화질은 그대로예요. 구조를 읽지 못하는 파일은 지웠다고 장담할 수 없어 422 `unsupported_image`로 받지 않아요.
 
 **제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."], "consent": true}` → 방 응답
 
@@ -202,7 +204,7 @@ GET /me
 **분석 작업** `GET /jobs/{job_id}` → `{"job_id", "kind": "linking", "status", "progress": {"done", "total"} | null, "error": {"code", "retryable"} | null}`
 
 - `status`: `queued`, `processing`, `succeeded`, `failed`. 작업이 속한 방의 참여자만 볼 수 있어요.
-- 지금은 **가짜 분석**(`app/analysis.py`)이에요. 두 사람 사진 중 촬영 시각이 30분 안쪽인 쌍이 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 진짜 분석으로 바꿔요.
+- 지금은 **가짜 분석**(`app/analysis.py`)이에요. 사진을 촬영 시각 순으로 늘어놓고 30분 안쪽이면 같은 묶음으로 이어서, 두 사람 사진이 모두 든 묶음을 후보로 저장해요(시각 차이가 작은 순서로 최대 3개). 후보가 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 `find_fake_candidates`만 진짜 분석으로 바꿔요.
 
 | 상황 | 응답 |
 | --- | --- |
@@ -216,6 +218,45 @@ GET /me
 | 지금 상태에서 할 수 없음(예: 분석 중) | 409 `invalid_room_state` |
 | Storage 설정 없음 / 연결 실패 | 503 `storage_not_configured` / `storage_unavailable` |
 
+## 공개 승인, 같은 순간 확인, 회고 (`app/candidates.py`)
+
+```
+둘 다 GET  /rooms/{id}/candidates                        후보 최대 3개(최근 날짜부터). 친구 사진은 아직 없음
+우경  PUT  /rooms/{id}/visibility                         {"items": [{"candidate_id", "approved": true}, ...]}
+민지  PUT  /rooms/{id}/visibility                         두 사람 모두 approved → photos에 두 사람 사진, awaiting_confirmation
+우경  PUT  /rooms/{id}/candidates/{cid}/confirmation      {"decision": "same_moment"}
+민지  PUT  /rooms/{id}/candidates/{cid}/confirmation      둘 다 same_moment → confirmed
+서버  모든 후보가 confirmed나 excluded                    confirmed 1개 이상 → recap_ready, 없으면 no_candidates
+둘 다 GET  /rooms/{id}/recap                             confirmed 후보(회고 카드)만
+      GET  /rooms/{id}/photos/{photo_id}/preview         사진 파일(EXIF 지운 축소본)
+```
+
+후보 상태는 저장하지 않고 두 사람의 답(`candidate_responses`)에서 계산해요.
+
+| 두 사람의 답 | `candidate_status` | 친구에게 |
+| --- | --- | --- |
+| 누군가 공개 거절(거둠) | `excluded`, `not_shared` | 거절한 사람의 친구 목록에서는 아예 빠져요 |
+| 누군가 공개 `pending` | `awaiting_visibility` | 내 사진만 보여요(`viewer_owned_photos`) |
+| 누군가 `different_moment` | `excluded`, `different_moment` | 두 사람 모두에게 보여요 |
+| 둘 다 `same_moment` | `confirmed` | 회고에 들어가요 |
+| 그 밖 | `awaiting_confirmation` | 두 사람 사진이 `photos`에 들어가요 |
+
+- **공개 전에는 친구 사진이 응답에 없어요.** 사진 ID, 미리보기 경로, 촬영 시각 모두요. 미리보기도 같은 기준이라, 내 사진이거나 두 사람이 모두 공개한 이번 회차 후보의 사진만 받을 수 있어요. 나머지는 있는지조차 알 수 없게 404 `photo_not_found`예요.
+- 미리보기는 `Cache-Control: private, no-store`라서 공개를 거두면 바로 볼 수 없어요.
+- 공개는 회고가 나온 뒤(`recap_ready`)나 모두 빠진 뒤(`no_candidates`)에도 거두거나 다시 공개할 수 있어요. 그때마다 방 상태를 다시 계산해요. 다시 공개하면 같은 순간 답은 그대로라, 둘 다 `same_moment`였던 후보는 바로 `confirmed`로 돌아가요.
+- 같은 순간 답은 친구가 답하기 전까지 바꿀 수 있어요. 두 사람 답이 모두 정해진 뒤 같은 답을 다시 보내면 그대로 200, 다른 답이면 409 `confirmation_closed`.
+
+| 상황 | 응답 |
+| --- | --- |
+| 방 참여자가 아님 | 403 `not_room_member` |
+| 없는 후보, 친구가 공개를 거둬 나에게 안 보이는 후보 | 404 `candidate_not_found` |
+| 볼 수 없는 사진 | 404 `photo_not_found` |
+| 분석 전에 공개 저장 | 409 `invalid_room_state` |
+| 두 사람이 모두 공개하기 전 확인, 친구가 아니에요로 빼 버린 후보 확인 | 409 `invalid_candidate_state` |
+| 두 사람 답이 정해진 뒤 다른 답 | 409 `confirmation_closed` |
+| 회고가 아직 없음 | 409 `recap_not_ready` |
+| 같은 후보에 서로 다른 공개 값 | 422 `validation_error` |
+
 ## 오류 응답 모양 (`app/errors.py`)
 
 모든 오류는 `{"detail": {"code": "...", "message": "..."}}`예요. FastAPI가 직접 내는 오류도 같은 모양으로 바꿔요.
@@ -226,7 +267,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -240,6 +281,9 @@ GET /me
 | `submission_photos` | 제출에 넣은 사진 한 장 | `room_id`, `user_id`, `photo_id` |
 | `analysis_consents` | 사진 분석 동의 한 번 | `room_id`, `user_id`, `round`, `agreed_at` |
 | `jobs` | 분석 작업 하나 | `room_id`, `round`, `kind`, `status`, `progress_done`, `progress_total` |
+| `candidates` | 같이 보낸 순간 후보 하나(회차마다 최대 3개) | `room_id`, `round`, `job_id`, `event_date`, `match_kind`, `time_gap_minutes` |
+| `candidate_photos` | 후보에 든 사진 한 장 | `candidate_id`, `photo_id` |
+| `candidate_responses` | 후보마다 참여자 한 명의 답 | `candidate_id`, `user_id`, `visibility`, `confirmation` |
 
 모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.
 
@@ -251,4 +295,4 @@ GET /me
 pytest
 ```
 
-테스트는 Supabase나 인터넷 없이 로컬에서 돌아가요. 로그인 테스트는 테스트 안에서 만든 가짜 키로 토큰을 서명해서 확인해요. DB 테스트는 테스트마다 메모리 안에 새 SQLite DB를 만들어 써요(`tests/conftest.py`). 사진 테스트는 진짜 사진 대신 앞부분만 JPEG 모양인 가짜 바이트와 메모리 저장소를 써요.
+테스트는 Supabase나 인터넷 없이 로컬에서 돌아가요. 로그인 테스트는 테스트 안에서 만든 가짜 키로 토큰을 서명해서 확인해요. DB 테스트는 테스트마다 메모리 안에 새 SQLite DB를 만들어 써요(`tests/conftest.py`). 사진 테스트는 진짜 사진 대신 파일 구조만 JPEG, PNG 모양으로 맞춘 가짜 바이트(`tests/helpers.py`)와 메모리 저장소를 써요. EXIF 지우기 테스트는 위치 자리에 표시 글자만 넣어요.

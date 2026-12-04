@@ -1,6 +1,6 @@
 """사진 올리기, 제출, 분석 작업 테스트(KAN-39).
 
-등장인물과 준비물(client, wookyung, minji, junho, room)은 conftest.py에 있어요.
+등장인물과 준비물(client, wookyung, minji, junho, room, full_room, storage)은 conftest.py에 있어요.
 우경이 방을 만들고 민지가 들어와요. 준호는 방 밖의 사람이에요.
 사진은 진짜 사진이 아니라 파일 앞부분만 JPEG 모양인 가짜 바이트예요. 진짜 Storage 대신 메모리 저장소를 써요.
 """
@@ -16,20 +16,9 @@ from app.config import Settings, get_settings
 from app.main import app
 from app.models import AnalysisConsent, Job, Room
 from app.photos import parse_captured_at, sniff_image_type
-from app.storage import MemoryPhotoStorage, get_photo_storage
-from tests.helpers import join
+from tests.helpers import FAKE_JPEG, FAKE_PNG, join
 from tests.test_me import MINJI, WOOKYUNG
 
-FAKE_JPEG = b"\xff\xd8\xff\xe0" + b"0" * 100
-FAKE_PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
-
-
-@pytest.fixture
-def storage():
-    memory = MemoryPhotoStorage()
-    app.dependency_overrides[get_photo_storage] = lambda: memory
-    yield memory
-    app.dependency_overrides.pop(get_photo_storage, None)
 
 
 @pytest.fixture
@@ -43,12 +32,6 @@ def photo_limit():
 
     yield set_limit
     app.dependency_overrides.pop(get_settings, None)
-
-
-@pytest.fixture
-def full_room(client, room, minji):
-    assert join(client, minji, room).status_code == 200
-    return room
 
 
 def upload(client, headers, room, client_photo_id="IMG_0001", captured_at="2026-12-14T10:20:00+09:00", data=FAKE_JPEG):
@@ -387,10 +370,10 @@ def test_resubmit_after_analysis_does_not_make_second_job(client, full_room, woo
 
 
 def test_analysis_failure_marks_room_failed(client, full_room, wookyung, minji, storage, monkeypatch):
-    def broken(_times):
+    def broken(_photos):
         raise RuntimeError("모델 서버가 꺼져 있어요")
 
-    monkeypatch.setattr(analysis, "has_fake_candidate", broken)
+    monkeypatch.setattr(analysis, "find_fake_candidates", broken)
     submit(client, wookyung, full_room, upload_many(client, wookyung, full_room, ["2026-12-14T10:20:00+09:00"]))
     job_id = submit(
         client, minji, full_room, upload_many(client, minji, full_room, ["2026-12-14T10:21:00+09:00"])
@@ -462,7 +445,11 @@ def test_parse_captured_at_converts_to_utc():
 def test_fake_candidate_needs_two_people_within_30_minutes():
     t = datetime(2026, 12, 14, 1, 20, tzinfo=UTC)
     minutes = analysis.FAKE_MATCH_WINDOW
-    assert analysis.has_fake_candidate({"a": [t], "b": [t + minutes]}) is True
-    assert analysis.has_fake_candidate({"a": [t], "b": [t + minutes * 2]}) is False
-    assert analysis.has_fake_candidate({"a": [t, t]}) is False  # 한 사람 사진끼리는 후보가 아니에요.
-    assert analysis.has_fake_candidate({"a": [t], "b": []}) is False
+
+    def found(*photos):
+        return analysis.find_fake_candidates([analysis.SubmittedPhoto(str(i), user, at) for i, (user, at) in enumerate(photos)])
+
+    assert len(found(("a", t), ("b", t + minutes))) == 1
+    assert found(("a", t), ("b", t + minutes * 2)) == []
+    assert found(("a", t), ("a", t)) == []  # 한 사람 사진끼리는 후보가 아니에요.
+    assert found(("a", t), ("b", None)) == []  # 촬영 시각을 모르는 사진은 쓰지 않아요.

@@ -15,7 +15,7 @@
 - 제출 한도는 설정값 PHOTO_LIMIT(기본 20), 올리기 한도는 PHOTO_UPLOAD_LIMIT(기본 60)예요.
   올리기 한도가 넉넉해서 올린 뒤 다른 사진으로 바꿔 골라도 돼요. 제출에 안 넣은 사진은 분석에 쓰지 않아요.
 - 제출할 때 사진 분석 동의(consent: true)를 받아 analysis_consents에 기록해요. 없거나 false면 422예요.
-- 위치 정보는 받지 않아요. 촬영 시각만 받아요.
+- 위치 정보는 받지 않아요. 촬영 시각만 받고, 파일 안의 EXIF(GPS 등)는 저장 전에 지워요(app/image_meta.py).
 """
 
 import uuid
@@ -32,6 +32,7 @@ from app.analysis import run_fake_analysis
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
+from app.image_meta import ImageMetadataError, strip_metadata
 from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
     AnalysisConsent,
@@ -239,6 +240,16 @@ def upload_photo(
             "unsupported_image",
             "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요.",
         )
+
+    # 위치(GPS) 같은 숨은 정보를 지운 파일만 저장해요. 구조를 읽지 못하는 파일은 받지 않아요(app/image_meta.py).
+    try:
+        data = strip_metadata(data, content_type)
+    except ImageMetadataError as exc:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "unsupported_image",
+            "사진 파일을 읽지 못했어요. 다른 사진으로 다시 올려 주세요.",
+        ) from exc
 
     photo_id = str(uuid.uuid4())
     path = f"{room.id}/{user.id}/{photo_id}.{_EXTENSIONS[content_type]}"

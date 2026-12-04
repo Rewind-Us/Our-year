@@ -16,15 +16,20 @@
 - submission_photos: 제출에 들어간 사진 한 장당 한 줄.
 - analysis_consents: 사진 분석 동의 한 번당 한 줄(제출할 때). 지우거나 고치지 않고 쌓아요.
 - jobs: 분석 작업 하나당 한 줄. 두 사람이 모두 제출하면 방마다 회차(round)당 하나 생겨요.
+- candidates: 분석이 찾은 "같이 보낸 순간" 후보 하나당 한 줄. 회차마다 최대 3개(MAX_CANDIDATES)예요.
+- candidate_photos: 후보에 들어간 사진 한 장당 한 줄. 두 사람의 사진이 섞여 있어요.
+- candidate_responses: 후보마다 참여자 한 명당 한 줄. 공개 여부(visibility)와 같은 순간 답(confirmation)을 적어요.
+  후보 상태(candidate_status)는 따로 저장하지 않고 이 두 칸에서 계산해요(app/candidates.py).
 
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -85,6 +90,10 @@ ROOM_STATUSES = (
 JOB_KINDS = ("linking", "shots")
 JOB_STATUSES = ("queued", "processing", "succeeded", "failed")
 CLIENT_PHOTO_ID_MAX_LENGTH = 200
+VISIBILITY_VALUES = ("pending", "approved", "declined")
+CONFIRMATION_VALUES = ("pending", "same_moment", "different_moment")
+# 한 회차에 보여 주는 후보 수 상한(첫 베타 합의: 공동 순간 최대 3개)
+MAX_CANDIDATES = 3
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -242,3 +251,56 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Candidate(Base):
+    __tablename__ = "candidates"
+    __table_args__ = (Index("candidates_room_round_idx", "room_id", "round"),)
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
+    round: Mapped[int] = mapped_column(Integer)
+    job_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("jobs.id", ondelete="SET NULL"))
+    # 순간이 있었던 날(한국 시각 기준 날짜)
+    event_date: Mapped[date] = mapped_column(Date)
+    # 화면 문구용. 분석이 종류를 구분하지 못하면 비어 있고, 응답의 match는 null이에요.
+    match_kind: Mapped[str | None] = mapped_column(String(40))
+    # 두 사람 사진의 촬영 시각 차이 중 가장 작은 값(분)
+    time_gap_minutes: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CandidatePhoto(Base):
+    __tablename__ = "candidate_photos"
+
+    candidate_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("candidates.id", ondelete="CASCADE"), primary_key=True
+    )
+    photo_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("photos.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class CandidateResponse(Base):
+    __tablename__ = "candidate_responses"
+    __table_args__ = (
+        CheckConstraint(_in("visibility", VISIBILITY_VALUES), name="candidate_responses_visibility_check"),
+        CheckConstraint(_in("confirmation", CONFIRMATION_VALUES), name="candidate_responses_confirmation_check"),
+        ForeignKeyConstraint(
+            ["room_id", "user_id"],
+            ["room_members.room_id", "room_members.user_id"],
+            ondelete="CASCADE",
+            name="candidate_responses_member_fkey",
+        ),
+    )
+
+    candidate_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("candidates.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
+    # 이 후보에 들어간 내 사진을 친구에게 보여 줄지. pending, approved, declined
+    visibility: Mapped[str] = mapped_column(String(20), default="pending")
+    # 같은 순간이 맞는지. pending, same_moment, different_moment
+    confirmation: Mapped[str] = mapped_column(String(20), default="pending")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
