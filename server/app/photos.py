@@ -1,0 +1,333 @@
+"""사진 올리기와 제출 API.
+
+방에 들어간 두 사람이 각자 사진을 골라 올리고 제출해요. 두 번째 제출이 끝나면 분석 작업이 하나 생겨요.
+
+    우경: POST /rooms/{id}/photos  ×N   사진 한 장씩 올리기(축소본, 촬영 시각). 실패한 사진만 다시 올리면 돼요.
+    우경: POST /rooms/{id}/submit       photo_ids 제출 → 우경 submitted, 방은 그대로 awaiting_submission
+    민지: POST /rooms/{id}/photos  ×N
+    민지: POST /rooms/{id}/submit       두 번째 제출 → 작업 하나 생성, 방 analyzing, 응답에 job_id
+    서버: (응답 뒤) 가짜 분석 → 방 reviewing 또는 no_candidates (app/analysis.py)
+    둘 다: GET /jobs/{job_id}, GET /rooms/{id}
+
+- 같은 client_photo_id로 다시 올리면 새로 만들지 않고 처음 올린 사진을 돌려줘요(200). 새로 만들면 201.
+- 같은 photo_ids로 다시 제출하면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 already_submitted.
+- 두 사람이 거의 동시에 제출해도 방 줄을 잠그고(SELECT ... FOR UPDATE) 차례로 처리해서 작업은 하나만 생겨요.
+- 사진 수 한도는 설정값 PHOTO_LIMIT(기본 20)예요. 올릴 때와 제출할 때 모두 확인해요.
+- 위치 정보는 받지 않아요. 촬영 시각만 받아요.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Response, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.analysis import run_fake_analysis
+from app.auth import CurrentUser, get_current_user
+from app.config import Settings, get_settings
+from app.db import get_session, get_sessionmaker
+from app.models import (
+    CLIENT_PHOTO_ID_MAX_LENGTH,
+    Job,
+    Photo,
+    Room,
+    RoomMember,
+    Submission,
+    SubmissionPhoto,
+)
+from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, _room_not_found
+from app.storage import PhotoStorage, StorageError, get_photo_storage
+
+router = APIRouter(tags=["photos"])
+
+CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+StorageDep = Annotated[PhotoStorage, Depends(get_photo_storage)]
+SessionMakerDep = Annotated[sessionmaker[Session], Depends(get_sessionmaker)]
+
+
+# --- 요청과 응답 모양 ---
+
+
+class PhotoUploaded(BaseModel):
+    photo_id: str
+    client_photo_id: str
+
+
+class SubmitRequest(BaseModel):
+    # 한도(PHOTO_LIMIT)는 코드에서 확인해 photo_count_out_of_range로 알려 줘요. 1000은 터무니없는 요청만 막는 값이에요.
+    photo_ids: list[str] = Field(max_length=1000)
+
+
+# --- 오류 ---
+
+
+def _invalid_room_state() -> Exception:
+    return _error(
+        status.HTTP_409_CONFLICT, "invalid_room_state", "지금은 이 요청을 할 수 없어요. 방을 다시 불러와 주세요."
+    )
+
+
+def _already_submitted() -> Exception:
+    return _error(status.HTTP_409_CONFLICT, "already_submitted", "이미 사진을 제출했어요.")
+
+
+def _photo_count_out_of_range(limit: int) -> Exception:
+    return _error(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "photo_count_out_of_range",
+        f"사진은 1장부터 {limit}장까지 고를 수 있어요.",
+    )
+
+
+def _invalid_photo(message: str = "이 방에 올린 내 사진만 제출할 수 있어요.") -> Exception:
+    return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_photo", message)
+
+
+# --- 사진 파일 확인 ---
+
+# 파일 앞부분(매직 넘버)으로 종류를 확인해요. 앱이 보낸 Content-Type이나 파일 이름은 믿지 않아요.
+_HEIF_BRANDS = {b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1"}
+
+
+def sniff_image_type(data: bytes) -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS:
+        return "image/heic"
+    return None
+
+
+_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic"}
+
+
+def parse_captured_at(raw: str | None) -> datetime | None:
+    """ "2026-12-14T10:20:00+09:00" → UTC 시각. 비었으면 None(촬영 시각 모름). 시간대가 없으면 422."""
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        value = None
+    if value is None or value.tzinfo is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "validation_error",
+            "촬영 시각은 시간대가 들어간 ISO 8601이어야 해요. 예: 2026-12-14T10:20:00+09:00",
+        )
+    return value.astimezone(UTC)
+
+
+# --- DB 읽기 ---
+
+
+def _require_member_room(session: Session, room_id: str, user_id: str, *, lock: bool = False) -> Room:
+    room = session.get(Room, room_id, with_for_update=lock)
+    if room is None:
+        raise _room_not_found()
+    if not _is_member(session, room.id, user_id):
+        raise _not_room_member()
+    return room
+
+
+def _my_photo_count(session: Session, room_id: str, user_id: str) -> int:
+    return (
+        session.scalar(
+            select(func.count()).select_from(Photo).where(Photo.room_id == room_id, Photo.user_id == user_id)
+        )
+        or 0
+    )
+
+
+def _find_photo(session: Session, room_id: str, user_id: str, client_photo_id: str) -> Photo | None:
+    return session.scalar(
+        select(Photo).where(
+            Photo.room_id == room_id,
+            Photo.user_id == user_id,
+            Photo.client_photo_id == client_photo_id,
+        )
+    )
+
+
+def _submitted_photo_ids(session: Session, room_id: str, user_id: str) -> set[str]:
+    return set(
+        session.scalars(
+            select(SubmissionPhoto.photo_id).where(
+                SubmissionPhoto.room_id == room_id, SubmissionPhoto.user_id == user_id
+            )
+        )
+    )
+
+
+def _normalize_ids(photo_ids: list[str]) -> set[str] | None:
+    """사진 ID를 DB에 저장된 모양(소문자, 하이픈)으로 맞춰요. ID 모양이 아닌 값이 있으면 None."""
+    try:
+        return {str(uuid.UUID(photo_id)) for photo_id in photo_ids}
+    except ValueError:
+        return None
+
+
+# --- API ---
+
+
+@router.post(
+    "/rooms/{room_id}/photos",
+    response_model=PhotoUploaded,
+    status_code=status.HTTP_201_CREATED,
+    responses={200: {"description": "같은 client_photo_id로 이미 올린 사진", "model": PhotoUploaded}},
+)
+def upload_photo(
+    room_id: uuid.UUID,
+    response: Response,
+    user: CurrentUserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    client_photo_id: Annotated[str, Form(min_length=1, max_length=CLIENT_PHOTO_ID_MAX_LENGTH)],
+    file: Annotated[UploadFile, File(description="사진 축소본(JPEG, PNG, WebP, HEIC)")],
+    captured_at: Annotated[str | None, Form(description="촬영 시각. 시간대 포함 ISO 8601, 모르면 비워요")] = None,
+) -> PhotoUploaded:
+    """사진 한 장(축소본)을 올려요. 같은 client_photo_id로 다시 올리면 처음 올린 사진을 돌려줘요."""
+    room = _require_member_room(session, str(room_id), user.id)
+
+    existing = _find_photo(session, room.id, user.id, client_photo_id)
+    if existing is not None:
+        response.status_code = status.HTTP_200_OK
+        return PhotoUploaded(photo_id=existing.id, client_photo_id=existing.client_photo_id)
+
+    if session.get(Submission, (room.id, user.id)) is not None:
+        raise _already_submitted()
+    if room.status != "awaiting_submission":
+        raise _invalid_room_state()
+    if _my_photo_count(session, room.id, user.id) >= settings.photo_limit:
+        raise _photo_count_out_of_range(settings.photo_limit)
+
+    captured = parse_captured_at(captured_at)
+    data = file.file.read(settings.photo_max_bytes + 1)
+    if len(data) > settings.photo_max_bytes:
+        raise _error(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "photo_too_large",
+            f"사진 한 장은 {settings.photo_max_bytes // (1024 * 1024)}MB까지 올릴 수 있어요.",
+        )
+    content_type = sniff_image_type(data)
+    if content_type is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "unsupported_image",
+            "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요.",
+        )
+
+    photo_id = str(uuid.uuid4())
+    path = f"{room.id}/{user.id}/{photo_id}.{_EXTENSIONS[content_type]}"
+    try:
+        storage.upload(path, data, content_type)
+    except StorageError as exc:
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
+
+    session.add(
+        Photo(
+            id=photo_id,
+            room_id=room.id,
+            user_id=user.id,
+            client_photo_id=client_photo_id,
+            storage_path=path,
+            content_type=content_type,
+            size_bytes=len(data),
+            captured_at=captured,
+        )
+    )
+    try:
+        session.commit()
+    except IntegrityError:
+        # 같은 사진을 거의 동시에 두 번 올린 경우. 먼저 들어간 줄을 돌려주고 방금 올린 파일은 지워요.
+        session.rollback()
+        _delete_quietly(storage, path)
+        existing = _find_photo(session, room.id, user.id, client_photo_id)
+        if existing is None:
+            raise
+        response.status_code = status.HTTP_200_OK
+        return PhotoUploaded(photo_id=existing.id, client_photo_id=existing.client_photo_id)
+    return PhotoUploaded(photo_id=photo_id, client_photo_id=client_photo_id)
+
+
+def _delete_quietly(storage: PhotoStorage, path: str) -> None:
+    try:
+        storage.delete(path)
+    except StorageError:
+        pass  # 남은 파일은 DB에 없는 파일이라 앱에서 보이지 않아요.
+
+
+@router.post("/rooms/{room_id}/submit", response_model=RoomResponse)
+def submit_photos(
+    room_id: uuid.UUID,
+    body: SubmitRequest,
+    background_tasks: BackgroundTasks,
+    user: CurrentUserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    make_session: SessionMakerDep,
+) -> RoomResponse:
+    """고른 사진을 제출해요. 마지막 사람이 제출하면 분석 작업을 하나 만들고 방이 analyzing이 돼요."""
+    # 방 줄을 잠가서 같은 방의 제출을 한 번에 하나씩 처리해요.
+    # 잠그지 않으면 두 사람이 동시에 제출할 때 서로의 제출을 못 보고 둘 다 "아직 한 명 남았다"고 판단할 수 있어요.
+    room = _require_member_room(session, str(room_id), user.id, lock=True)
+    requested = body.photo_ids
+
+    wanted = _normalize_ids(requested)
+
+    if session.get(Submission, (room.id, user.id)) is not None:
+        # 네트워크 오류 뒤 같은 요청을 다시 보낸 경우는 처음 결과를 그대로 돌려줘요(순서는 상관없어요).
+        if (
+            wanted is not None
+            and len(wanted) == len(requested)
+            and wanted == _submitted_photo_ids(session, room.id, user.id)
+        ):
+            return _build_room(session, room, user.id)
+        raise _already_submitted()
+    if room.status != "awaiting_submission":
+        raise _invalid_room_state()
+
+    if not 1 <= len(requested) <= settings.photo_limit:
+        raise _photo_count_out_of_range(settings.photo_limit)
+    if wanted is None:
+        raise _invalid_photo()
+    if len(wanted) != len(requested):
+        raise _invalid_photo("같은 사진이 두 번 들어 있어요.")
+    mine = set(
+        session.scalars(
+            select(Photo.id).where(Photo.id.in_(wanted), Photo.room_id == room.id, Photo.user_id == user.id)
+        )
+    )
+    if mine != wanted:
+        raise _invalid_photo()
+
+    session.add(Submission(room_id=room.id, user_id=user.id, round=room.round))
+    session.flush()  # submission_photos가 가리킬 제출 줄을 먼저 넣어요.
+    session.add_all(SubmissionPhoto(room_id=room.id, user_id=user.id, photo_id=photo_id) for photo_id in wanted)
+    session.flush()
+
+    new_job_id = None
+    member_count = session.scalar(select(func.count()).select_from(RoomMember).where(RoomMember.room_id == room.id))
+    submitted_count = session.scalar(select(func.count()).select_from(Submission).where(Submission.room_id == room.id))
+    if member_count == room.capacity and submitted_count == member_count:
+        new_job_id = str(uuid.uuid4())
+        session.add(Job(id=new_job_id, room_id=room.id, round=room.round, kind="linking", status="queued"))
+        session.flush()
+        room.status = "analyzing"
+        room.job_id = new_job_id
+
+    session.commit()
+    if new_job_id is not None:
+        # 응답을 보낸 뒤 돌아요. 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
+        background_tasks.add_task(run_fake_analysis, make_session, new_job_id)
+    return _build_room(session, room, user.id)

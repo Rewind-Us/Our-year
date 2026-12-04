@@ -5,12 +5,15 @@
 
 API 함수는 `Depends(get_session)`으로 세션을 받아요. 세션은 "DB와 나누는 대화 한 번"이에요.
 요청 하나가 끝나면 세션도 닫혀요.
+응답을 보낸 뒤 도는 일(가짜 분석)은 요청 세션이 이미 닫혀 있어서 `Depends(get_sessionmaker)`로
+세션을 만드는 함수를 받아 새 세션을 열어요. 테스트는 get_sessionmaker만 바꿔 끼우면 둘 다 테스트 DB를 써요.
 """
 
 from collections.abc import Iterator
 from functools import lru_cache
+from typing import Annotated
 
-from fastapi import HTTPException, status
+from fastapi import Depends, HTTPException, status
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -41,14 +44,18 @@ def _cached_sessionmaker() -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def get_session() -> Iterator[Session]:
-    """API에 DB 세션을 빌려줘요. 설정이 비어 있으면 500 대신 503을 보내요."""
+def get_sessionmaker() -> sessionmaker[Session]:
+    """세션을 만드는 함수를 돌려줘요. 설정이 비어 있으면 500 대신 503을 보내요."""
     try:
-        make_session = _cached_sessionmaker()
+        return _cached_sessionmaker()
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"code": "db_not_configured", "message": str(exc)},
         ) from exc
+
+
+def get_session(make_session: Annotated[sessionmaker[Session], Depends(get_sessionmaker)]) -> Iterator[Session]:
+    """API에 DB 세션을 빌려줘요."""
     with make_session() as session:
         yield session

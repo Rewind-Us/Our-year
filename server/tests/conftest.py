@@ -5,13 +5,17 @@
 """
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401  테이블 모델을 Base에 등록해요.
-from app.db import Base, get_session
+from app.auth import TokenVerifier, get_token_verifier
+from app.db import Base, get_sessionmaker
 from app.main import app
+from tests.helpers import JUNHO, onboard
+from tests.test_me import ISSUER, MINJI, SECRET, WOOKYUNG
 
 
 @pytest.fixture
@@ -28,10 +32,40 @@ def db_sessionmaker():
 
 @pytest.fixture(autouse=True)
 def use_test_db(db_sessionmaker):
-    def get_test_session():
-        with db_sessionmaker() as session:
-            yield session
-
-    app.dependency_overrides[get_session] = get_test_session
+    # get_session과 응답 뒤에 도는 가짜 분석이 모두 이 테스트 DB를 써요.
+    app.dependency_overrides[get_sessionmaker] = lambda: db_sessionmaker
     yield
-    app.dependency_overrides.pop(get_session, None)
+    app.dependency_overrides.pop(get_sessionmaker, None)
+
+
+# --- 방 테스트 준비물 (test_rooms.py, test_photos.py) ---
+# 우경이 방을 만들고 민지가 들어와요. 준호는 방 밖의 사람이에요. test_me.py는 자기 client를 따로 써요.
+
+
+@pytest.fixture
+def client():
+    app.dependency_overrides[get_token_verifier] = lambda: TokenVerifier(issuer=ISSUER, jwt_secret=SECRET)
+    yield TestClient(app)
+    app.dependency_overrides.pop(get_token_verifier, None)
+
+
+@pytest.fixture
+def wookyung(client):
+    return onboard(client, WOOKYUNG, "우경")
+
+
+@pytest.fixture
+def minji(client):
+    return onboard(client, MINJI, "민지")
+
+
+@pytest.fixture
+def junho(client):
+    return onboard(client, JUNHO, "준호")
+
+
+@pytest.fixture
+def room(client, wookyung):
+    response = client.post("/rooms", headers=wookyung)
+    assert response.status_code == 201
+    return response.json()

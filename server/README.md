@@ -9,7 +9,7 @@
 ## 기술 구성
 
 - Python 3.12, FastAPI
-- DB, 사진 저장, 로그인은 Supabase(PostgreSQL, Storage, Auth)를 써요. 지금은 로그인 토큰 확인과 DB(동의, 닉네임, 방)가 연결돼 있어요.
+- DB, 사진 저장, 로그인은 Supabase(PostgreSQL, Storage, Auth)를 써요. 로그인 토큰 확인, DB(동의, 닉네임, 방, 사진, 제출, 분석 작업), 사진 파일 저장(Storage 비공개 버킷)이 연결돼 있어요.
 
 ## 폴더 구조
 
@@ -19,9 +19,14 @@ server/
 │   ├── main.py      # FastAPI 앱, /health
 │   ├── me.py        # /me, /me/consents (닉네임, 약관 동의)
 │   ├── rooms.py     # /rooms, /invites (방 만들기, 초대, 참여)
+│   ├── photos.py    # /rooms/{id}/photos, /rooms/{id}/submit (사진 올리기, 제출)
+│   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
+│   ├── analysis.py  # 가짜 분석 (MegaLoc 연결 전 자리표시)
+│   ├── storage.py   # Supabase Storage에 사진 파일 저장
+│   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
-│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members)
+│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, jobs)
 │   └── config.py    # .env에서 설정 읽기
 ├── migrations/      # Supabase SQL Editor에서 실행할 테이블 SQL
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
@@ -124,17 +129,20 @@ GET /me
 둘 다 GET  /rooms/{id}                200  참여자 두 명과 방 상태
 ```
 
-**방 응답** (`POST /rooms`, `POST /rooms/{id}/join`, `GET /rooms/{id}`)
+**방 응답** (`POST /rooms`, `POST /rooms/{id}/join`, `GET /rooms/{id}`, `POST /rooms/{id}/submit`)
 
 ```json
 {"id": "74a3...", "status": "awaiting_submission", "invite_code": "K7Q2-MX9P", "capacity": 2,
- "viewer_id": "1b2c...",
+ "viewer_id": "1b2c...", "round": 1, "job_id": null,
  "members": [
-   {"user_id": "8d0f...", "nickname": "우경", "seat": 1, "is_me": false, "joined_at": "..."},
-   {"user_id": "1b2c...", "nickname": "민지", "seat": 2, "is_me": true,  "joined_at": "..."}
+   {"user_id": "8d0f...", "nickname": "우경", "seat": 1, "is_me": false, "submission_status": "submitted", "joined_at": "..."},
+   {"user_id": "1b2c...", "nickname": "민지", "seat": 2, "is_me": true,  "submission_status": "pending",   "joined_at": "..."}
  ],
  "created_at": "..."}
 ```
+
+- `status`: `awaiting_submission`, `analyzing`, `reviewing`, `recap_ready`, `no_candidates`, `analysis_failed` ([계약](../docs/linking-api.md#방-상태-roomstatus)).
+- `round`: 다시 고르기를 할 때마다 1씩 늘어요. `job_id`: 이번 회차의 분석 작업, 두 사람이 모두 내기 전에는 `null`.
 
 **초대 미리보기** `GET /invites/{초대 코드}` (로그인 필요 없음)
 
@@ -162,10 +170,60 @@ GET /me
 - 로그인 토큰이 참여자를 알려 줘서 API 초안의 "참여 세션"은 따로 만들지 않았어요.
 - 방 목록, 방 나가기와 삭제, 초대 코드 만료는 아직 없어요.
 
+## 사진 올리기와 제출 (`app/photos.py`, `app/jobs.py`)
+
+```
+우경  POST /rooms/{id}/photos  ×N     201  사진 한 장씩 (같은 client_photo_id면 200, 처음 사진 그대로)
+우경  POST /rooms/{id}/submit         200  우경 submitted, 방은 awaiting_submission
+민지  POST /rooms/{id}/photos  ×N
+민지  POST /rooms/{id}/submit         200  두 번째 제출 → 작업 하나, 방 analyzing, job_id
+서버  (응답 뒤) 가짜 분석              방 reviewing(후보 있음) 또는 no_candidates
+둘 다 GET  /jobs/{job_id}             200  {"status": "succeeded", "progress": {"done": 3, "total": 3}, ...}
+```
+
+**사진 올리기** `POST /rooms/{id}/photos` (multipart/form-data)
+
+| 칸 | 값 |
+| --- | --- |
+| `client_photo_id` | 앱이 정한 이름표(기기 사진 ID 등, 1~200자). 같은 값으로 다시 올리면 새로 만들지 않아요 |
+| `file` | 축소본 파일. JPEG, PNG, WebP, HEIC. 파일 앞부분으로 종류를 확인해요 |
+| `captured_at` | 촬영 시각, 시간대가 들어간 ISO 8601(`2026-12-14T10:20:00+09:00`). 모르면 빼요 |
+
+응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 다만 파일 안의 EXIF에 위치가 남을 수 있어서, 앱이 축소본을 만들 때 EXIF를 지우고 보내야 해요(앱 연결 작업에서 할 일).
+
+**제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."]}` → 방 응답
+
+- 같은 목록(순서 상관없음)을 다시 보내면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 `already_submitted`.
+- 마지막 사람이 내면 분석 작업을 하나 만들고 방이 `analyzing`이 돼요. 친구가 아직 안 들어왔으면 먼저 내도 되고, 작업은 친구가 낸 뒤에 생겨요.
+- 두 사람이 동시에 내도 방 줄을 잠그고(`SELECT ... FOR UPDATE`) 차례로 처리해서 작업은 하나만 생겨요.
+
+**분석 작업** `GET /jobs/{job_id}` → `{"job_id", "kind": "linking", "status", "progress": {"done", "total"} | null, "error": {"code", "retryable"} | null}`
+
+- `status`: `queued`, `processing`, `succeeded`, `failed`. 작업이 속한 방의 참여자만 볼 수 있어요.
+- 지금은 **가짜 분석**(`app/analysis.py`)이에요. 두 사람 사진 중 촬영 시각이 30분 안쪽인 쌍이 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 진짜 분석으로 바꿔요.
+
+| 상황 | 응답 |
+| --- | --- |
+| 방 참여자가 아님 | 403 `not_room_member` |
+| 없는 방 / 없는 작업 | 404 `room_not_found` / `job_not_found` |
+| 사진 0장, 한도(`PHOTO_LIMIT`, 기본 20) 초과 | 422 `photo_count_out_of_range` |
+| 내 사진이 아니거나 이 방 사진이 아님, 같은 사진 두 번 | 422 `invalid_photo` |
+| 사진이 아닌 파일 / 너무 큰 파일(`PHOTO_MAX_BYTES`, 기본 5MB) | 422 `unsupported_image` / 413 `photo_too_large` |
+| 이미 낸 뒤 다른 목록 제출, 낸 뒤 사진 올리기 | 409 `already_submitted` |
+| 지금 상태에서 할 수 없음(예: 분석 중) | 409 `invalid_room_state` |
+| Storage 설정 없음 / 연결 실패 | 503 `storage_not_configured` / `storage_unavailable` |
+
+## 오류 응답 모양 (`app/errors.py`)
+
+모든 오류는 `{"detail": {"code": "...", "message": "..."}}`예요. FastAPI가 직접 내는 오류도 같은 모양으로 바꿔요.
+
+- 입력 검사 실패(422): `{"detail": {"code": "validation_error", "message": "...", "fields": ["body.nickname"]}}`
+- 없는 주소(404): `not_found`, 지원하지 않는 방식(405): `method_not_allowed`
+
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -174,8 +232,14 @@ GET /me
 | `consents` | 동의 한 번 | `user_id`, `type`, `policy_version`, `agreed`, `decided_at` |
 | `rooms` | 방 하나 | `id`, `invite_code`, `created_by`, `status`, `capacity` |
 | `room_members` | 방에 들어간 사람 한 명 | `room_id`, `user_id`, `seat`(1부터 들어온 순서) |
+| `photos` | 올린 사진 한 장 | `room_id`, `user_id`, `client_photo_id`, `storage_path`, `captured_at` |
+| `submissions` | 한 사람의 제출 | `room_id`, `user_id`, `round` |
+| `submission_photos` | 제출에 넣은 사진 한 장 | `room_id`, `user_id`, `photo_id` |
+| `jobs` | 분석 작업 하나 | `room_id`, `round`, `kind`, `status`, `progress_done`, `progress_total` |
 
 모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.
+
+사진 파일은 Storage 버킷 `photos`의 `{방 ID}/{사용자 ID}/{사진 ID}.jpg`에 들어가요. 버킷은 비공개이고 Storage 정책도 만들지 않아서 서버(서비스 키 `SUPABASE_SERVICE_ROLE_KEY`)만 올리고 읽을 수 있어요. 사진을 올리려면 `.env`에 `SUPABASE_URL`과 `SUPABASE_SERVICE_ROLE_KEY`가 있어야 해요(없으면 503 `storage_not_configured`).
 
 ## 테스트하기
 
@@ -183,4 +247,4 @@ GET /me
 pytest
 ```
 
-테스트는 Supabase나 인터넷 없이 로컬에서 돌아가요. 로그인 테스트는 테스트 안에서 만든 가짜 키로 토큰을 서명해서 확인해요. DB 테스트는 테스트마다 메모리 안에 새 SQLite DB를 만들어 써요(`tests/conftest.py`).
+테스트는 Supabase나 인터넷 없이 로컬에서 돌아가요. 로그인 테스트는 테스트 안에서 만든 가짜 키로 토큰을 서명해서 확인해요. DB 테스트는 테스트마다 메모리 안에 새 SQLite DB를 만들어 써요(`tests/conftest.py`). 사진 테스트는 진짜 사진 대신 앞부분만 JPEG 모양인 가짜 바이트와 메모리 저장소를 써요.

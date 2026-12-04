@@ -119,7 +119,7 @@
 
 | 오류 | 응답 |
 | --- | --- |
-| 방 참여자가 아님 | 403 `not_a_member` |
+| 방 참여자가 아님 | 403 `not_room_member` |
 | 내 사진이 아니거나 이 방 사진이 아닌 `photo_id` | 422 `invalid_photo` |
 | 사진 0장, 또는 한도 초과 | 422 `photo_count_out_of_range` |
 | 지금 상태에서 할 수 없는 요청(예: 분석 중 제출) | 409 `invalid_room_state` |

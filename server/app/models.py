@@ -10,6 +10,11 @@
 - rooms: 정원(capacity)도 방마다 저장해요. 기본은 설정값 ROOM_CAPACITY(첫 베타는 2명)예요.
 - room_members: 방에 들어간 사람 한 명당 한 줄. 자리 번호(seat)는 1(만든 사람), 2, 3...(들어온 순서)이에요.
   (방, 자리 번호)가 겹치지 않게 막아서, 두 사람이 동시에 같은 자리에 앉으려 해도 한 명만 들어가요.
+- photos: 방에 올린 사진(축소본) 한 장당 한 줄. 파일은 Supabase Storage에 있고 여기엔 위치만 적어요.
+  (방, 사용자, client_photo_id)가 겹치지 않아서 같은 사진을 다시 올려도 한 줄만 생겨요.
+- submissions: 한 사람이 사진을 제출하면 한 줄. 이 줄이 있으면 members[].submission_status가 submitted예요.
+- submission_photos: 제출에 들어간 사진 한 장당 한 줄.
+- jobs: 분석 작업 하나당 한 줄. 두 사람이 모두 제출하면 방마다 회차(round)당 하나 생겨요.
 
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
 """
@@ -21,7 +26,9 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
+    Integer,
     SmallInteger,
     String,
     UniqueConstraint,
@@ -65,12 +72,30 @@ class Consent(Base):
 
 INVITE_CODE_LENGTH = 8
 
+# 방 상태 6개(docs/linking-api.md). 순서는 흐름 순서예요.
+ROOM_STATUSES = (
+    "awaiting_submission",
+    "analyzing",
+    "reviewing",
+    "recap_ready",
+    "no_candidates",
+    "analysis_failed",
+)
+JOB_KINDS = ("linking", "shots")
+JOB_STATUSES = ("queued", "processing", "succeeded", "failed")
+CLIENT_PHOTO_ID_MAX_LENGTH = 200
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(value) for value in values)})"
+
 
 class Room(Base):
     __tablename__ = "rooms"
     __table_args__ = (
-        CheckConstraint("status IN ('awaiting_submission')", name="rooms_status_check"),
+        CheckConstraint(_in("status", ROOM_STATUSES), name="rooms_status_check"),
         CheckConstraint("capacity >= 2", name="rooms_capacity_check"),
+        CheckConstraint("round >= 1", name="rooms_round_check"),
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
@@ -79,6 +104,14 @@ class Room(Base):
     created_by: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(30), default="awaiting_submission")
     capacity: Mapped[int] = mapped_column(SmallInteger)
+    # 다시 고르기를 할 때마다 1씩 늘어요. 처음은 1.
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    # 이번 회차의 분석 작업. 두 사람이 모두 제출하기 전에는 비어 있어요.
+    # jobs와 서로 가리켜서(jobs.room_id ↔ rooms.job_id) 표를 다 만든 뒤 따로 연결해요(use_alter).
+    job_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("jobs.id", ondelete="SET NULL", use_alter=True, name="rooms_job_id_fkey"),
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -102,3 +135,89 @@ class RoomMember(Base):
     )
     seat: Mapped[int] = mapped_column(SmallInteger)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Photo(Base):
+    __tablename__ = "photos"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", "client_photo_id", name="photos_room_user_client_key"),
+        CheckConstraint("size_bytes > 0", name="photos_size_check"),
+        ForeignKeyConstraint(
+            ["room_id", "user_id"],
+            ["room_members.room_id", "room_members.user_id"],
+            ondelete="CASCADE",
+            name="photos_member_fkey",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
+    # 앱이 정한 사진 이름표(예: 기기 사진 ID). 같은 값으로 다시 올리면 새로 만들지 않아요.
+    client_photo_id: Mapped[str] = mapped_column(String(CLIENT_PHOTO_ID_MAX_LENGTH))
+    storage_path: Mapped[str] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(40))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    # 촬영 시각(UTC로 바꿔 저장). 모르면 비어 있어요. 위치 정보는 받지 않아요.
+    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Submission(Base):
+    __tablename__ = "submissions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["room_id", "user_id"],
+            ["room_members.room_id", "room_members.user_id"],
+            ondelete="CASCADE",
+            name="submissions_member_fkey",
+        ),
+    )
+
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    # 제출한 회차. 다시 고르기(다음 PR)를 하면 누른 사람의 줄만 지우고 새로 제출해요.
+    round: Mapped[int] = mapped_column(Integer)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SubmissionPhoto(Base):
+    __tablename__ = "submission_photos"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["room_id", "user_id"],
+            ["submissions.room_id", "submissions.user_id"],
+            ondelete="CASCADE",
+            name="submission_photos_submission_fkey",
+        ),
+    )
+
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    photo_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("photos.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint(_in("kind", JOB_KINDS), name="jobs_kind_check"),
+        CheckConstraint(_in("status", JOB_STATUSES), name="jobs_status_check"),
+        Index("jobs_room_idx", "room_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
+    round: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(20), default="linking")
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    progress_done: Mapped[int | None] = mapped_column(Integer)
+    progress_total: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    error_retryable: Mapped[bool | None] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
