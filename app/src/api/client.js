@@ -35,7 +35,8 @@ function readError(status, body) {
 
 export async function request(path, { method = 'GET', body, auth = true, signal } = {}) {
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const isForm = body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (auth) {
     const token = await tokenProvider();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -53,7 +54,7 @@ export async function request(path, { method = 'GET', body, auth = true, signal 
     response = await fetch(`${API_URL}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: isForm || body === undefined ? body : JSON.stringify(body),
       signal,
     });
   } catch (error) {

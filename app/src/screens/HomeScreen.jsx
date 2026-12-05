@@ -8,6 +8,7 @@ import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import PhotoBox from '../components/PhotoBox';
 import TabBar from '../components/TabBar';
+import { DEMO_MODE } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { albumStatus, getLinking, myPhoto, recapItems } from '../rooms/linkingMock';
 import { addRoom, getRooms, removeRoom } from '../rooms/roomStore';
@@ -16,14 +17,27 @@ import { color, font, space } from '../theme';
 // 02 홈(앨범 없음) / 08 앨범 목록
 // 서버에 아직 방 목록 API가 없어서, 이 휴대폰에서 만들거나 들어간 방을 앨범으로 보여 줘요(rooms/roomStore.js).
 // 앨범이 없으면 02 빈 화면, 있으면 08 목록이에요. 앨범을 누르면 진행 단계에 맞는 화면으로 가요.
+function serverAlbumStatus(room) {
+  if (room.members.length < room.capacity) return { icon: 'wait', meta: '친구를 기다리는 중', route: 'Room' };
+  if (room.status === 'analysis_failed' || room.status === 'no_candidates') {
+    return { route: 'Empty', params: { kind: room.status } };
+  }
+  if (room.members.find((member) => member.is_me)?.submission_status === 'pending') {
+    return { icon: 'wait', meta: '사진 고르는 중', route: 'Select' };
+  }
+  if (room.status === 'awaiting_submission') return { icon: 'wait', meta: '친구가 사진을 고르는 중', route: 'Status' };
+  if (room.status === 'analyzing') return { icon: 'busy', meta: '분석 중', route: 'Status' };
+  return { icon: 'busy', meta: '후보 확인', route: 'Status' };
+}
+
 async function loadAlbums() {
   const saved = await getRooms();
   const now = Date.now();
   const albums = await Promise.all(
     saved.map(async ({ id }) => {
       try {
-        const [room, data] = await Promise.all([getRoom(id), getLinking(id)]);
-        const status = albumStatus(room, data, now);
+        const [room, data] = await Promise.all([getRoom(id), DEMO_MODE ? getLinking(id) : null]);
+        const status = DEMO_MODE ? albumStatus(room, data, now) : serverAlbumStatus(room);
         const me = room.members.find((m) => m.is_me);
         const others = room.members.filter((m) => !m.is_me);
         const names = [me?.nickname, ...others.map((m) => m.nickname)].filter(Boolean);
