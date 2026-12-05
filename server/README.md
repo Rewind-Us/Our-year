@@ -68,6 +68,8 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 
 ### 분석 워커 (`app/worker.py`, KAN-43)
 
+![서버 구조](../docs/figures/kan43-server-architecture.svg)
+
 - 워커는 `server/.env`를 API 서버와 같이 읽어요(`DATABASE_URL`, `TARGET_YEAR`). 바깥에서 워커로 들어오는 포트는 없고, 워커가 DB에서 작업을 가져가요.
 - 줄에서 가장 오래 기다린 `linking` 작업을 골라요(`claim_next_job`). 다른 워커가 고르는 중인 줄은 건너뛰고(`SELECT ... FOR UPDATE SKIP LOCKED`), `queued → processing`으로 바꾸는 UPDATE가 성공한 워커만 돌려요. 그래서 워커를 여러 개 띄워도 작업 하나는 한 번만 처리돼요.
 - 할 일이 없으면 `WORKER_POLL_SECONDS`(기본 2초)만큼 쉬고 다시 봐요. DB 연결이 잠깐 끊겨도 워커는 멈추지 않고 다시 해요.
@@ -296,7 +298,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
