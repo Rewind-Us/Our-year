@@ -1,11 +1,14 @@
 import { Image } from 'expo-image';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { submitPhotoIds } from '../api/linking';
+import { FormMessage } from '../components/FieldGroup';
 import Button from '../components/Button';
 import Check from '../components/Check';
 import Screen from '../components/Screen';
-import { PHOTO_MAX_COUNT, TARGET_YEAR } from '../config';
+import { DEMO_MODE, PHOTO_MAX_COUNT, TARGET_YEAR } from '../config';
+import { uploadLibraryPhoto } from '../photos/linkingUpload';
 import { loadYear } from '../photos/library';
 import { submitPhotos } from '../rooms/linkingMock';
 import { color, space } from '../theme';
@@ -13,7 +16,6 @@ import { color, space } from '../theme';
 // 04 사진 고르기
 // 한 해 회고라서 TARGET_YEAR(2026년)에 찍은 사진만 달별로 묶어서 보여 줘요. 달 전체, 한 해 전체를 한 번에 고를 수 있어요.
 // 서버도 같은 해 사진만 분석해서, 기기 시계가 다른 해여도 2026년으로 고정해요(KAN-42).
-// 서버에 사진 제출 API가 아직 없어서, 제출하면 고른 사진을 휴대폰의 예시 흐름(rooms/linkingMock.js)에 넘겨요.
 export default function SelectScreen({ navigation, route }) {
   const { roomId } = route.params;
   const [permission, requestPermission] = MediaLibrary.usePermissions();
@@ -24,6 +26,10 @@ export default function SelectScreen({ navigation, route }) {
   const [selected, setSelected] = useState(() => new Set());
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploadDone, setUploadDone] = useState(0);
+  const [submitError, setSubmitError] = useState('');
+  const uploaded = useRef(new Map());
+  const submitting = useRef(false);
 
   const granted = permission?.granted;
   const limited = permission?.accessPrivileges === 'limited';
@@ -74,11 +80,41 @@ export default function SelectScreen({ navigation, route }) {
   const canSubmit = consent && count > 0 && !over && !busy;
 
   const submit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
-    const byId = new Map((months || []).flatMap((m) => m.photos.map((p) => [p.id, p])));
-    await submitPhotos(roomId, [...selected].map((id) => byId.get(id)).filter(Boolean));
-    navigation.replace('Notify', { roomId, count });
+    setSubmitError('');
+    const byId = new Map((months || []).flatMap((month) => month.photos.map((photo) => [photo.id, photo])));
+    const photos = [...selected].map((id) => byId.get(id)).filter(Boolean);
+    try {
+      if (photos.length !== count) throw new Error('접근할 수 없는 사진이 있어요. 사진을 다시 골라 주세요.');
+      if (DEMO_MODE) {
+        await submitPhotos(roomId, photos);
+        navigation.replace('Notify', { roomId, count });
+        return;
+      }
+      const photoIds = [];
+      setUploadDone(0);
+      for (const photo of photos) {
+        if (!uploaded.current.has(photo.id)) {
+          const result = await uploadLibraryPhoto(roomId, photo);
+          uploaded.current.set(photo.id, result.photo_id);
+        }
+        photoIds.push(uploaded.current.get(photo.id));
+        setUploadDone(photoIds.length);
+      }
+      await submitPhotoIds(roomId, photoIds);
+      navigation.replace('Status', { roomId, count });
+    } catch (error) {
+      if (error.code === 'already_submitted') {
+        navigation.replace('Status', { roomId });
+        return;
+      }
+      setSubmitError(error.message || '사진을 제출하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
   };
 
   // 개발용: 사진첩을 못 쓰는 곳(웹 미리보기 등)에서 예시 사진으로 다음 단계를 확인해요.
@@ -91,6 +127,7 @@ export default function SelectScreen({ navigation, route }) {
   };
 
   const close = () => {
+    if (submitting.current) return;
     if (navigation.canGoBack()) navigation.goBack();
     else navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   };
@@ -108,7 +145,7 @@ export default function SelectScreen({ navigation, route }) {
           onPress={permission.canAskAgain ? requestPermission : () => Linking.openSettings()}
           style={styles.deniedButton}
         />
-        {__DEV__ ? <Button label="개발용: 예시 사진으로 제출" variant="text" onPress={submitSamples} /> : null}
+        {__DEV__ && DEMO_MODE ? <Button label="개발용: 예시 사진으로 제출" variant="text" onPress={submitSamples} /> : null}
       </View>
     );
   } else if (!months) {
@@ -177,8 +214,9 @@ export default function SelectScreen({ navigation, route }) {
             <Text style={styles.consentText}>고른 사진을 서버에서 분석하는 데 동의해요</Text>
           </Pressable>
           {over ? <Text style={styles.over}>첫 베타는 {PHOTO_MAX_COUNT}장까지만 분석해요</Text> : null}
+          <FormMessage>{submitError}</FormMessage>
           <Button
-            label={canSubmit ? `${count}장 제출하기` : `${count}장 선택, 동의하면 제출`}
+            label={busy ? `제출 중 (${uploadDone}/${count})` : canSubmit ? `${count}장 제출하기` : `${count}장 선택, 동의하면 제출`}
             onPress={submit}
             disabled={!canSubmit}
           />

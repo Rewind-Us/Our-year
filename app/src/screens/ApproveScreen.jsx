@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { FormMessage } from '../components/FieldGroup';
 import Button from '../components/Button';
 import Check from '../components/Check';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
-import { candidateItems, formatWhen, myPhoto, saveVisibility } from '../rooms/linkingMock';
+import { candidateItems, formatWhen, myPhoto, saveVisibility } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
 
@@ -13,12 +14,12 @@ import { color } from '../theme';
 // 후보에 안 들어간 사진은 친구에게 보이지 않아서 고를 필요가 없어요(계약: 후보마다 공개 승인, PUT /rooms/{id}/visibility로 한 번에 저장).
 // 확인이 끝난 뒤에도 공개를 거둘 수 있고, 거둔 후보는 친구에게 없는 것처럼 보여요.
 // 앨범 옵션이나 내정보에서 「공개한 사진 관리」로 들어오면(manage) 저장만 하고 돌아가요.
-// 서버 API가 없어서 예시 흐름(rooms/linkingMock.js)에 저장해요.
 export default function ApproveScreen({ navigation, route }) {
   const { roomId, manage = false } = route.params;
-  const { data, friendName } = useLinking(roomId);
+  const { data, friendName, message: loadMessage } = useLinking(roomId);
   const [pub, setPub] = useState({});
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
 
   // 후보마다 내 사진 한 장이에요. id는 candidate_id예요.
   const photos = candidateItems(data).map((c) => {
@@ -37,10 +38,16 @@ export default function ApproveScreen({ navigation, route }) {
 
   const submit = async () => {
     setBusy(true);
-    await saveVisibility(roomId, photos.map((p) => ({ candidate_id: p.id, approved: Boolean(pub[p.id]) })));
-    setBusy(false);
-    if (manage) navigation.goBack();
-    else navigation.navigate('Candidates', { roomId });
+    setMessage('');
+    try {
+      await saveVisibility(roomId, photos.map((p) => ({ candidate_id: p.id, approved: Boolean(pub[p.id]) })));
+      if (manage) navigation.goBack();
+      else navigation.navigate('Candidates', { roomId });
+    } catch (error) {
+      setMessage(error.message || '공개 여부를 저장하지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -52,8 +59,8 @@ export default function ApproveScreen({ navigation, route }) {
       description="같이 보낸 순간 후보에 들어간 내 사진이에요. 공개한 사진만 친구에게 보여요."
       footer={
         <>
-          <Text style={styles.policy}>[사진 삭제 위치, 보관 방식 합의 후 추가]</Text>
-          <Button label={manage ? '저장' : '승인하고 후보 보기'} onPress={submit} disabled={busy || (!manage && shown === 0)} />
+          <FormMessage>{message || loadMessage}</FormMessage>
+          <Button label={manage ? '저장' : '승인하고 후보 보기'} onPress={submit} disabled={busy || !data || (data.server ? !photos.length : !manage && !shown)} />
         </>
       }
     >

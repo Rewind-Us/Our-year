@@ -179,8 +179,12 @@ def _submitted_user_ids(session: Session, room_id: str) -> set[str]:
     return set(session.scalars(select(Submission.user_id).where(Submission.room_id == room_id)))
 
 
-def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
-    submitted = _submitted_user_ids(session, room.id)
+def _room_response(
+    room: Room,
+    viewer_id: str,
+    members: list[tuple[RoomMember, Profile | None]],
+    submitted: set[str],
+) -> RoomResponse:
     return RoomResponse(
         id=room.id,
         status=room.status,
@@ -198,13 +202,50 @@ def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
                 submission_status="submitted" if member.user_id in submitted else "pending",
                 joined_at=member.joined_at,
             )
-            for member, profile in _members(session, room.id)
+            for member, profile in members
         ],
         created_at=room.created_at,
     )
 
 
+def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
+    return _room_response(room, viewer_id, _members(session, room.id), _submitted_user_ids(session, room.id))
+
+
 # --- API ---
+
+
+@router.get("/rooms", response_model=list[RoomResponse])
+def list_rooms(user: CurrentUserDep, session: SessionDep) -> list[RoomResponse]:
+    """내가 참여한 방을 가입한 순서의 역순으로 돌려줘요."""
+    own_rooms = select(RoomMember.room_id).where(RoomMember.user_id == user.id)
+    rooms = session.scalars(
+        select(Room)
+        .join(RoomMember, RoomMember.room_id == Room.id)
+        .where(RoomMember.user_id == user.id)
+        .order_by(RoomMember.joined_at.desc(), Room.id)
+    ).all()
+    if not rooms:
+        return []
+
+    members: dict[str, list[tuple[RoomMember, Profile | None]]] = {room.id: [] for room in rooms}
+    for member, profile in session.execute(
+        select(RoomMember, Profile)
+        .join(Profile, Profile.user_id == RoomMember.user_id, isouter=True)
+        .where(RoomMember.room_id.in_(own_rooms))
+        .order_by(RoomMember.seat)
+    ):
+        if member.room_id in members:
+            members[member.room_id].append((member, profile))
+
+    submitted: dict[str, set[str]] = {room.id: set() for room in rooms}
+    for room_id, user_id in session.execute(
+        select(Submission.room_id, Submission.user_id).where(Submission.room_id.in_(own_rooms))
+    ):
+        if room_id in submitted:
+            submitted[room_id].add(user_id)
+
+    return [_room_response(room, user.id, members[room.id], submitted[room.id]) for room in rooms]
 
 
 @router.post("/rooms", response_model=RoomResponse, status_code=status.HTTP_201_CREATED)
