@@ -6,6 +6,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,9 +51,19 @@ class Settings(BaseSettings):
     # 올해 우리는 한 해 회고라서 2026년 베타는 2026으로 고정해요(KAN-42).
     target_year: int = Field(default=2026, ge=2000, le=2100)
 
-    # 분석 작업이 이 시간(초) 넘게 끝나지 않으면 멈춘 것으로 보고 실패로 바꿔요. 기본 10분.
-    # 서버가 분석 도중 재시작되면 작업이 영원히 "분석 중"으로 남는 걸 막아요(app/analysis.py expire_stale_analysis).
+    # 분석을 어디서 돌릴지(KAN-43).
+    #   inline: API 서버가 응답을 보낸 뒤 같은 프로세스에서 바로 돌려요. 워커를 배포하기 전까지의 기본값이에요.
+    #   worker: API 서버는 작업(jobs)만 만들고, 따로 띄운 분석 워커(python -m app.worker)가 가져가 처리해요.
+    #           워커를 배포하면(KAN-47) 운영 .env를 worker로 바꿔요. 모델(KAN-44)을 붙인 뒤에는 worker로만 운영해요.
+    analysis_runner: Literal["worker", "inline"] = "inline"
+    # 분석이 시작된 뒤 이 시간(초) 넘게 끝나지 않으면 멈춘 것으로 보고 실패로 바꿔요. 기본 10분.
+    # 워커가 분석 도중 꺼지면 작업이 영원히 "분석 중"으로 남는 걸 막아요(app/analysis.py expire_stale_analysis).
     analysis_timeout_seconds: int = Field(default=600, ge=30, le=86400)
+    # 작업이 시작도 못 하고 줄에서 이 시간(초) 넘게 기다리면 실패로 바꿔요. 기본 1시간.
+    # 연말에 방이 몰려 줄이 길어져도 기다리는 동안은 실패하지 않게 분석 시간과 따로 재요. 워커가 아예 꺼져 있을 때를 대비한 상한이에요.
+    analysis_queue_timeout_seconds: int = Field(default=3600, ge=60, le=7 * 86400)
+    # 워커가 할 일이 없을 때 다음 작업을 확인하기까지 쉬는 시간(초)
+    worker_poll_seconds: float = Field(default=2.0, gt=0, le=60)
 
 
 @lru_cache

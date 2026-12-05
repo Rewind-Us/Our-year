@@ -289,5 +289,7 @@ def expire_if_stale(session: Session, room: Room, settings: Settings) -> None:
     if room.status != "analyzing":
         return
     session.refresh(room, with_for_update=True)
-    if expire_stale_analysis(session, room, settings.analysis_timeout_seconds):
+    if expire_stale_analysis(
+        session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds
+    ):
         session.commit()

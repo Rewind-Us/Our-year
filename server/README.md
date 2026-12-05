@@ -22,7 +22,8 @@ server/
 │   ├── photos.py    # /rooms/{id}/photos, /submit, /analysis/retry, /reselect (사진 올리기, 제출, 다시 시도, 다시 고르기)
 │   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
-│   ├── analysis.py  # 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
+│   ├── analysis.py  # 작업 가져가기, 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
+│   ├── worker.py    # 분석 워커: jobs 줄에서 작업을 가져가 분석 (python -m app.worker, KAN-43)
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
@@ -55,11 +56,25 @@ cp .env.example .env             # 필요한 값만 채워요
 ## 서버 실행하기
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload    # API 서버
+python -m app.worker             # 분석 워커(다른 터미널에서)
 ```
 
 - 상태 확인: http://127.0.0.1:8000/health → `{"status": "ok"}`
 - API 문서: http://127.0.0.1:8000/docs
+- **`ANALYSIS_RUNNER=worker`면 분석은 API 서버가 아니라 분석 워커가 해요(KAN-43).** API 서버는 두 사람이 모두 제출하면 `jobs`에 작업을 `queued`로 넣기만 하고, 워커가 가져가 돌려요. 이때 워커를 안 띄우면 방이 `analyzing`에 머물다 1시간 뒤 실패해요.
+- 기본값은 `ANALYSIS_RUNNER=inline`이에요. 워커를 배포하기 전(KAN-47)까지는 API 서버가 응답 뒤 같은 프로세스에서 바로 분석해요. 테스트도 이 방식이에요(`tests/conftest.py`). 워커를 배포하면 운영 `.env`를 `worker`로 바꾸고, MegaLoc(KAN-44)을 붙인 뒤에는 `worker`로만 운영해요.
+- `python -m app.worker --once`는 줄에서 작업 하나만 처리하고 끝나요. 워커는 Ctrl+C나 SIGTERM을 받으면 하던 작업을 끝낸 뒤 멈춰요.
+
+### 분석 워커 (`app/worker.py`, KAN-43)
+
+![서버 구조](../docs/figures/kan43-server-architecture.svg)
+
+- 워커는 `server/.env`를 API 서버와 같이 읽어요(`DATABASE_URL`, `TARGET_YEAR`). 바깥에서 워커로 들어오는 포트는 없고, 워커가 DB에서 작업을 가져가요.
+- 줄에서 가장 오래 기다린 `linking` 작업을 골라요(`claim_next_job`). 다른 워커가 고르는 중인 줄은 건너뛰고(`SELECT ... FOR UPDATE SKIP LOCKED`), `queued → processing`으로 바꾸는 UPDATE가 성공한 워커만 돌려요. 그래서 워커를 여러 개 띄워도 작업 하나는 한 번만 처리돼요.
+- 할 일이 없으면 `WORKER_POLL_SECONDS`(기본 2초)만큼 쉬고 다시 봐요. DB 연결이 잠깐 끊겨도 워커는 멈추지 않고 다시 해요.
+- 캡처 분석(`shots`) 작업은 아직 가져가지 않아요. 붙일 때 `worker.py`의 `KINDS`에 더해요.
+- 기다리는 작업을 찾는 인덱스는 `migrations/0006_jobs_queue.sql`이에요. Supabase SQL Editor에서 한 번 실행해요.
 
 ## 로그인 확인 방식
 
@@ -180,7 +195,7 @@ GET /me
 우경  POST /rooms/{id}/submit         200  우경 submitted, 방은 awaiting_submission
 민지  POST /rooms/{id}/photos  ×N
 민지  POST /rooms/{id}/submit         200  두 번째 제출 → 작업 하나, 방 analyzing, job_id
-서버  (응답 뒤) 가짜 분석              방 reviewing(후보 있음) 또는 no_candidates
+워커  작업을 가져가 가짜 분석          방 reviewing(후보 있음) 또는 no_candidates
 둘 다 GET  /jobs/{job_id}             200  {"status": "succeeded", "progress": {"done": 3, "total": 3}, ...}
 ```
 
@@ -205,7 +220,7 @@ GET /me
 **분석 작업** `GET /jobs/{job_id}` → `{"job_id", "kind": "linking", "status", "progress": {"done", "total"} | null, "error": {"code", "retryable"} | null}`
 
 - `status`: `queued`, `processing`, `succeeded`, `failed`. 작업이 속한 방의 참여자만 볼 수 있어요.
-- **분석이 `ANALYSIS_TIMEOUT_SECONDS`(기본 600초) 넘게 끝나지 않으면 멈춘 것으로 보고 작업은 `failed`(`analysis_timeout`, 다시 시도 가능), 방은 `analysis_failed`로 바꿔요.** 따로 도는 감시 프로그램 없이 `GET /rooms/{id}`, `GET /jobs/{id}`, 다시 시도, 다시 고르기에서 확인해요. 실패로 바뀐 뒤 늦게 끝난 분석 결과는 저장하지 않아요.
+- **분석이 시작된 뒤 `ANALYSIS_TIMEOUT_SECONDS`(기본 600초) 넘게 끝나지 않거나, 시작도 못 하고 줄에서 `ANALYSIS_QUEUE_TIMEOUT_SECONDS`(기본 3600초) 넘게 기다리면 멈춘 것으로 보고 작업은 `failed`(`analysis_timeout`, 다시 시도 가능), 방은 `analysis_failed`로 바꿔요.** 방이 몰려 줄이 길어도 기다리는 동안은 10분 제한에 걸리지 않아요(KAN-43). 따로 도는 감시 프로그램 없이 `GET /rooms/{id}`, `GET /jobs/{id}`, 다시 시도, 다시 고르기에서 확인해요. 실패로 바뀐 뒤 늦게 끝난 분석 결과는 저장하지 않아요.
 - 지금은 **가짜 분석**(`app/analysis.py`)이에요. 사진을 촬영 시각 순으로 늘어놓고 30분 안쪽이면 같은 묶음으로 이어서, 두 사람 사진이 모두 든 묶음을 후보로 저장해요(최대 24개, 달마다 2개씩 먼저 고르고 남는 자리는 시각 차이가 작은 순서로). 후보가 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 `find_fake_candidates`만 진짜 분석으로 바꿔요.
 - **분석 대상 기간은 한국 시각 `TARGET_YEAR`(기본 2026) 1월 1일~12월 31일이에요(KAN-42).** 기간 밖 사진과 촬영 시각이 없는 사진은 제출은 되지만 분석에서 빠져요(`in_target_year`). 후보 고르기 규칙은 `pick_by_month`에 있어요.
 
@@ -283,7 +298,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
