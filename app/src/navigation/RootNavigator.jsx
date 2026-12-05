@@ -1,6 +1,7 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
 import { useEffect, useRef } from 'react';
+import { parseRecoveryLink } from '../auth/recovery';
 import { useAuth } from '../auth/AuthProvider';
 import BootScreen from '../screens/BootScreen';
 import DevMenuScreen from '../screens/DevMenuScreen';
@@ -33,12 +34,14 @@ export default function RootNavigator() {
   // 초대 링크로 앱이 열리면 02.5 초대 화면을 띄워요.
   useEffect(() => {
     const code = parseInviteCode(url);
-    if (!code || !ready || handledUrl.current === url) return undefined;
+    const recovery = parseRecoveryLink(url);
+    if ((!code && !recovery) || !ready || handledUrl.current === url) return undefined;
     let tries = 0;
     const open = () => {
       if (navigationRef.isReady()) {
         handledUrl.current = url;
-        navigationRef.navigate('Invite', { code });
+        if (recovery) navigationRef.navigate('ResetPassword', { recovery });
+        else navigationRef.navigate('Invite', { code });
       } else if (tries < 20) {
         tries += 1;
         setTimeout(open, 100);
