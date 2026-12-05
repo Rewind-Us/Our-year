@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createRoom, getRoom } from '../api/endpoints';
+import { listRooms } from '../api/roomList';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
@@ -16,7 +17,7 @@ import { addRoom, getRooms, removeRoom } from '../rooms/roomStore';
 import { color, font, space } from '../theme';
 
 // 02 홈(앨범 없음) / 08 앨범 목록
-// 서버에 아직 방 목록 API가 없어서, 이 휴대폰에서 만들거나 들어간 방을 앨범으로 보여 줘요(rooms/roomStore.js).
+// 실제 모드는 서버에 가입한 방을, 예시 모드는 휴대폰에 저장한 방을 보여 줘요.
 // 앨범이 없으면 02 빈 화면, 있으면 08 목록이에요. 앨범을 누르면 진행 단계에 맞는 화면으로 가요.
 function serverAlbumStatus(room) {
   if (room.members.length < room.capacity) return { icon: 'wait', meta: '친구를 기다리는 중', route: 'Room' };
@@ -33,12 +34,13 @@ function serverAlbumStatus(room) {
 }
 
 async function loadAlbums() {
-  const saved = await getRooms();
+  const saved = DEMO_MODE ? await getRooms() : await listRooms();
   const now = Date.now();
   const albums = await Promise.all(
-    saved.map(async ({ id }) => {
+    saved.map(async (savedRoom) => {
+      const { id } = savedRoom;
       try {
-        const [room, data] = await Promise.all([getRoom(id), DEMO_MODE ? getLinking(id) : null]);
+        const [room, data] = DEMO_MODE ? await Promise.all([getRoom(id), getLinking(id)]) : [savedRoom, null];
         const status = DEMO_MODE ? albumStatus(room, data, now) : serverAlbumStatus(room);
         const me = room.members.find((m) => m.is_me);
         const others = room.members.filter((m) => !m.is_me);
@@ -106,9 +108,20 @@ export default function HomeScreen({ navigation }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
+  const refreshAlbums = useCallback(async (active = () => true) => {
+    setMessage('');
+    try {
+      const results = await loadAlbums();
+      if (active()) setAlbums(results);
+    } catch (error) {
+      if (active()) setMessage(error.message || '앨범 목록을 불러오지 못했어요.');
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      loadAlbums().then(setAlbums);
+      let active = true;
+      refreshAlbums(() => active);
       // 초대 링크를 연 뒤 기존 계정으로 로그인하면 프로필 화면을 거치지 않고 홈으로 와요.
       // 그때 기억해 둔 초대가 있으면 초대 화면을 다시 열어 그 방으로 들어갈 수 있게 해요.
       loadPendingInvite().then(async (invite) => {
@@ -116,7 +129,8 @@ export default function HomeScreen({ navigation }) {
         await clearPendingInvite();
         navigation.navigate('Invite', { code: invite.code });
       });
-    }, [navigation]),
+      return () => { active = false; };
+    }, [navigation, refreshAlbums]),
   );
 
   const newRoom = async () => {
@@ -146,7 +160,12 @@ export default function HomeScreen({ navigation }) {
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
 
-      {albums === null ? (
+      {albums === null && message ? (
+        <View style={styles.empty}>
+          <FormMessage>{message}</FormMessage>
+          <Button label="다시 불러오기" onPress={() => refreshAlbums()} />
+        </View>
+      ) : albums === null ? (
         <ActivityIndicator style={styles.loading} color={color.text} />
       ) : albums.length === 0 ? (
         <View style={styles.empty}>
