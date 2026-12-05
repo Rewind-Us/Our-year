@@ -13,6 +13,7 @@ export default function StartScreen({ navigation }) {
       headerRight={__DEV__ ? <Button label="화면 목록" variant="text" onPress={() => navigation.navigate('DevMenu')} /> : null}
       footer={
         <>
+          {DEMO_MODE ? <Button label="이어북 만들기" onPress={() => navigation.navigate('Yearbook', { pickFromLibrary: true })} /> : null}
           <Text style={styles.loginRow}>
             이미 계정이 있나요?{' '}
             <Text accessibilityRole="link" style={styles.loginLink} onPress={() => navigation.navigate('Login')}>

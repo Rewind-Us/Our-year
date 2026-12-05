@@ -17,7 +17,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.rewindus.ouryear",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "고른 사진에서 친구와 같이 보낸 순간을 찾는 데 써요.",
+        "NSPhotoLibraryUsageDescription": "올해 사진으로 이어북을 만들고 친구와 같이 보낸 순간을 찾는 데 써요.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -25,7 +25,7 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "고른 사진에서 친구와 같이 보낸 순간을 찾는 데 써요.",
+          "photosPermission": "올해 사진으로 이어북을 만들고 친구와 같이 보낸 순간을 찾는 데 써요.",
           "savePhotosPermission": false,
           "isAccessMediaLocationEnabled": false
         }
