@@ -41,6 +41,7 @@ def analyze_inline(monkeypatch):
     워커로 처리하는 흐름은 tests/test_worker.py가 ANALYSIS_RUNNER=worker로 따로 확인해요.
     """
     monkeypatch.setenv("ANALYSIS_RUNNER", "inline")
+    monkeypatch.setenv("LINKING_ENGINE", "fake")  # .env가 model이어도 테스트는 모델 없이 돌아요(KAN-44).
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

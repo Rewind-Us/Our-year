@@ -33,8 +33,9 @@ ANALYSIS_RUNNER=inline(워커 배포 전 기본값)이면 예전처럼 API 서�
 
     예) 3월 후보 5개, 7월 1개, 12월 2개 → 1차 3월①, 7월①, 12월① → 2차 3월②, 12월② → 3차 3월③④⑤
 
-사진 내용은 보지 않아요. MegaLoc 모델(ml/linking/v1)을 붙이는 작업(묶음 D)에서 find_fake_candidates만
-진짜 분석으로 바꾸면 돼요. 기간 거르기, 후보 고르기(pick_by_month), 저장(save_candidates)과 방 상태 바꾸기는 그대로 써요.
+가짜 분석은 사진 내용을 보지 않아요. 설정 LINKING_ENGINE=model이면 분석 워커가 find_fake_candidates 대신
+잇기 모델 v1(app/linking.py find_model_candidates, KAN-44)로 후보를 찾아요. 기간 거르기, 후보 고르기(pick_by_month),
+저장(save_candidates)과 방 상태 바꾸기는 둘이 같이 써요.
 """
 
 import logging
@@ -76,6 +77,7 @@ class SubmittedPhoto:
     photo_id: str
     user_id: str
     captured_at: datetime | None
+    storage_path: str | None = None  # 모델 분석이 Storage에서 사진을 받을 때 써요(KAN-44).
 
 
 @dataclass
@@ -145,6 +147,15 @@ def find_fake_candidates(photos: list[SubmittedPhoto]) -> list[CandidateDraft]:
         )
     drafts.sort(key=lambda item: item[0])  # 시각 차이가 작은(좋은) 후보부터
     return pick_by_month([draft for _, draft in drafts])
+
+
+def candidate_finder() -> Callable[[list[SubmittedPhoto]], list[CandidateDraft]]:
+    """설정 LINKING_ENGINE에 맞는 후보 찾기. fake면 find_fake_candidates, model이면 잇기 모델 v1(KAN-44)."""
+    if get_settings().linking_engine == "model":
+        from app.linking import model_finder  # torch는 모델을 쓰는 워커에서만 불러와요.
+
+        return model_finder()
+    return find_fake_candidates
 
 
 def save_candidates(session: Session, job: Job, drafts: list[CandidateDraft]) -> None:
@@ -261,17 +272,19 @@ def run_analysis(make_session: Callable[[], Session], job_id: str, target_year: 
 
         try:
             rows = session.execute(
-                select(SubmissionPhoto.photo_id, SubmissionPhoto.user_id, Photo.captured_at)
+                select(SubmissionPhoto.photo_id, SubmissionPhoto.user_id, Photo.captured_at, Photo.storage_path)
                 .join(Photo, Photo.id == SubmissionPhoto.photo_id)
                 .where(SubmissionPhoto.room_id == job.room_id)
             ).all()
             photos = [
-                SubmittedPhoto(photo_id, user_id, as_utc(captured_at) if captured_at is not None else None)
-                for photo_id, user_id, captured_at in rows
+                SubmittedPhoto(photo_id, user_id, as_utc(captured_at) if captured_at is not None else None, path)
+                for photo_id, user_id, captured_at, path in rows
             ]
+            # 모델 분석은 사진을 받고 계산하는 동안 DB 연결을 쥐고 있지 않게 여기서 트랜잭션을 끝내요.
+            session.commit()
 
             # 대상 기간(TARGET_YEAR) 밖에서 찍은 사진은 분석에서 빼요.
-            drafts = find_fake_candidates([p for p in photos if in_target_year(p, target_year)])
+            drafts = candidate_finder()([p for p in photos if in_target_year(p, target_year)])
             if not _still_mine(session, job):
                 # 너무 오래 걸려 이미 실패로 바뀐 작업이에요. 늦게 나온 결과는 버려요(사용자는 다시 시도로 새 작업을 만들어요).
                 session.rollback()

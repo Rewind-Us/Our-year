@@ -1,0 +1,8 @@
+# 분석 워커에서 잇기 모델 v1을 돌릴 때만 설치해요(LINKING_ENGINE=model, KAN-44). API 서버에는 필요 없어요.
+#   python -m pip install -r requirements.txt -r requirements-model.txt
+# CPU 서버는 CPU용 torch가 훨씬 작아요(약 200MB, GPU용은 수 GB):
+#   python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+torchvision==0.29.2
+safetensors==0.8.0
+huggingface_hub==2.6.0

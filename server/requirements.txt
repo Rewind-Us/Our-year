@@ -9,6 +9,8 @@ psycopg[binary]==3.3.9
 python-multipart==0.0.34
 # 사진을 저장 전에 긴 변 1280px로 줄여요(app/image_resize.py).
 Pillow==13.0.0
+# 잇기 분석 흐름(app/linking_v1/pipeline.py)이 써요. 모델(torch)은 requirements-model.txt에 따로 있어요.
+numpy==2.5.3
 # Supabase Storage API 호출(테스트의 TestClient도 써요).
 httpx==0.29.0
 
