@@ -372,3 +372,11 @@ def test_worker_storage_error_fails_job_retryable(
     assert read_room(client, wookyung, full_room)["status"] == "analysis_failed"
     job = client.get(f"/jobs/{job_id}", headers=minji).json()
     assert job["status"] == "failed"
+
+
+def test_copies_read_config_as_utf8():
+    """ml/linking/v1 복사본의 load_config(인코딩 없는 open)도 UTF-8로 읽어요(Windows cp949에서 깨지던 문제)."""
+    from app.linking_v1 import pipeline, router
+
+    assert "사건 간격" in pipeline.load_config()["pipeline"]["note"]
+    assert router.load_config()["router"]["direct_threshold"] == 0.611

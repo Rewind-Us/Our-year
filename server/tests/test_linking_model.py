@@ -109,3 +109,16 @@ def test_features_runs_backbone_once():
     assert patches.shape == (5, 529, 768)
     assert torch.allclose(patches.norm(dim=2), torch.ones(5, 529))
     assert torch.allclose(glob.norm(dim=1), torch.ones(5))
+
+
+def test_hf_linking_v1_reads_text_as_utf8(monkeypatch, tmp_path):
+    """linking_v1.py 안의 open(인코딩 없음)이 Windows 한국어(cp949)에서도 config.json을 UTF-8로 읽어요."""
+    code = tmp_path / "linking_v1.py"
+    code.write_text("import json\ndef read(path):\n    return json.load(open(path))\n", encoding="utf-8")
+    config = tmp_path / "config.json"
+    config.write_text('{"note": "사건 간격"}', encoding="utf-8")
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda *a, **k: str(code))
+
+    v1 = model.load_linking_v1()
+
+    assert v1.read(config) == {"note": "사건 간격"}

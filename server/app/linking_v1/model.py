@@ -23,6 +23,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from app.linking_v1 import utf8_open
+
 MODEL_REPO = "Damisoda/our-year-linking-v1"
 # 2026-12-05 확인한 Hugging Face 커밋. 모델을 바꾸면 이 값과 linking_v1/config.json을 같이 바꿔요.
 MODEL_REVISION = "a62f8b2fa2f1967fee96c3623f75bfedad263595"
@@ -44,6 +46,7 @@ def load_linking_v1(token: str | None = None) -> ModuleType:
     path = hf_hub_download(MODEL_REPO, "linking_v1.py", revision=MODEL_REVISION, token=token)
     spec = importlib.util.spec_from_file_location("linking_v1", path)
     module = importlib.util.module_from_spec(spec)
+    module.open = utf8_open  # linking_v1.py가 config.json(한글 포함)을 인코딩 없이 열어서, Windows(cp949)에서도 UTF-8로 읽게 해요.
     spec.loader.exec_module(module)
     return module
 
