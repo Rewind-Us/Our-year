@@ -2,28 +2,68 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getShotCategories } from '../api/shots';
+import { FormMessage } from '../components/FieldGroup';
+import { DEMO_MODE } from '../config';
 import TabBar from '../components/TabBar';
 import { bucketItems, CATEGORIES, categoryIcon, countScreenshots, getBucket, SAMPLE_GROUPS, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { color, radius } from '../theme';
 
 // 11 저장만 했던 올해
-// 올해 저장한 캡처 수는 사진첩의 스크린샷 앨범에서 세요. 읽을 수 없으면 예시 숫자를 보여 줘요.
-// 관심사 묶음은 분석 서버가 없어 예시(shots/shotsMock.js)예요.
+// 올해 캡처 수는 사진첩에서 세고 실제 모드의 관심사 이름은 서버에서 받아요.
 export default function ShotsScreen({ navigation }) {
   const year = new Date().getFullYear();
   const [total, setTotal] = useState(null);
   const [bucketCount, setBucketCount] = useState(0);
+  const [catalog, setCatalog] = useState([]);
+  const [message, setMessage] = useState('');
 
   useFocusEffect(
     useCallback(() => {
-      countScreenshots(year).then(setTotal);
-      getBucket().then((st) => setBucketCount(bucketItems(st).length));
+      let active = true;
+      countScreenshots(year).then((count) => { if (active) setTotal(count); });
+      if (DEMO_MODE) {
+        getBucket().then((state) => { if (active) setBucketCount(bucketItems(state).length); });
+      } else {
+        setMessage('');
+        getShotCategories()
+          .then((result) => { if (active) setCatalog(result.items); })
+          .catch((error) => { if (active) setMessage(error.message || '관심사를 불러오지 못했어요.'); });
+      }
+      return () => { active = false; };
     }, [year]),
   );
 
-  const cats = CATEGORIES.filter((c) => c.category_id !== 'other')
+  const cats = DEMO_MODE ? CATEGORIES.filter((c) => c.category_id !== 'other')
     .slice(0, 4)
-    .map((c) => ({ ...c, count: SHOTS.filter((s) => s.category_id === c.category_id).length }));
+    .map((c) => ({ ...c, count: SHOTS.filter((s) => s.category_id === c.category_id).length }))
+    : [...catalog].sort((a, b) => a.order - b.order);
+
+  if (!DEMO_MODE) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <Text accessibilityRole="header" style={styles.title}>저장만 했던 올해</Text>
+          <View style={styles.hero}>
+            <Text style={styles.heroLabel}>올해 저장한 캡처</Text>
+            <Text style={styles.heroCount}>{total ?? '–'}</Text>
+            <Text style={styles.heroLabel}>캡처 분류 결과를 보는 기능은 준비 중이에요.</Text>
+          </View>
+          <View style={styles.sectionRow}><Text style={styles.section}>관심사</Text></View>
+          <FormMessage>{message}</FormMessage>
+          <View style={styles.grid}>
+            {cats.map((category) => (
+              <View key={category.category_id} style={styles.cat}>
+                <View style={styles.catIcon}><Text style={styles.catIconText}>{categoryIcon(category.icon_key)}</Text></View>
+                <Text style={styles.catLabel}>{category.label}</Text>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+        <TabBar navigation={navigation} current="Shots" />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
