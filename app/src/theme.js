@@ -13,6 +13,9 @@ export const color = {
   primary: '#111111',
   onPrimary: '#FFFFFF',
   backdrop: 'rgba(0,0,0,0.32)',
+  // 한도를 넘었을 때처럼 꼭 알려야 하는 안내
+  danger: '#C62828',
+  dangerSoft: '#FDECEC',
 };
 
 export const font = {
