@@ -7,6 +7,7 @@ import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
+import { DEMO_MODE } from '../config';
 import { inviteLink } from '../invite/pendingInvite';
 import { removeRoom } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
@@ -71,6 +72,7 @@ export default function RoomScreen({ navigation, route }) {
   const me = room.members.find((m) => m.is_me) || room.members[0];
   const friend = room.members.find((m) => !m.is_me);
   const joined = Boolean(friend);
+  const submitted = !DEMO_MODE && me?.submission_status === 'submitted';
 
   const copy = async () => {
     await Clipboard.setStringAsync(room.invite_code);
@@ -94,8 +96,8 @@ export default function RoomScreen({ navigation, route }) {
         <View style={styles.footer}>
           <Button label="링크 공유" variant="outline" onPress={share} style={styles.half} />
           <Button
-            label="사진 고르기"
-            onPress={() => navigation.navigate('Select', { roomId })}
+            label={submitted ? "제출 상태 보기" : "사진 고르기"}
+            onPress={() => navigation.navigate(submitted ? 'Status' : 'Select', { roomId })}
             disabled={!joined}
             style={styles.half}
           />

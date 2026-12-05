@@ -9,7 +9,7 @@ export const updateProfile = (fields) => api.patch('/me', fields);
 
 // 방과 초대
 export const createRoom = () => api.post('/rooms', {});
-export const getRoom = (roomId) => api.get(`/rooms/${roomId}`);
+export const getRoom = (roomId, options) => api.get(`/rooms/${roomId}`, options);
 export const previewInvite = (code) => api.get(`/invites/${encodeURIComponent(code)}`, { auth: false });
 export const joinRoom = (roomId, inviteCode) => api.post(`/rooms/${roomId}/join`, { invite_code: inviteCode });
 
