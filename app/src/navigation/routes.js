@@ -6,6 +6,7 @@ import JoinCodeScreen from '../screens/JoinCodeScreen';
 import LoginScreen from '../screens/LoginScreen';
 import NotifyScreen from '../screens/NotifyScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import ResetPasswordScreen from '../screens/ResetPasswordScreen';
 import RoomScreen from '../screens/RoomScreen';
 import SelectScreen from '../screens/SelectScreen';
 import StartScreen from '../screens/StartScreen';
@@ -35,6 +36,7 @@ export const routes = [
   // 1줄: 가입과 방 만들기
   { name: 'Start', wireframe: '01', title: '로그인', component: StartScreen },
   { name: 'Login', wireframe: '01.1', title: '기존 계정 로그인', component: LoginScreen },
+  { name: 'ResetPassword', title: '비밀번호 재설정', component: ResetPasswordScreen },
   { name: 'EmailSignup', wireframe: '01.3', title: '이메일 가입', component: EmailSignupScreen },
   { name: 'Consent', wireframe: '01.2', title: '개인정보 동의, 사진 접근 권한', component: ConsentScreen },
   { name: 'Profile', wireframe: '01.5', title: '프로필 설정', component: ProfileScreen },

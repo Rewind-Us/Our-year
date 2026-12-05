@@ -84,7 +84,7 @@ export default function LoginScreen({ navigation }) {
         </FieldGroup>
         <Pressable
           accessibilityRole="button"
-          onPress={() => comingSoon('비밀번호 재설정은 다음에 붙여요.')}
+          onPress={() => navigation.navigate('ResetPassword', { email: email.trim() })}
           style={styles.forgot}
         >
           <Text style={styles.forgotText}>비밀번호를 잊었어요</Text>
