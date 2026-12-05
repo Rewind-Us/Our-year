@@ -1,4 +1,8 @@
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { requestAnalysisRetry, requestReselect } from '../api/linkingRecovery';
+import { FormMessage } from '../components/FieldGroup';
+import { DEMO_MODE } from '../config';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
 import { retryAnalysis } from '../rooms/linkingMock';
@@ -46,11 +50,30 @@ export default function EmptyScreen({ navigation, route }) {
   const { roomId, kind = 'no_candidates' } = route.params || {};
   const copy = COPY[kind] || COPY.no_candidates;
   const failed = kind === 'analysis_failed';
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
 
   const home = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
-  const retry = async () => {
-    await retryAnalysis(roomId);
-    navigation.replace('Status', { roomId });
+  const recover = async (action) => {
+    if (!roomId || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (action === 'retry') {
+        await (DEMO_MODE ? retryAnalysis(roomId) : requestAnalysisRetry(roomId));
+        navigation.replace('Status', { roomId });
+      } else {
+        if (!DEMO_MODE) await requestReselect(roomId);
+        navigation.replace('Select', { roomId });
+      }
+    } catch (error) {
+      setMessage(error.message || '요청을 처리하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   };
 
   return (
@@ -59,13 +82,20 @@ export default function EmptyScreen({ navigation, route }) {
       eyebrow={copy.eyebrow}
       title={copy.title}
       footer={
-        <View style={styles.row}>
-          <Button label="앨범으로" variant="outline" onPress={home} style={styles.half} />
-          {failed ? (
-            <Button label="다시 시도" onPress={retry} style={styles.half} />
-          ) : (
-            <Button label="다시 고르기" onPress={() => navigation.replace('Select', { roomId })} style={styles.half} />
-          )}
+        <View style={styles.actions}>
+          <FormMessage>{message}</FormMessage>
+          <View style={styles.row}>
+            <Button label="앨범으로" variant="outline" onPress={home} disabled={busy} style={styles.half} />
+            <Button
+              label={failed ? '다시 시도' : '다시 고르기'}
+              onPress={() => recover(failed ? 'retry' : 'reselect')}
+              disabled={busy || !roomId}
+              style={styles.half}
+            />
+          </View>
+          {failed && !DEMO_MODE ? (
+            <Button label="사진 다시 고르기" variant="text" onPress={() => recover('reselect')} disabled={busy || !roomId} />
+          ) : null}
         </View>
       }
     >
@@ -96,6 +126,7 @@ const styles = StyleSheet.create({
   tip: { flexDirection: 'row', gap: 10 },
   bullet: { width: 5, height: 5, marginTop: 9, borderRadius: 3, backgroundColor: color.text },
   tipText: { flex: 1, fontSize: 15, fontWeight: '600', lineHeight: 22, color: color.text },
+  actions: { gap: 8 },
   row: { flexDirection: 'row', gap: 10 },
   half: { flex: 1 },
 });
