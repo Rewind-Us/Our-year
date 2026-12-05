@@ -3,6 +3,28 @@ import test from 'node:test';
 import { selectedGalleryPhotos } from './gallerySelection.js';
 import { fillYearbookMonths, meanNimaRating, pickYearbookPhoto } from './yearbookPicking.js';
 
+test('1,485장 전체 평가에서 한 장을 읽지 못해도 12개월 추천을 완료한다', async () => {
+  const months = Array.from({ length: 12 }, () => []);
+  for (let id = 0; id < 1485; id++) months[id % 12].push({ id: String(id) });
+  const results = [];
+  let attempted = 0;
+  await fillYearbookMonths({
+    confirmedMonths: new Set(),
+    loadMonth: async (month) => months[month - 1],
+    loadScorer: async () => async ({ id }) => {
+      if (id === '743') throw Error('Unavailable photo');
+      return { technical: 6, aesthetic: 7 };
+    },
+    pickFallback: () => assert.fail('Scorer was available'),
+    onMonth: (month, result) => results.push({ month, ...result }),
+    onPhotoDone: () => { attempted++; },
+    isCancelled: () => false,
+  });
+  assert.equal(attempted, 1485);
+  assert.equal(results.length, 12);
+  assert.ok(results.every(({ status }) => status === 'recommended'));
+});
+
 test('한 번 누른 105장 선택은 접근 가능한 식별자와 촬영일만 넘긴다', () => {
   const photos = Array.from({ length: 108 }, (_, i) => ({
     id: String(i), uri: `ph://${i}`, creationTime: new Date(2026, i % 12, 1).getTime(),

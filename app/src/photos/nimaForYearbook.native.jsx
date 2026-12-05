@@ -6,7 +6,7 @@ import { DEMO_MODE } from '../config';
 import { loadNimaScorer, readNimaPreview } from './nima';
 import { YEARBOOK_TECHNICAL_MIN } from './yearbookPicking';
 
-const DEMO_URL = 'https://our-year-photo-picking.kwonyc5820.chatgpt.site/';
+const DEMO_URL = 'https://our-year-photo-picking.kwonyc5820.chatgpt.site/expo-go/engine';
 const USE_WEB_MODEL = DEMO_MODE && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 const TIMEOUT = 45000;
 
@@ -15,8 +15,11 @@ const BOOT_ENGINE = `
   globalThis.runYearbookDemoModel = async (id, preview, minimum) => {
     const post = (data) => globalThis.ReactNativeWebView.postMessage(JSON.stringify({ id, ...data }));
     try {
-      globalThis.yearbookDemoModel ??= import('/nima.js?v=2').then(async (api) => {
+      globalThis.yearbookDemoModel ??= import('/nima.js?v=5').then(async (api) => {
         return { api, models: await api.getModels() };
+      }).catch((error) => {
+        globalThis.yearbookDemoModel = undefined;
+        throw error;
       });
       const { api, models } = await globalThis.yearbookDemoModel;
       if (!preview) {
@@ -81,16 +84,37 @@ export function useYearbookScorer() {
     );
   }), []);
 
+  const prepare = useCallback(() => {
+    if (!modelReady.current) {
+      const pending = waitForPage().then(() => run(null)).catch((error) => {
+        if (modelReady.current === pending) modelReady.current = null;
+        throw error;
+      });
+      modelReady.current = pending;
+    }
+    return modelReady.current;
+  }, [run, waitForPage]);
+
+  const resetPage = useCallback(() => {
+    pageReady.current = false;
+    modelReady.current = null;
+    waitingForPage.current?.(false);
+    for (const finish of requests.current.values()) finish({ error: true });
+  }, []);
+
   const loadScorer = useCallback(async () => {
     if (!USE_WEB_MODEL) return loadNimaScorer();
-    modelReady.current ??= waitForPage().then(() => run(null)).catch((error) => {
-      modelReady.current = null;
-      throw error;
-    });
     try {
-      await modelReady.current;
+      await prepare().catch(() => prepare());
       return async (photo) => {
-        const { technical, aesthetic } = await run(await readNimaPreview(photo));
+        await prepare();
+        const preview = await readNimaPreview(photo);
+        const session = modelReady.current;
+        const { technical, aesthetic } = await run(preview).catch(async (error) => {
+          if (modelReady.current === session || !view.current) throw error;
+          await prepare();
+          return run(preview);
+        });
         if (!Number.isFinite(technical) || (technical >= YEARBOOK_TECHNICAL_MIN && !Number.isFinite(aesthetic))) {
           throw new Error('Invalid NIMA demo result');
         }
@@ -99,7 +123,7 @@ export function useYearbookScorer() {
     } catch {
       return null;
     }
-  }, [run, waitForPage]);
+  }, [prepare, run]);
 
   useEffect(() => () => {
     waitingForPage.current?.(false);
@@ -117,7 +141,11 @@ export function useYearbookScorer() {
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         onShouldStartLoadWithRequest={({ url }) => url === DEMO_URL}
-        onError={() => waitingForPage.current?.(false)}
+        onError={resetPage}
+        onContentProcessDidTerminate={() => {
+          resetPage();
+          view.current?.reload();
+        }}
         injectedJavaScript={BOOT_ENGINE}
         onMessage={({ nativeEvent }) => {
           if (nativeEvent.url !== DEMO_URL) return;
