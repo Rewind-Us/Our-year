@@ -19,6 +19,10 @@ from fastapi import Depends, HTTPException, status
 from app.config import Settings, get_settings
 
 
+# Storage 삭제 API 한 번에 보낼 파일 수(Supabase 한도 1000개)
+DELETE_BATCH_SIZE = 1000
+
+
 class StorageError(Exception):
     """Storage에 연결하지 못했거나 저장이 실패했을 때 내는 오류. 503으로 바뀌어요."""
 
@@ -29,6 +33,8 @@ class PhotoStorage(Protocol):
     def delete(self, path: str) -> None: ...
 
     def download(self, path: str) -> bytes: ...
+
+    def delete_many(self, paths: list[str]) -> None: ...
 
 
 class SupabasePhotoStorage:
@@ -74,11 +80,30 @@ class SupabasePhotoStorage:
             raise StorageError("사진 저장소에 연결하지 못했어요.") from exc
 
 
+    def delete_many(self, paths: list[str]) -> None:
+        """여러 파일을 지워요(방 나가기, 계정 삭제). 실패하면 StorageError. 이미 없는 파일은 그냥 넘어가요."""
+        for start in range(0, len(paths), DELETE_BATCH_SIZE):
+            batch = paths[start : start + DELETE_BATCH_SIZE]
+            try:
+                response = httpx.request(
+                    "DELETE",
+                    f"{self.base_url}/{self.bucket}",
+                    json={"prefixes": batch},
+                    headers=self.headers,
+                    timeout=self.timeout,
+                )
+            except httpx.HTTPError as exc:
+                raise StorageError("사진 저장소에 연결하지 못했어요.") from exc
+            if response.status_code >= 300:
+                raise StorageError(f"사진을 지우지 못했어요(Storage {response.status_code}).")
+
+
 class MemoryPhotoStorage:
     """테스트용. 파일을 메모리 dict에 넣어요."""
 
     def __init__(self) -> None:
         self.files: dict[str, tuple[bytes, str]] = {}
+        self.fail_delete = False  # True면 delete_many가 실패해요(테스트).
 
     def upload(self, path: str, data: bytes, content_type: str) -> None:
         if path in self.files:
@@ -87,6 +112,12 @@ class MemoryPhotoStorage:
 
     def delete(self, path: str) -> None:
         self.files.pop(path, None)
+
+    def delete_many(self, paths: list[str]) -> None:
+        if self.fail_delete:
+            raise StorageError("사진을 지우지 못했어요(테스트).")
+        for path in paths:
+            self.files.pop(path, None)
 
     def download(self, path: str) -> bytes:
         if path not in self.files:

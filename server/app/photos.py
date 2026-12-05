@@ -43,12 +43,14 @@ from app.models import (
     AnalysisConsent,
     Job,
     Photo,
+    Profile,
     Room,
     RoomMember,
     Submission,
     SubmissionPhoto,
 )
-from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, _room_not_found
+from app.push import friend_submitted, notify_after_commit
+from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 
 router = APIRouter(tags=["photos"])
@@ -152,7 +154,7 @@ def parse_captured_at(raw: str | None) -> datetime | None:
 def _require_member_room(session: Session, room_id: str, user_id: str, *, lock: bool = False) -> Room:
     room = session.get(Room, room_id, with_for_update=lock)
     if room is None:
-        raise _room_not_found()
+        raise missing_room(session, room_id, user_id)
     if not _is_member(session, room.id, user_id):
         raise _not_room_member()
     return room
@@ -377,6 +379,13 @@ def submit_photos(
         room.status = "analyzing"
         room.job_id = new_job_id
 
+    # 커밋되면 방의 다른 사람에게 "친구가 사진을 골랐어요" 푸시(KAN-48)
+    member_ids = session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id))
+    others = [uid for uid in member_ids if uid != user.id]
+    me = session.get(Profile, user.id)
+    notify_after_commit(
+        session, others, friend_submitted(room.id, me.nickname if me else None, analysis_started=new_job_id is not None)
+    )
     session.commit()
     if new_job_id is not None:
         # 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.

@@ -37,6 +37,12 @@ class CurrentUser:
 
     id: str
     email: str | None
+    # 로그인 방법(Supabase 토큰의 app_metadata.providers). 예: ("email",), ("apple",). 계정 삭제 때 Apple 연결 끊기에 써요.
+    providers: tuple[str, ...] = ()
+
+    @property
+    def signed_in_with_apple(self) -> bool:
+        return "apple" in self.providers
 
 
 class AuthError(Exception):
@@ -112,11 +118,30 @@ class TokenVerifier:
         except jwt.InvalidTokenError as exc:
             raise AuthError("토큰을 확인하지 못했어요.") from exc
 
-        # 익명 로그인은 쓰지 않아요. 이메일(이후 Apple)로 로그인한 사용자만 받아요.
+        # 익명 로그인은 쓰지 않아요. 이메일이나 Apple로 로그인한 사용자만 받아요.
         if claims.get("is_anonymous") is True:
             raise AuthError("익명 사용자는 쓸 수 없어요.")
 
-        return CurrentUser(id=claims["sub"], email=claims.get("email"))
+        return CurrentUser(id=claims["sub"], email=claims.get("email"), providers=_providers(claims))
+
+
+def _providers(claims: dict) -> tuple[str, ...]:
+    """Supabase 토큰의 app_metadata에서 로그인 방법을 꺼내요. Apple로 가입하면 provider가 "apple"이에요.
+
+    Apple 로그인 토큰도 이메일 로그인과 같은 프로젝트 키로 서명되고 aud, iss도 같아서 확인 방법은 똑같아요.
+    "이메일 가리기"를 고른 사람은 email이 ...@privaterelay.appleid.com이에요.
+    """
+    meta = claims.get("app_metadata")
+    if not isinstance(meta, dict):
+        return ()
+    found: list[str] = []
+    providers = meta.get("providers")
+    if isinstance(providers, list):
+        found.extend(p for p in providers if isinstance(p, str))
+    provider = meta.get("provider")
+    if isinstance(provider, str):
+        found.append(provider)
+    return tuple(dict.fromkeys(found))
 
 
 def build_verifier(settings: Settings) -> TokenVerifier:
