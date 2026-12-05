@@ -5,19 +5,19 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'r
 import Button from '../components/Button';
 import Check from '../components/Check';
 import Screen from '../components/Screen';
-import { PHOTO_MAX_COUNT } from '../config';
+import { PHOTO_MAX_COUNT, TARGET_YEAR } from '../config';
 import { loadYear } from '../photos/library';
 import { submitPhotos } from '../rooms/linkingMock';
 import { color, space } from '../theme';
 
 // 04 사진 고르기
-// 한 해 회고라서 올해 찍은 사진만 달별로 묶어서 보여 줘요. 달 전체, 올해 전체를 한 번에 고를 수 있어요.
+// 한 해 회고라서 TARGET_YEAR(2026년)에 찍은 사진만 달별로 묶어서 보여 줘요. 달 전체, 한 해 전체를 한 번에 고를 수 있어요.
+// 서버도 같은 해 사진만 분석해서, 기기 시계가 다른 해여도 2026년으로 고정해요(KAN-42).
 // 서버에 사진 제출 API가 아직 없어서, 제출하면 고른 사진을 휴대폰의 예시 흐름(rooms/linkingMock.js)에 넘겨요.
-const thisYear = new Date().getFullYear();
 export default function SelectScreen({ navigation, route }) {
   const { roomId } = route.params;
   const [permission, requestPermission] = MediaLibrary.usePermissions();
-  const year = thisYear;
+  const year = TARGET_YEAR;
   const [months, setMonths] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
@@ -57,7 +57,7 @@ export default function SelectScreen({ navigation, route }) {
     return () => {
       alive = false;
     };
-  }, [granted, year, reload]); // year는 올해로 고정
+  }, [granted, year, reload]); // year는 TARGET_YEAR로 고정
 
   const yearIds = useMemo(() => (months || []).flatMap((m) => m.photos.map((p) => p.id)), [months]);
   const yearAll = yearIds.length > 0 && yearIds.every((id) => selected.has(id));

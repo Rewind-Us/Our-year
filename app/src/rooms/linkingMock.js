@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MAX_CANDIDATES } from '../config';
 
 // 잇기 05~07 단계의 예시 흐름이에요.
 // 서버에 사진 제출, 분석 결과, 공개 승인, 후보 확인 API가 아직 없어서 휴대폰 안에서 흉내 내요.
@@ -44,7 +45,7 @@ async function save(roomId, data) {
 const toIso = (ms) => (ms ? new Date(ms).toISOString() : null);
 const dayKey = (iso) => (iso ? iso.slice(0, 10) : 'unknown');
 
-// 같은 날 찍은 사진을 하나의 "순간" 후보로 봐요. 사진이 많은 날부터 최대 3개, 최근 순.
+// 같은 날 찍은 사진을 하나의 "순간" 후보로 봐요. 사진이 많은 날부터 최대 24개(MAX_CANDIDATES), 최근 순.
 function buildCandidates(photos, round) {
   const byDay = new Map();
   for (const p of photos) {
@@ -54,7 +55,7 @@ function buildCandidates(photos, round) {
   }
   return [...byDay.values()]
     .sort((a, b) => b.length - a.length)
-    .slice(0, 3)
+    .slice(0, MAX_CANDIDATES)
     .map((group, i) => {
       const photo = group[Math.floor(group.length / 2)];
       return {

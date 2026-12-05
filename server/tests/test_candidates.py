@@ -92,18 +92,41 @@ def test_before_sharing_friend_photos_are_not_in_response(client, full_room, woo
     assert "03:05:00" not in text  # 민지 12:05 KST = 03:05 UTC
 
 
-def test_analysis_keeps_at_most_three_candidates(client, full_room, wookyung, minji, storage):
-    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+def test_analysis_keeps_two_per_month_up_to_24(client, full_room, wookyung, minji, storage):
+    """1~12월 달마다 같이 보낸 날이 3번씩(36개) 있으면, 달마다 시각 차이가 작은 2개씩 24개가 남아요(KAN-42)."""
+    days = [f"2026-{month:02d}-{day:02d}" for month in range(1, 13) for day in (1, 2, 3)]
+    gaps = {1: 3, 2: 1, 3: 2}  # 날짜(일)마다 민지 사진의 시각 차이(분). 2일 → 3일 → 1일 순으로 좋아요.
     analyzed(
         client,
         full_room,
         wookyung,
         minji,
         mine=[f"{day}T12:00:00+09:00" for day in days],
-        theirs=[f"{day}T12:0{i}:00+09:00" for i, day in enumerate(days)],
+        theirs=[f"{day}T12:0{gaps[int(day[-2:])]}:00+09:00" for day in days],
     )
-    # 시각 차이가 가장 작은 세 개(0분, 1분, 2분)가 남아요.
-    assert [item["event_date"] for item in candidates(client, wookyung, full_room)["items"]] == days[2::-1]
+    dates = [item["event_date"] for item in candidates(client, wookyung, full_room)["items"]]
+    assert len(dates) == 24
+    expected = [f"2026-{month:02d}-{day:02d}" for month in range(1, 13) for day in (2, 3)]
+    assert dates == sorted(expected, reverse=True)  # 최근 날짜부터
+
+
+def test_photos_outside_target_year_are_not_analyzed(client, full_room, wookyung, minji, storage):
+    """2026년(한국 시각) 밖에서 찍은 사진은 분석에서 빠져요. 경계는 한국 날짜로 봐요."""
+    analyzed(
+        client,
+        full_room,
+        wookyung,
+        minji,
+        # 2025-12-31 밤, 2026-12-31 밤, 2027-01-01 새벽(UTC로는 2026-12-31)
+        mine=["2025-12-31T23:40:00+09:00", "2026-12-31T23:40:00+09:00", "2027-01-01T00:10:00+09:00"],
+        theirs=["2025-12-31T23:45:00+09:00", "2026-12-31T23:45:00+09:00", "2027-01-01T00:15:00+09:00"],
+    )
+    assert [item["event_date"] for item in candidates(client, wookyung, full_room)["items"]] == ["2026-12-31"]
+
+
+def test_only_outside_target_year_is_no_candidates(client, full_room, wookyung, minji, storage):
+    analyzed(client, full_room, wookyung, minji, mine=["2025-06-01T12:00:00+09:00"], theirs=["2025-06-01T12:05:00+09:00"])
+    assert room_status(client, wookyung, full_room) == "no_candidates"
 
 
 def test_event_date_uses_korean_date(client, full_room, wookyung, minji, storage):

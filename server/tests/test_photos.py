@@ -25,7 +25,7 @@ from tests.test_me import MINJI, WOOKYUNG
 def photo_limit():
     """사진 수 한도를 바꿔요. 예: photo_limit(2) → 제출 2장, photo_limit(2, upload=3) → 올리기 3장"""
 
-    def set_limit(limit: int, upload: int = 60) -> None:
+    def set_limit(limit: int, upload: int = 120) -> None:
         app.dependency_overrides[get_settings] = lambda: Settings(
             _env_file=None, photo_limit=limit, photo_upload_limit=upload
         )
@@ -135,7 +135,8 @@ def test_upload_limit_is_separate_and_generous(client, full_room, wookyung, stor
 
 def test_default_limits():
     settings = Settings(_env_file=None)
-    assert (settings.photo_limit, settings.photo_upload_limit) == (20, 60)
+    assert (settings.photo_limit, settings.photo_upload_limit) == (60, 120)
+    assert (settings.photo_max_edge, settings.target_year) == (1280, 2026)
 
 
 def test_not_an_image_is_rejected(client, full_room, wookyung, storage):

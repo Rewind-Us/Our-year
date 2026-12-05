@@ -24,6 +24,7 @@ server/
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
 │   ├── analysis.py  # 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
+│   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
 │   ├── auth.py      # Supabase 로그인 토큰 확인
@@ -191,7 +192,7 @@ GET /me
 | `file` | 축소본 파일. JPEG, PNG, WebP, HEIC. 파일 앞부분으로 종류를 확인해요 |
 | `captured_at` | 촬영 시각, 시간대가 들어간 ISO 8601(`2026-12-14T10:20:00+09:00`). 모르면 빼요 |
 
-응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 파일 안의 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)는 서버가 Storage에 넣기 전에 지워요(`app/image_meta.py`, KAN-41). 다시 압축하지 않아서 화질은 그대로예요. 구조를 읽지 못하는 파일은 지웠다고 장담할 수 없어 422 `unsupported_image`로 받지 않아요.
+응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 파일 안의 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)는 서버가 Storage에 넣기 전에 지워요(`app/image_meta.py`, KAN-41). **저장 전에 긴 변을 1280px(`PHOTO_MAX_EDGE`)까지 줄이고, EXIF의 회전 표시대로 사진을 돌려 저장해요(`app/image_resize.py`, Pillow, KAN-42).** 이미 작은 사진은 다시 압축하지 않아요. HEIC와 Pillow가 읽지 못하는 파일은 줄이지 않고 그대로 저장해요. 구조를 읽지 못하는 파일은 지웠다고 장담할 수 없어 422 `unsupported_image`로 받지 않아요.
 
 **제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."], "consent": true}` → 방 응답
 
@@ -205,13 +206,14 @@ GET /me
 
 - `status`: `queued`, `processing`, `succeeded`, `failed`. 작업이 속한 방의 참여자만 볼 수 있어요.
 - **분석이 `ANALYSIS_TIMEOUT_SECONDS`(기본 600초) 넘게 끝나지 않으면 멈춘 것으로 보고 작업은 `failed`(`analysis_timeout`, 다시 시도 가능), 방은 `analysis_failed`로 바꿔요.** 따로 도는 감시 프로그램 없이 `GET /rooms/{id}`, `GET /jobs/{id}`, 다시 시도, 다시 고르기에서 확인해요. 실패로 바뀐 뒤 늦게 끝난 분석 결과는 저장하지 않아요.
-- 지금은 **가짜 분석**(`app/analysis.py`)이에요. 사진을 촬영 시각 순으로 늘어놓고 30분 안쪽이면 같은 묶음으로 이어서, 두 사람 사진이 모두 든 묶음을 후보로 저장해요(시각 차이가 작은 순서로 최대 3개). 후보가 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 `find_fake_candidates`만 진짜 분석으로 바꿔요.
+- 지금은 **가짜 분석**(`app/analysis.py`)이에요. 사진을 촬영 시각 순으로 늘어놓고 30분 안쪽이면 같은 묶음으로 이어서, 두 사람 사진이 모두 든 묶음을 후보로 저장해요(최대 24개, 달마다 2개씩 먼저 고르고 남는 자리는 시각 차이가 작은 순서로). 후보가 있으면 `reviewing`, 없으면 `no_candidates`예요. MegaLoc 연결 작업에서 `find_fake_candidates`만 진짜 분석으로 바꿔요.
+- **분석 대상 기간은 한국 시각 `TARGET_YEAR`(기본 2026) 1월 1일~12월 31일이에요(KAN-42).** 기간 밖 사진과 촬영 시각이 없는 사진은 제출은 되지만 분석에서 빠져요(`in_target_year`). 후보 고르기 규칙은 `pick_by_month`에 있어요.
 
 | 상황 | 응답 |
 | --- | --- |
 | 방 참여자가 아님 | 403 `not_room_member` |
 | 없는 방 / 없는 작업 | 404 `room_not_found` / `job_not_found` |
-| 제출 사진 0장, 제출 한도(`PHOTO_LIMIT`, 기본 20) 초과, 올리기 한도(`PHOTO_UPLOAD_LIMIT`, 기본 60) 초과 | 422 `photo_count_out_of_range` |
+| 제출 사진 0장, 제출 한도(`PHOTO_LIMIT`, 기본 60) 초과, 올리기 한도(`PHOTO_UPLOAD_LIMIT`, 기본 120) 초과 | 422 `photo_count_out_of_range` |
 | 분석 동의 없음 | 422 `analysis_consent_required` |
 | 내 사진이 아니거나 이 방 사진이 아님, 같은 사진 두 번 | 422 `invalid_photo` |
 | 사진이 아닌 파일 / 너무 큰 파일(`PHOTO_MAX_BYTES`, 기본 5MB) | 422 `unsupported_image` / 413 `photo_too_large` |
@@ -229,13 +231,13 @@ GET /me
 - `no_candidates`, `analysis_failed`, 그리고 분석 전 `awaiting_submission`에서 내가 이미 낸 경우에 받아요. 다른 상태(`analyzing`, `reviewing`, `recap_ready`)는 409 `invalid_room_state`.
 - **누른 사람의 제출만** 지워요. 친구 제출은 그대로예요. 방은 `awaiting_submission`, `round` +1, `job_id`는 `null`.
 - 다시 고른 사람이 내면 새 사진과 친구의 기존 사진으로 새 작업을 만들어요. 지난 회차 후보와 답은 쓰지 않아요(후보 목록은 지금 회차만 보여 줘요).
-- 올린 사진과 분석 동의 기록은 남아요. 같은 `client_photo_id`로 다시 올리면 처음 사진을 그대로 써요. 올리기 한도(60장)는 회차를 합쳐 세요.
+- 올린 사진과 분석 동의 기록은 남아요. 같은 `client_photo_id`로 다시 올리면 처음 사진을 그대로 써요. 올리기 한도(120장)는 회차를 합쳐 세요.
 - 이미 다시 고르는 중에 또 보내면 `round`를 더 올리지 않고 방 응답을 그대로 돌려줘요.
 
 ## 공개 승인, 같은 순간 확인, 회고 (`app/candidates.py`)
 
 ```
-둘 다 GET  /rooms/{id}/candidates                        후보 최대 3개(최근 날짜부터). 친구 사진은 아직 없음
+둘 다 GET  /rooms/{id}/candidates                        후보 최대 24개(최근 날짜부터). 친구 사진은 아직 없음
 우경  PUT  /rooms/{id}/visibility                         {"items": [{"candidate_id", "approved": true}, ...]}
 민지  PUT  /rooms/{id}/visibility                         두 사람 모두 approved → photos에 두 사람 사진, awaiting_confirmation
 우경  PUT  /rooms/{id}/candidates/{cid}/confirmation      {"decision": "same_moment"}
@@ -295,7 +297,7 @@ GET /me
 | `submission_photos` | 제출에 넣은 사진 한 장 | `room_id`, `user_id`, `photo_id` |
 | `analysis_consents` | 사진 분석 동의 한 번 | `room_id`, `user_id`, `round`, `agreed_at` |
 | `jobs` | 분석 작업 하나 | `room_id`, `round`, `kind`, `status`, `progress_done`, `progress_total` |
-| `candidates` | 같이 보낸 순간 후보 하나(회차마다 최대 3개) | `room_id`, `round`, `job_id`, `event_date`, `match_kind`, `time_gap_minutes` |
+| `candidates` | 같이 보낸 순간 후보 하나(회차마다 최대 24개) | `room_id`, `round`, `job_id`, `event_date`, `match_kind`, `time_gap_minutes` |
 | `candidate_photos` | 후보에 든 사진 한 장 | `candidate_id`, `photo_id` |
 | `candidate_responses` | 후보마다 참여자 한 명의 답 | `candidate_id`, `user_id`, `visibility`, `confirmation` |
 
