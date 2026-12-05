@@ -166,6 +166,7 @@ export default function YearbookScreen({ navigation, route }) {
 
   return (
     <Screen
+      backgroundColor="#FFFFFF"
       onBack={navigation.canGoBack() ? navigation.goBack : undefined}
       eyebrow={`${year} 이어북`}
       title={`${myName}의 올해`}
@@ -263,12 +264,12 @@ export default function YearbookScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  frame: { alignSelf: 'center', width: 246, height: 437, borderRadius: 28, overflow: 'hidden', backgroundColor: color.soft, marginTop: 18 },
+  frame: { alignSelf: 'center', width: 246, height: 437, borderRadius: 12, overflow: 'hidden', backgroundColor: '#F2F2F2', marginTop: 18 },
   intro: { flex: 1, justifyContent: 'center', gap: 8, paddingHorizontal: 24 },
   introYear: { fontSize: 13, fontWeight: '600', color: color.muted },
-  introTitle: { fontSize: 28, fontWeight: '900', letterSpacing: -1, lineHeight: 34, color: color.text },
+  introTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -1, lineHeight: 34, color: '#222222' },
   introSub: { fontSize: 14, fontWeight: '600', color: color.subtle },
-  emptyText: { fontSize: 15, color: color.muted },
+  emptyText: { fontSize: 15, color: '#595959' },
   badge: { position: 'absolute', left: 14, top: 14, height: 28, paddingHorizontal: 11, borderRadius: 14, backgroundColor: color.background, justifyContent: 'center' },
   badgeText: { fontSize: 12, fontWeight: '700', color: color.text },
   caption: { position: 'absolute', left: 16, right: 16, bottom: 16 },
@@ -279,5 +280,5 @@ const styles = StyleSheet.create({
   segs: { flex: 1, flexDirection: 'row', gap: 3 },
   seg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: color.avatar, overflow: 'hidden' },
   segFill: { height: 4, backgroundColor: color.text },
-  loading: { marginTop: 12, textAlign: 'center', fontSize: 12, color: color.muted },
+  loading: { marginTop: 12, padding: 8, borderRadius: 6, backgroundColor: '#F2F2F2', textAlign: 'center', fontSize: 13, fontWeight: '500', color: '#595959' },
 });

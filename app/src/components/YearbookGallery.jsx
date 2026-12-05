@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { selectedGalleryPhotos } from '../photos/gallerySelection';
 import { loadYear } from '../photos/library';
-import { color, space } from '../theme';
+import { space } from '../theme';
 import Button from './Button';
 import Check from './Check';
 import Screen from './Screen';
@@ -57,8 +57,9 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
   const all = photos?.length > 0 && selected.size === photos.length;
   return (
     <Modal visible animationType="slide" onRequestClose={onCancel}>
-      <Screen scroll={false} headerTitle={`${year}년 사진`} onClose={onCancel} footer={
+      <Screen scroll={false} backgroundColor="#FFFFFF" headerTitle={`${year}년 사진`} onClose={onCancel} footer={
         <Button label={`선택한 ${selected.size}장으로 이어북 만들기`} disabled={!photos || !selected.size}
+          style={[styles.confirm, (!photos || !selected.size) && styles.confirmDisabled]}
           onPress={() => onConfirm(selectedGalleryPhotos(photos, selected))} />
       }>
         {error ? <Button variant="text" label="사진 보관함 다시 불러오기" onPress={reload} /> :
@@ -87,7 +88,7 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
                   <Pressable style={styles.cell} accessibilityRole="checkbox" accessibilityState={{ checked: selected.has(item.id) }}
                     accessibilityLabel={`${new Date(item.creationTime).toLocaleDateString('ko-KR')} 사진 ${index + 1}`}
                     onPress={() => toggle(item.id)}>
-                    <Image source={{ uri: item.uri }} contentFit="cover" recyclingKey={item.id} style={StyleSheet.absoluteFill} />
+                    <Image source={{ uri: item.uri }} contentFit="cover" recyclingKey={item.id} style={styles.thumbnail} />
                     <Check on={selected.has(item.id)} size={20} />
                   </Pressable>
                 )} />
@@ -100,6 +101,9 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
 
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  count: { color: color.muted },
+  count: { color: '#595959', fontSize: 13, fontWeight: '500' },
   cell: { width: '25%', aspectRatio: 1, justifyContent: 'flex-end', alignItems: 'flex-end', padding: space.xs },
+  thumbnail: { position: 'absolute', top: 1.5, right: 1.5, bottom: 1.5, left: 1.5, backgroundColor: '#F2F2F2' },
+  confirm: { minHeight: 52, borderRadius: 12, backgroundColor: '#222222' },
+  confirmDisabled: { backgroundColor: '#E8E8E8' },
 });
