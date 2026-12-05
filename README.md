@@ -1,5 +1,6 @@
 # 올해 우리는
 
+<img width="400" height="400" alt="앱 아이콘" src="https://github.com/user-attachments/assets/661cf66e-4ea7-46b4-ace6-f1112018f58d" />
 친구들의 사진첩에 흩어진 같은 순간을 AI로 찾아 연결하고, 함께 한 해를 돌아보는 연말 회고 앱이에요.
 
 ## 폴더 구조
