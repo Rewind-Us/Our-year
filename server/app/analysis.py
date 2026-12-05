@@ -3,28 +3,67 @@
 두 사람이 모두 제출하면 app/photos.py가 jobs에 작업 한 줄(queued)을 만들고, 응답을 보낸 뒤
 run_fake_analysis를 불러요. 흐름은 진짜 분석과 같아요.
 
-    queued → processing → succeeded  → 방 reviewing(후보 있음) 또는 no_candidates(후보 없음)
+    queued → processing → succeeded  → 후보 저장, 방 reviewing(후보 있음) 또는 no_candidates(후보 없음)
                         → failed     → 방 analysis_failed
 
-가짜 분석 규칙: 서로 다른 두 사람의 사진 중 촬영 시각이 30분 안쪽인 쌍이 하나라도 있으면 "후보 있음"이에요.
-사진 내용은 보지 않아요. 앱과 서버의 상태 흐름을 먼저 맞추려는 자리표시이고,
-MegaLoc 모델(ml/linking/v1)을 붙이는 작업(묶음 D)에서 이 함수를 진짜 분석으로 바꿔요.
-후보 목록 저장(candidates)은 공개 승인 작업(묶음 B)에서 만들어요.
+분석이 너무 오래 끝나지 않으면(설정 ANALYSIS_TIMEOUT_SECONDS, 기본 10분) 멈춘 것으로 보고 실패로 바꿔요.
+서버가 분석 도중 재시작되면 작업을 이어 할 곳이 없어서, 그대로 두면 방이 영원히 analyzing에 머물러요.
+따로 도는 감시 프로그램 없이, 방이나 작업을 조회할 때와 다시 시도, 다시 고르기를 누를 때 확인해요(expire_stale_analysis).
+
+    queued/processing 이 10분 넘음 → failed(analysis_timeout, retryable) → 방 analysis_failed → 「다시 시도」, 「다시 고르기」
+
+가짜 분석 규칙: 제출한 사진을 촬영 시각 순으로 늘어놓고, 앞 사진과 30분 안쪽이면 같은 묶음으로 이어요.
+서로 다른 두 사람 이상의 사진이 든 묶음이 후보예요. 두 사람 사진의 시각 차이가 가장 작은 묶음부터 최대 3개(MAX_CANDIDATES)를 골라요.
+사진 내용은 보지 않아요. MegaLoc 모델(ml/linking/v1)을 붙이는 작업(묶음 D)에서 find_fake_candidates만
+진짜 분석으로 바꾸면 돼요. 후보를 저장하는 save_candidates와 방 상태 바꾸기는 그대로 써요.
 """
 
 import logging
+import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import combinations
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Job, Photo, Room, SubmissionPhoto, utc_now
+from app.models import (
+    MAX_CANDIDATES,
+    Candidate,
+    CandidatePhoto,
+    CandidateResponse,
+    Job,
+    Photo,
+    Room,
+    RoomMember,
+    SubmissionPhoto,
+    utc_now,
+)
 
 logger = logging.getLogger(__name__)
 
 FAKE_MATCH_WINDOW = timedelta(minutes=30)
+# 후보의 날짜(event_date)는 한국 시각으로 정해요. 한국은 서머타임이 없어 +9시간 고정이에요.
+# (zoneinfo는 Windows에서 tzdata 패키지가 따로 필요해서 쓰지 않아요.)
+EVENT_TIMEZONE = timezone(timedelta(hours=9))
+
+
+@dataclass
+class SubmittedPhoto:
+    photo_id: str
+    user_id: str
+    captured_at: datetime | None
+
+
+@dataclass
+class CandidateDraft:
+    """분석이 찾은 후보 하나. 진짜 분석(MegaLoc)도 이 모양으로 돌려주면 돼요."""
+
+    photo_ids: list[str]
+    event_date: date
+    time_gap_minutes: int | None = None
+    match_kind: str | None = None  # same_scene, photo_of_each_other, together_in_photo. 모르면 None
 
 
 def as_utc(value: datetime) -> datetime:
@@ -32,13 +71,60 @@ def as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def has_fake_candidate(times_by_user: dict[str, list[datetime]]) -> bool:
-    for first, second in combinations(times_by_user.values(), 2):
-        for a in first:
-            for b in second:
-                if abs(a - b) <= FAKE_MATCH_WINDOW:
-                    return True
-    return False
+def find_fake_candidates(photos: list[SubmittedPhoto]) -> list[CandidateDraft]:
+    """촬영 시각만 보고 후보를 찾아요. 시각을 모르는 사진은 쓰지 않아요."""
+    timed = sorted((p for p in photos if p.captured_at is not None), key=lambda p: p.captured_at)
+    groups: list[list[SubmittedPhoto]] = []
+    for photo in timed:
+        if groups and photo.captured_at - groups[-1][-1].captured_at <= FAKE_MATCH_WINDOW:
+            groups[-1].append(photo)
+        else:
+            groups.append([photo])
+
+    drafts: list[tuple[timedelta, CandidateDraft]] = []
+    for group in groups:
+        by_user: dict[str, list[datetime]] = {}
+        for photo in group:
+            by_user.setdefault(photo.user_id, []).append(photo.captured_at)
+        if len(by_user) < 2:
+            continue  # 한 사람 사진끼리는 후보가 아니에요.
+        gap = min(abs(a - b) for first, second in combinations(by_user.values(), 2) for a in first for b in second)
+        if gap > FAKE_MATCH_WINDOW:
+            continue
+        drafts.append(
+            (
+                gap,
+                CandidateDraft(
+                    photo_ids=[p.photo_id for p in group],
+                    event_date=group[0].captured_at.astimezone(EVENT_TIMEZONE).date(),
+                    time_gap_minutes=int(gap.total_seconds() // 60),
+                ),
+            )
+        )
+    drafts.sort(key=lambda item: item[0])
+    return [draft for _, draft in drafts[:MAX_CANDIDATES]]
+
+
+def save_candidates(session: Session, job: Job, drafts: list[CandidateDraft]) -> None:
+    """후보와 참여자별 답(처음엔 공개 pending, 확인 pending)을 저장해요."""
+    member_ids = list(session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == job.room_id)))
+    for draft in drafts[:MAX_CANDIDATES]:
+        candidate = Candidate(
+            id=str(uuid.uuid4()),
+            room_id=job.room_id,
+            round=job.round,
+            job_id=job.id,
+            event_date=draft.event_date,
+            match_kind=draft.match_kind,
+            time_gap_minutes=draft.time_gap_minutes,
+        )
+        session.add(candidate)
+        session.flush()
+        session.add_all(CandidatePhoto(candidate_id=candidate.id, photo_id=pid) for pid in dict.fromkeys(draft.photo_ids))
+        session.add_all(
+            CandidateResponse(candidate_id=candidate.id, user_id=user_id, room_id=job.room_id) for user_id in member_ids
+        )
+    session.flush()
 
 
 def _finish_room(session: Session, job: Job, room_status: str) -> None:
@@ -46,6 +132,35 @@ def _finish_room(session: Session, job: Job, room_status: str) -> None:
     # 그사이 다시 고르기 등으로 방이 다른 작업을 보고 있으면 방 상태는 건드리지 않아요.
     if room is not None and room.job_id == job.id and room.status == "analyzing":
         room.status = room_status
+
+
+def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int) -> bool:
+    """방의 분석 작업이 timeout_seconds 넘게 끝나지 않았으면 실패로 바꿔요. 바꿨으면 True(커밋은 부른 쪽에서).
+
+    방 줄을 잠근(with_for_update) 상태에서 불러요. 시작 시각이 있으면 시작부터, 없으면(대기 중) 만든 때부터 재요.
+    """
+    if room.status != "analyzing" or room.job_id is None:
+        return False
+    job = session.get(Job, room.job_id, with_for_update=True, populate_existing=True)
+    if job is not None and job.status == "succeeded":
+        return False
+    if job is not None and job.status != "failed":  # 실패한 작업인데 방만 analyzing으로 남은 경우는 바로 맞춰요.
+        since = as_utc(job.started_at or job.created_at)
+        if utc_now() - since < timedelta(seconds=timeout_seconds):
+            return False
+        job.status = "failed"
+        job.error_code = "analysis_timeout"
+        job.error_retryable = True
+        job.finished_at = utc_now()
+        logger.warning("분석 작업 %s가 %d초 넘게 끝나지 않아 실패로 바꿨어요", job.id, timeout_seconds)
+    room.status = "analysis_failed"
+    return True
+
+
+def _still_mine(session: Session, job: Job) -> bool:
+    """결과를 저장하기 직전에 작업을 잠그고 다시 읽어요. 그사이 시간 초과로 실패 처리됐으면 False."""
+    session.refresh(job, with_for_update=True)
+    return job.status == "processing"
 
 
 def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
@@ -59,17 +174,22 @@ def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
 
         try:
             rows = session.execute(
-                select(SubmissionPhoto.user_id, Photo.captured_at)
+                select(SubmissionPhoto.photo_id, SubmissionPhoto.user_id, Photo.captured_at)
                 .join(Photo, Photo.id == SubmissionPhoto.photo_id)
                 .where(SubmissionPhoto.room_id == job.room_id)
             ).all()
-            times_by_user: dict[str, list[datetime]] = {}
-            for user_id, captured_at in rows:
-                times = times_by_user.setdefault(user_id, [])
-                if captured_at is not None:
-                    times.append(as_utc(captured_at))
+            photos = [
+                SubmittedPhoto(photo_id, user_id, as_utc(captured_at) if captured_at is not None else None)
+                for photo_id, user_id, captured_at in rows
+            ]
 
-            found = has_fake_candidate(times_by_user)
+            drafts = find_fake_candidates(photos)
+            if not _still_mine(session, job):
+                # 너무 오래 걸려 이미 실패로 바뀐 작업이에요. 늦게 나온 결과는 버려요(사용자는 다시 시도로 새 작업을 만들어요).
+                session.rollback()
+                return
+            save_candidates(session, job, drafts)
+            found = bool(drafts)
             job.progress_total = len(rows)
             job.progress_done = len(rows)
             job.status = "succeeded"
@@ -79,8 +199,8 @@ def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
         except Exception:
             logger.exception("분석 작업 %s 실패", job_id)
             session.rollback()
-            job = session.get(Job, job_id)
-            if job is None:
+            job = session.get(Job, job_id, with_for_update=True)
+            if job is None or job.status != "processing":  # 이미 시간 초과로 실패 처리된 작업
                 return
             job.status = "failed"
             job.error_code = "analysis_error"

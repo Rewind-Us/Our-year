@@ -1,0 +1,112 @@
+"""멈춘 분석 정리 테스트(KAN-41, 사용자 흐름 점검 M1).
+
+서버가 분석 도중 재시작되면 작업이 queued나 processing으로 남고 방은 analyzing에서 멈춰요.
+10분(ANALYSIS_TIMEOUT_SECONDS)이 넘으면 방이나 작업을 조회할 때 실패로 바꿔서, 「다시 시도」와 「다시 고르기」를 쓸 수 있게 해요.
+"""
+
+from datetime import timedelta
+
+from sqlalchemy import func, select
+
+from app import analysis, photos
+from app.models import Candidate, Job, utc_now
+from tests.test_retry_reselect import both_submit, read_room, reselect, retry
+
+
+def stuck(client, room, wookyung, minji, monkeypatch):
+    """두 사람이 냈지만 분석이 돌지 않은 방(서버가 응답 직후 꺼진 경우). job_id를 돌려줘요."""
+    with monkeypatch.context() as patch:
+        patch.setattr(photos, "run_fake_analysis", lambda *_: None)
+        return both_submit(client, room, wookyung, minji)[2]["job_id"]
+
+
+def age(db_sessionmaker, job_id, minutes, started=False):
+    """작업을 만든(또는 시작한) 지 minutes분 지난 것으로 바꿔요."""
+    with db_sessionmaker() as session:
+        job = session.get(Job, job_id)
+        past = utc_now() - timedelta(minutes=minutes)
+        job.created_at = past
+        if started:
+            job.status = "processing"
+            job.started_at = past
+        session.commit()
+
+
+def test_recent_job_stays_analyzing(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
+    age(db_sessionmaker, job_id, minutes=9)
+
+    assert read_room(client, wookyung, full_room)["status"] == "analyzing"
+    assert client.get(f"/jobs/{job_id}", headers=minji).json()["status"] == "queued"
+
+
+def test_stale_job_fails_when_room_is_read(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
+    age(db_sessionmaker, job_id, minutes=11, started=True)
+
+    assert read_room(client, wookyung, full_room)["status"] == "analysis_failed"
+    job = client.get(f"/jobs/{job_id}", headers=minji).json()
+    assert job["status"] == "failed"
+    assert job["error"] == {"code": "analysis_timeout", "retryable": True}
+
+
+def test_stale_job_fails_when_job_is_read(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
+    age(db_sessionmaker, job_id, minutes=11)
+
+    assert client.get(f"/jobs/{job_id}", headers=minji).json()["status"] == "failed"
+    assert read_room(client, wookyung, full_room)["status"] == "analysis_failed"
+
+
+def test_retry_on_stuck_room_makes_new_job(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    """방을 다시 불러오지 않고 바로 「다시 시도」를 눌러도 새 작업이 돌아요."""
+    job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
+    age(db_sessionmaker, job_id, minutes=11)
+
+    response = retry(client, wookyung, full_room)
+
+    assert response.status_code == 200
+    assert response.json()["job_id"] not in (None, job_id)
+    assert read_room(client, minji, full_room)["status"] == "reviewing"  # 같은 사진으로 다시 분석해 후보가 나왔어요.
+    assert client.get(f"/jobs/{job_id}", headers=minji).json()["status"] == "failed"
+
+
+def test_reselect_on_stuck_room(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
+    age(db_sessionmaker, job_id, minutes=11)
+
+    response = reselect(client, minji, full_room)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "awaiting_submission"
+    assert response.json()["round"] == 2
+
+
+def test_recent_job_still_blocks_reselect(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    stuck(client, full_room, wookyung, minji, monkeypatch)
+
+    assert reselect(client, minji, full_room).status_code == 409
+
+
+def test_late_result_is_dropped(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    """분석이 도는 사이 시간 초과로 실패 처리되면, 늦게 나온 결과는 저장하지 않아요."""
+    real = analysis.find_fake_candidates
+
+    def slow(photos_):
+        drafts = real(photos_)
+        # 분석이 10분 넘게 걸리는 사이 친구가 방을 열어 작업이 실패로 바뀐 상황
+        with db_sessionmaker() as session:
+            for job in session.scalars(select(Job)):
+                job.status = "failed"
+                job.error_code = "analysis_timeout"
+            session.commit()
+        return drafts
+
+    with monkeypatch.context() as patch:
+        patch.setattr(analysis, "find_fake_candidates", slow)
+        job_id = both_submit(client, full_room, wookyung, minji)[2]["job_id"]
+
+    with db_sessionmaker() as session:
+        assert session.get(Job, job_id).status == "failed"
+        assert session.scalar(select(func.count()).select_from(Candidate)) == 0
+    assert read_room(client, wookyung, full_room)["status"] == "analysis_failed"

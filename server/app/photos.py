@@ -9,13 +9,16 @@
     서버: (응답 뒤) 가짜 분석 → 방 reviewing 또는 no_candidates (app/analysis.py)
     둘 다: GET /jobs/{job_id}, GET /rooms/{id}
 
+    분석 실패(analysis_failed)   POST /rooms/{id}/analysis/retry  같은 사진으로 새 작업, 방 analyzing
+    후보 없음(no_candidates) 등  POST /rooms/{id}/reselect        누른 사람만 다시 골라요. round +1, 친구 제출은 그대로
+
 - 같은 client_photo_id로 다시 올리면 새로 만들지 않고 처음 올린 사진을 돌려줘요(200). 새로 만들면 201.
 - 같은 photo_ids로 다시 제출하면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 already_submitted.
 - 두 사람이 거의 동시에 제출해도 방 줄을 잠그고(SELECT ... FOR UPDATE) 차례로 처리해서 작업은 하나만 생겨요.
 - 제출 한도는 설정값 PHOTO_LIMIT(기본 20), 올리기 한도는 PHOTO_UPLOAD_LIMIT(기본 60)예요.
   올리기 한도가 넉넉해서 올린 뒤 다른 사진으로 바꿔 골라도 돼요. 제출에 안 넣은 사진은 분석에 쓰지 않아요.
 - 제출할 때 사진 분석 동의(consent: true)를 받아 analysis_consents에 기록해요. 없거나 false면 422예요.
-- 위치 정보는 받지 않아요. 촬영 시각만 받아요.
+- 위치 정보는 받지 않아요. 촬영 시각만 받고, 파일 안의 EXIF(GPS 등)는 저장 전에 지워요(app/image_meta.py).
 """
 
 import uuid
@@ -28,10 +31,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.analysis import run_fake_analysis
+from app.analysis import expire_stale_analysis, run_fake_analysis
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
+from app.image_meta import ImageMetadataError, strip_metadata
 from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
     AnalysisConsent,
@@ -240,6 +244,16 @@ def upload_photo(
             "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요.",
         )
 
+    # 위치(GPS) 같은 숨은 정보를 지운 파일만 저장해요. 구조를 읽지 못하는 파일은 받지 않아요(app/image_meta.py).
+    try:
+        data = strip_metadata(data, content_type)
+    except ImageMetadataError as exc:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "unsupported_image",
+            "사진 파일을 읽지 못했어요. 다른 사진으로 다시 올려 주세요.",
+        ) from exc
+
     photo_id = str(uuid.uuid4())
     path = f"{room.id}/{user.id}/{photo_id}.{_EXTENSIONS[content_type]}"
     try:
@@ -351,4 +365,69 @@ def submit_photos(
     if new_job_id is not None:
         # 응답을 보낸 뒤 돌아요. 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
         background_tasks.add_task(run_fake_analysis, make_session, new_job_id)
+    return _build_room(session, room, user.id)
+
+
+# --- 다시 시도와 다시 고르기 (KAN-41) ---
+
+
+@router.post("/rooms/{room_id}/analysis/retry", response_model=RoomResponse)
+def retry_analysis(
+    room_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    user: CurrentUserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    make_session: SessionMakerDep,
+) -> RoomResponse:
+    """분석이 실패한 방에서 같은 사진으로 새 분석 작업을 만들어요. 방은 analyzing, 응답에 새 job_id.
+
+    분석이 너무 오래 멈춰 있던 방도 먼저 analysis_failed로 바꾼 뒤 새 작업을 만들어요.
+    """
+    room = _require_member_room(session, str(room_id), user.id, lock=True)
+    expire_stale_analysis(session, room, settings.analysis_timeout_seconds)
+    if room.status == "analyzing":
+        # 두 사람이 거의 동시에 누르거나 네트워크 오류 뒤 다시 보낸 경우. 이미 돌고 있는 작업을 그대로 돌려줘요.
+        return _build_room(session, room, user.id)
+    if room.status != "analysis_failed":
+        raise _invalid_room_state()
+
+    new_job_id = str(uuid.uuid4())
+    session.add(Job(id=new_job_id, room_id=room.id, round=room.round, kind="linking", status="queued"))
+    session.flush()
+    room.status = "analyzing"
+    room.job_id = new_job_id
+    session.commit()
+    background_tasks.add_task(run_fake_analysis, make_session, new_job_id)
+    return _build_room(session, room, user.id)
+
+
+@router.post("/rooms/{room_id}/reselect", response_model=RoomResponse)
+def reselect_photos(
+    room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, settings: SettingsDep
+) -> RoomResponse:
+    """누른 사람만 사진을 다시 골라요. 친구의 제출은 그대로 남고, 방은 awaiting_submission, round가 1 늘어요.
+
+    받는 상태: no_candidates, analysis_failed, 그리고 분석 전 awaiting_submission에서 내가 이미 낸 경우.
+    다시 낸 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차 후보와 답은 쓰지 않아요.
+    """
+    room = _require_member_room(session, str(room_id), user.id, lock=True)
+    expire_stale_analysis(session, room, settings.analysis_timeout_seconds)  # 멈춘 분석이면 analysis_failed로
+    mine = session.get(Submission, (room.id, user.id))
+    if room.status == "awaiting_submission" and mine is None:
+        # 이미 다시 고르는 중이에요(네트워크 오류 뒤 다시 보낸 경우 등). 회차를 또 올리지 않아요.
+        return _build_room(session, room, user.id)
+    if room.status not in ("no_candidates", "analysis_failed", "awaiting_submission"):
+        raise _invalid_room_state()
+
+    # 내 제출 줄만 지워요(submission_photos는 같이 지워져요). 올린 사진과 분석 동의 기록은 남아서,
+    # 같은 client_photo_id로 다시 올리면 처음 사진을 그대로 써요.
+    session.query(SubmissionPhoto).filter(
+        SubmissionPhoto.room_id == room.id, SubmissionPhoto.user_id == user.id
+    ).delete(synchronize_session=False)
+    session.delete(mine)
+    room.round += 1
+    room.status = "awaiting_submission"
+    room.job_id = None
+    session.commit()
     return _build_room(session, room, user.id)

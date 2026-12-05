@@ -2,7 +2,7 @@
 
 DB에는 사진 정보(누가, 어느 방, 촬영 시각, 파일 위치)만 넣고 파일 자체는 Storage 버킷에 넣어요.
 버킷은 비공개(private)라서 앱이 Storage 주소로 직접 사진을 볼 수 없어요. 공개 승인 전 친구 사진이
-새지 않게, 사진을 보는 길은 나중에 서버의 미리보기 API 하나로만 열어요.
+새지 않게, 사진을 보는 길은 서버의 미리보기 API(GET /rooms/{id}/photos/{photo_id}/preview) 하나로만 열어요.
 
 파일 위치: {버킷}/{방 ID}/{사용자 ID}/{사진 ID}.jpg  (원래 파일 이름은 쓰지 않아요)
 
@@ -28,6 +28,8 @@ class PhotoStorage(Protocol):
 
     def delete(self, path: str) -> None: ...
 
+    def download(self, path: str) -> bytes: ...
+
 
 class SupabasePhotoStorage:
     def __init__(self, supabase_url: str, service_key: str, bucket: str, timeout: float = 20.0):
@@ -49,6 +51,15 @@ class SupabasePhotoStorage:
             raise StorageError("사진 저장소에 연결하지 못했어요.") from exc
         if response.status_code >= 300:
             raise StorageError(f"사진을 저장하지 못했어요(Storage {response.status_code}).")
+
+    def download(self, path: str) -> bytes:
+        try:
+            response = httpx.get(f"{self.base_url}/{self.bucket}/{path}", headers=self.headers, timeout=self.timeout)
+        except httpx.HTTPError as exc:
+            raise StorageError("사진 저장소에 연결하지 못했어요.") from exc
+        if response.status_code >= 300:
+            raise StorageError(f"사진을 읽지 못했어요(Storage {response.status_code}).")
+        return response.content
 
     def delete(self, path: str) -> None:
         try:
@@ -76,6 +87,11 @@ class MemoryPhotoStorage:
 
     def delete(self, path: str) -> None:
         self.files.pop(path, None)
+
+    def download(self, path: str) -> bytes:
+        if path not in self.files:
+            raise StorageError("없는 파일이에요.")
+        return self.files[path][0]
 
 
 @lru_cache

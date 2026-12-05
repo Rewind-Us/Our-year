@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.analysis import expire_stale_analysis
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -272,11 +273,21 @@ def join_room(room_id: uuid.UUID, body: JoinRequest, user: CurrentUserDep, sessi
 
 
 @router.get("/rooms/{room_id}", response_model=RoomResponse)
-def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep) -> RoomResponse:
-    """방 정보. 방에 들어간 두 사람만 볼 수 있어요."""
+def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, settings: SettingsDep) -> RoomResponse:
+    """방 정보. 방에 들어간 두 사람만 볼 수 있어요. 분석이 너무 오래 멈춰 있으면 여기서 analysis_failed로 바꿔요."""
     room = session.get(Room, str(room_id))
     if room is None:
         raise _room_not_found()
     if not _is_member(session, room.id, user.id):
         raise _not_room_member()
+    expire_if_stale(session, room, settings)
     return _build_room(session, room, user.id)
+
+
+def expire_if_stale(session: Session, room: Room, settings: Settings) -> None:
+    """분석 중인 방이면 방 줄을 잠그고 다시 읽어, 멈춘 분석을 실패로 바꿔요(app/analysis.py)."""
+    if room.status != "analyzing":
+        return
+    session.refresh(room, with_for_update=True)
+    if expire_stale_analysis(session, room, settings.analysis_timeout_seconds):
+        session.commit()

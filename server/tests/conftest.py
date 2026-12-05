@@ -14,7 +14,8 @@ from app import models  # noqa: F401  테이블 모델을 Base에 등록해요.
 from app.auth import TokenVerifier, get_token_verifier
 from app.db import Base, get_sessionmaker
 from app.main import app
-from tests.helpers import JUNHO, onboard
+from app.storage import MemoryPhotoStorage, get_photo_storage
+from tests.helpers import JUNHO, join, onboard
 from tests.test_me import ISSUER, MINJI, SECRET, WOOKYUNG
 
 
@@ -38,7 +39,7 @@ def use_test_db(db_sessionmaker):
     app.dependency_overrides.pop(get_sessionmaker, None)
 
 
-# --- 방 테스트 준비물 (test_rooms.py, test_photos.py) ---
+# --- 방 테스트 준비물 (test_rooms.py, test_photos.py, test_candidates.py) ---
 # 우경이 방을 만들고 민지가 들어와요. 준호는 방 밖의 사람이에요. test_me.py는 자기 client를 따로 써요.
 
 
@@ -69,3 +70,22 @@ def room(client, wookyung):
     response = client.post("/rooms", headers=wookyung)
     assert response.status_code == 201
     return response.json()
+
+
+@pytest.fixture
+def full_room(client, room, minji):
+    """우경의 방에 민지까지 들어와 꽉 찬 방."""
+    assert join(client, minji, room).status_code == 200
+    return room
+
+
+# --- 사진 저장소 (test_photos.py, test_candidates.py) ---
+
+
+@pytest.fixture
+def storage():
+    """진짜 Supabase Storage 대신 메모리 저장소를 써요."""
+    memory = MemoryPhotoStorage()
+    app.dependency_overrides[get_photo_storage] = lambda: memory
+    yield memory
+    app.dependency_overrides.pop(get_photo_storage, None)

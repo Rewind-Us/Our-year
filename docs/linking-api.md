@@ -20,8 +20,10 @@
 | `awaiting_submission` | 친구를 기다리거나, 한 명 이상이 아직 사진을 내지 않음 | `analyzing` |
 | `analyzing` | 두 사람 모두 제출, 분석 작업 진행 중 | `reviewing`, `no_candidates`, `analysis_failed` |
 | `reviewing` | 후보가 나왔고 공개 승인이나 같은 순간 확인이 남음 | `recap_ready`, `no_candidates` |
-| `recap_ready` | 모든 후보의 결과가 정해졌고 회고에 담긴 순간이 1개 이상 | (끝) |
-| `no_candidates` | 분석 결과 후보가 없거나, 모든 후보가 제외됨 | `awaiting_submission`(다시 고르기) |
+| `recap_ready` | 모든 후보의 결과가 정해졌고 회고에 담긴 순간이 1개 이상 | `no_candidates`, `reviewing`(공개를 거두거나 다시 공개) |
+| `no_candidates` | 분석 결과 후보가 없거나, 모든 후보가 제외됨 | `awaiting_submission`(다시 고르기), `recap_ready`, `reviewing`(다시 공개) |
+
+공개를 거두거나 다시 공개하면 서버가 후보 결과로 방 상태를 다시 계산해요(KAN-41). 다시 공개한 후보에 같은 순간 확인이 남아 있으면 방은 `reviewing`으로 돌아가요.
 | `analysis_failed` | 분석 작업 실패 | `analyzing`(다시 시도), `awaiting_submission`(다시 고르기) |
 
 친구가 아직 들어오지 않은 상태는 따로 두지 않고 `members` 수와 `capacity`로 판단해요.
@@ -141,6 +143,7 @@
 - `status`: `queued`, `processing`, `succeeded`, `failed`.
 - `progress`는 없을 수도 있어요(`null`). 있으면 진행 막대에 써요.
 - 실패하면 `error: {"code": "...", "retryable": true}`. `retryable`이 `false`이면 다시 시도 대신 다시 고르기를 보여 줘요.
+- **분석이 10분(서버 설정 `ANALYSIS_TIMEOUT_SECONDS`) 넘게 끝나지 않으면 서버가 작업을 `failed`(`error.code: "analysis_timeout"`, `retryable: true`)로, 방을 `analysis_failed`로 바꿔요(KAN-41).** 서버가 분석 도중 재시작돼도 방이 "분석 중"에 멈추지 않게 하려는 거예요. 방이나 작업을 조회할 때, 다시 시도나 다시 고르기를 누를 때 확인하니 앱은 하던 대로 조회하면 돼요.
 - 같은 경로를 캡처 분석 작업(`kind: "shots"`)도 함께 써요.
 - 없는 작업은 404 `job_not_found`, 작업이 속한 방의 참여자가 아니면 403 `not_room_member`예요.
 
@@ -187,6 +190,7 @@
 - "공개한 사진 관리"에서 승인을 거둘 수도 있어요(`approved: false`). 확인이 끝난 `confirmed` 후보도 거둘 수 있어요(2026-12-02 결정). 거두면 그 후보는 친구의 후보 목록과 두 사람의 회고에서 빠지고, 미리보기 접근도 바로 막혀요. 회고에 남은 순간이 없으면 방은 `no_candidates`가 돼요.
 - 다시 공개하면 후보는 공개 승인 전 단계부터 이어져요. 두 사람이 이미 `same_moment`로 답했던 후보면 답은 그대로라 바로 `confirmed`로 돌아가요.
 - 응답은 갱신된 후보 목록 전체예요.
+- 분석이 끝나기 전(`awaiting_submission`, `analyzing`, `analysis_failed`)에는 409 `invalid_room_state`, 목록의 후보가 없거나 나에게 보이지 않으면 404 `candidate_not_found`, 같은 후보에 서로 다른 값이 있으면 422 `validation_error`예요.
 
 ### 같은 순간 확인 `PUT /rooms/{room_id}/candidates/{candidate_id}/confirmation`
 
@@ -195,18 +199,20 @@
 ```
 
 - `decision`: `same_moment`, `different_moment`.
-- 후보가 `awaiting_confirmation`일 때만 받아요. 다른 상태면 409 `invalid_candidate_state`.
-- 내 답은 바꿀 수 있어요. 친구가 답하기 전까지는 마지막 값이 기준이고, 두 사람의 답이 모두 정해진 뒤에는 409 `confirmation_closed`.
+- 후보가 `awaiting_confirmation`일 때만 받아요. 다른 상태면 409 `invalid_candidate_state`. 다만 내가 `different_moment`로 답해 `excluded`가 된 후보는 친구가 답하기 전까지 내 답을 바꿀 수 있어요.
+- 내 답은 바꿀 수 있어요. 친구가 답하기 전까지는 마지막 값이 기준이고, 두 사람의 답이 모두 정해진 뒤에는 409 `confirmation_closed`. 같은 답을 다시 보내면 그대로 200이에요.
+- 없는 후보나 친구가 공개를 거둬 나에게 보이지 않는 후보는 404 `candidate_not_found`예요.
 - 한 사람이라도 `different_moment`이면 그 후보는 `excluded`(`different_moment`)예요.
 - 모든 후보가 `confirmed` 또는 `excluded`가 되면 방 상태가 바뀌어요. `confirmed`가 1개 이상이면 `recap_ready`, 없으면 `no_candidates`.
 
 ### 다시 시도와 다시 고르기
 
-- `POST /rooms/{room_id}/analysis/retry`: `analysis_failed`에서만 받아요. 같은 사진으로 새 작업을 만들고 방은 `analyzing`이 돼요. 새 `job_id`가 방 응답에 들어가요.
+- `POST /rooms/{room_id}/analysis/retry`: `analysis_failed`에서만 받아요. 같은 사진으로 새 작업을 만들고 방은 `analyzing`이 돼요. 새 `job_id`가 방 응답에 들어가요. 이미 `analyzing`이면 돌고 있는 작업을 그대로 돌려주고, 다른 상태는 409 `invalid_room_state`예요(KAN-41).
 - `POST /rooms/{room_id}/reselect`: 누른 사람만 다시 골라요(2026-12-02 결정). `no_candidates`, `analysis_failed`, 그리고 분석 전 `awaiting_submission`에서 내가 이미 제출한 경우에 받아요.
   - 누른 사람의 `submission_status`만 `pending`으로 돌아가고, 친구의 제출(사진 목록)은 그대로 남아요. 방은 `awaiting_submission`이 되고 `round`가 1 늘어요.
   - 친구 화면은 "친구 제출 대기"와 같아요(내 상태 `submitted`, 친구 `pending`).
   - 다시 고른 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차의 후보와 답은 쓰지 않아요.
+  - 이미 다시 고르는 중(방 `awaiting_submission`, 내 상태 `pending`)에 또 보내면 `round`를 올리지 않고 방 응답을 그대로 돌려줘요. 받지 않는 상태는 409 `invalid_room_state`예요(KAN-41).
 
 ### 회고 `GET /rooms/{room_id}/recap`
 
@@ -229,6 +235,12 @@
 ```
 
 `recap_ready`가 아니면 409 `recap_not_ready`예요. `items`는 `confirmed` 후보만 담아요.
+
+### 미리보기 `GET /rooms/{room_id}/photos/{photo_id}/preview`
+
+- 이미지 파일 자체를 돌려줘요(`Content-Type`은 올린 형식). 내 사진이거나, 두 사람이 모두 공개한 이번 회차 후보의 사진만 받을 수 있어요. 나머지는 사진이 있는지 알 수 없게 404 `photo_not_found`예요.
+- 서버는 사진을 받을 때 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)를 지우고 저장해서, 친구에게 나가는 파일에는 위치가 없어요(KAN-41).
+- `Cache-Control: private, no-store`라서 공개를 거두면 바로 볼 수 없어요. 앱은 로그인 토큰을 붙여 불러야 해요.
 
 ## 가상 응답
 

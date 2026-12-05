@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).
     photo_bucket: str = "photos"
 
+    # 분석 작업이 이 시간(초) 넘게 끝나지 않으면 멈춘 것으로 보고 실패로 바꿔요. 기본 10분.
+    # 서버가 분석 도중 재시작되면 작업이 영원히 "분석 중"으로 남는 걸 막아요(app/analysis.py expire_stale_analysis).
+    analysis_timeout_seconds: int = Field(default=600, ge=30, le=86400)
+
 
 @lru_cache
 def get_settings() -> Settings:
