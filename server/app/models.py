@@ -39,6 +39,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -239,6 +240,14 @@ class Job(Base):
         CheckConstraint(_in("kind", JOB_KINDS), name="jobs_kind_check"),
         CheckConstraint(_in("status", JOB_STATUSES), name="jobs_status_check"),
         Index("jobs_room_idx", "room_id"),
+        # 분석 워커가 기다리는 작업을 찾을 때 써요(KAN-43, migrations/0006).
+        Index(
+            "jobs_queued_idx",
+            "kind",
+            "created_at",
+            postgresql_where=text("status = 'queued'"),
+            sqlite_where=text("status = 'queued'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)

@@ -5,7 +5,7 @@
 
 API 함수는 `Depends(get_session)`으로 세션을 받아요. 세션은 "DB와 나누는 대화 한 번"이에요.
 요청 하나가 끝나면 세션도 닫혀요.
-응답을 보낸 뒤 도는 일(가짜 분석)은 요청 세션이 이미 닫혀 있어서 `Depends(get_sessionmaker)`로
+응답을 보낸 뒤 도는 일(ANALYSIS_RUNNER=inline일 때의 분석)은 요청 세션이 이미 닫혀 있어서 `Depends(get_sessionmaker)`로
 세션을 만드는 함수를 받아 새 세션을 열어요. 테스트는 get_sessionmaker만 바꿔 끼우면 둘 다 테스트 DB를 써요.
 """
 

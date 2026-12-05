@@ -1,16 +1,22 @@
 """분석 작업 실행. 지금은 가짜 분석이에요.
 
-두 사람이 모두 제출하면 app/photos.py가 jobs에 작업 한 줄(queued)을 만들고, 응답을 보낸 뒤
-run_fake_analysis를 불러요. 흐름은 진짜 분석과 같아요.
+두 사람이 모두 제출하면 app/photos.py가 jobs에 작업 한 줄(queued)을 만들어요.
+설정 ANALYSIS_RUNNER=worker면 따로 띄운 분석 워커(app/worker.py)가 줄에서 가져가 돌려요(KAN-43).
+모델(MegaLoc, 메모리 약 2GB)을 API 서버에 올리면 다른 요청까지 느려지고, 방이 몰리면 워커만 늘리면 되게 하려는 거예요.
+ANALYSIS_RUNNER=inline(워커 배포 전 기본값)이면 예전처럼 API 서버가 응답 뒤 같은 프로세스에서 돌려요.
 
-    queued → processing → succeeded  → 후보 저장, 방 reviewing(후보 있음) 또는 no_candidates(후보 없음)
-                        → failed     → 방 analysis_failed
+    queued ──(워커가 가져감, claim_next_job)──> processing → succeeded → 후보 저장, 방 reviewing 또는 no_candidates
+                                                          → failed    → 방 analysis_failed
 
-분석이 너무 오래 끝나지 않으면(설정 ANALYSIS_TIMEOUT_SECONDS, 기본 10분) 멈춘 것으로 보고 실패로 바꿔요.
-서버가 분석 도중 재시작되면 작업을 이어 할 곳이 없어서, 그대로 두면 방이 영원히 analyzing에 머물러요.
+워커를 여러 대 띄워도 작업 하나는 한 워커만 가져가요. 줄에서 고를 때 다른 워커가 잡고 있는 줄은 건너뛰고
+(PostgreSQL SELECT ... FOR UPDATE SKIP LOCKED), 상태를 queued → processing으로 바꾸는 UPDATE가 성공한 워커만 돌려요.
+
+멈춘 작업은 실패로 바꿔요. 대기 시간과 분석 시간을 따로 재서, 줄이 길어도 기다리는 동안은 실패하지 않아요.
 따로 도는 감시 프로그램 없이, 방이나 작업을 조회할 때와 다시 시도, 다시 고르기를 누를 때 확인해요(expire_stale_analysis).
 
-    queued/processing 이 10분 넘음 → failed(analysis_timeout, retryable) → 방 analysis_failed → 「다시 시도」, 「다시 고르기」
+    processing 이 ANALYSIS_TIMEOUT_SECONDS(기본 10분) 넘음       → failed(analysis_timeout, retryable)
+    queued     가 ANALYSIS_QUEUE_TIMEOUT_SECONDS(기본 1시간) 넘음 → failed(analysis_timeout, retryable)
+                                                                  → 방 analysis_failed → 「다시 시도」, 「다시 고르기」
 
 분석 대상 기간: 설정 TARGET_YEAR(기본 2026)의 1월 1일~12월 31일(한국 시각)에 찍은 사진만 써요.
 기간 밖 사진과 촬영 시각을 모르는 사진은 분석에서 빼요(in_target_year).
@@ -38,7 +44,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import combinations
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -169,10 +175,11 @@ def _finish_room(session: Session, job: Job, room_status: str) -> None:
         room.status = room_status
 
 
-def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int) -> bool:
-    """방의 분석 작업이 timeout_seconds 넘게 끝나지 않았으면 실패로 바꿔요. 바꿨으면 True(커밋은 부른 쪽에서).
+def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, queue_timeout_seconds: int) -> bool:
+    """방의 분석 작업이 멈췄으면 실패로 바꿔요. 바꿨으면 True(커밋은 부른 쪽에서).
 
-    방 줄을 잠근(with_for_update) 상태에서 불러요. 시작 시각이 있으면 시작부터, 없으면(대기 중) 만든 때부터 재요.
+    방 줄을 잠근(with_for_update) 상태에서 불러요.
+    분석 중(processing)이면 시작부터 timeout_seconds, 대기 중(queued)이면 만든 때부터 queue_timeout_seconds로 재요.
     """
     if room.status != "analyzing" or room.job_id is None:
         return False
@@ -180,14 +187,17 @@ def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int) ->
     if job is not None and job.status == "succeeded":
         return False
     if job is not None and job.status != "failed":  # 실패한 작업인데 방만 analyzing으로 남은 경우는 바로 맞춰요.
-        since = as_utc(job.started_at or job.created_at)
-        if utc_now() - since < timedelta(seconds=timeout_seconds):
+        if job.status == "processing" and job.started_at is not None:
+            since, limit, what = as_utc(job.started_at), timeout_seconds, "분석이"
+        else:
+            since, limit, what = as_utc(job.created_at), queue_timeout_seconds, "줄에서"
+        if utc_now() - since < timedelta(seconds=limit):
             return False
         job.status = "failed"
         job.error_code = "analysis_timeout"
         job.error_retryable = True
         job.finished_at = utc_now()
-        logger.warning("분석 작업 %s가 %d초 넘게 끝나지 않아 실패로 바꿨어요", job.id, timeout_seconds)
+        logger.warning("분석 작업 %s가 %s %d초 넘게 멈춰 실패로 바꿨어요", job.id, what, limit)
     room.status = "analysis_failed"
     return True
 
@@ -198,17 +208,52 @@ def _still_mine(session: Session, job: Job) -> bool:
     return job.status == "processing"
 
 
-def run_fake_analysis(make_session: Callable[[], Session], job_id: str, target_year: int | None = None) -> None:
-    """target_year를 안 주면 설정값(TARGET_YEAR)을 써요."""
+def claim_job(session: Session, job_id: str) -> bool:
+    """작업을 queued → processing으로 바꾸고 커밋해요. 이 UPDATE가 성공한 쪽만 작업을 돌려요.
+
+    다른 워커나 API 서버가 먼저 가져갔거나 이미 끝난 작업이면 False.
+    """
+    claimed = session.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "queued")
+        .values(status="processing", started_at=utc_now())
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    session.commit()
+    return claimed == 1
+
+
+def claim_next_job(session: Session, kinds: tuple[str, ...] = ("linking",)) -> str | None:
+    """줄에서 가장 오래 기다린 작업 하나를 가져와요. 가져온 작업 ID, 없으면 None.
+
+    다른 워커가 고르는 중인 줄은 건너뛰어요(SKIP LOCKED, SQLite 테스트에서는 무시돼요).
+    실제로 하나만 가져가는 건 claim_job의 조건부 UPDATE가 보장해요.
+    """
+    waiting = session.scalars(
+        select(Job.id)
+        .where(Job.status == "queued", Job.kind.in_(kinds))
+        .order_by(Job.created_at, Job.id)
+        .limit(5)
+        .with_for_update(skip_locked=True)
+    ).all()
+    for job_id in waiting:
+        if claim_job(session, job_id):
+            return job_id
+    session.rollback()  # 잡아 둔 줄의 잠금을 풀어요.
+    return None
+
+
+def run_analysis(make_session: Callable[[], Session], job_id: str, target_year: int | None = None) -> None:
+    """이미 가져온(processing) 작업을 돌려요. 워커와 inline 모드가 같이 써요.
+
+    target_year를 안 주면 설정값(TARGET_YEAR)을 써요.
+    """
     if target_year is None:
         target_year = get_settings().target_year
     with make_session() as session:
-        job = session.get(Job, job_id, with_for_update=True)
-        if job is None or job.status != "queued":  # 이미 누가 시작했거나 끝난 작업
+        job = session.get(Job, job_id)
+        if job is None or job.status != "processing":  # 그사이 시간 초과로 실패 처리된 작업
             return
-        job.status = "processing"
-        job.started_at = utc_now()
-        session.commit()
 
         try:
             rows = session.execute(
@@ -247,3 +292,11 @@ def run_fake_analysis(make_session: Callable[[], Session], job_id: str, target_y
             job.finished_at = utc_now()
             _finish_room(session, job, "analysis_failed")
             session.commit()
+
+
+def run_fake_analysis(make_session: Callable[[], Session], job_id: str, target_year: int | None = None) -> None:
+    """inline 모드: 작업 하나를 가져와 바로 돌려요(API 서버가 응답 뒤에 불러요). 이미 누가 가져갔으면 아무것도 안 해요."""
+    with make_session() as session:
+        if not claim_job(session, job_id):
+            return
+    run_analysis(make_session, job_id, target_year)

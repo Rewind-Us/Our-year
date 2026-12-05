@@ -1,7 +1,8 @@
 """멈춘 분석 정리 테스트(KAN-41, 사용자 흐름 점검 M1).
 
-서버가 분석 도중 재시작되면 작업이 queued나 processing으로 남고 방은 analyzing에서 멈춰요.
-10분(ANALYSIS_TIMEOUT_SECONDS)이 넘으면 방이나 작업을 조회할 때 실패로 바꿔서, 「다시 시도」와 「다시 고르기」를 쓸 수 있게 해요.
+워커가 분석 도중 꺼지거나 아예 돌지 않으면 작업이 queued나 processing으로 남고 방은 analyzing에서 멈춰요.
+분석 중(processing)은 10분(ANALYSIS_TIMEOUT_SECONDS), 대기 중(queued)은 1시간(ANALYSIS_QUEUE_TIMEOUT_SECONDS)이 넘으면
+방이나 작업을 조회할 때 실패로 바꿔서, 「다시 시도」와 「다시 고르기」를 쓸 수 있게 해요(KAN-43에서 대기 시간을 따로 재도록 바꿈).
 """
 
 from datetime import timedelta
@@ -52,7 +53,7 @@ def test_stale_job_fails_when_room_is_read(client, full_room, wookyung, minji, s
 
 def test_stale_job_fails_when_job_is_read(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
     job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
-    age(db_sessionmaker, job_id, minutes=11)
+    age(db_sessionmaker, job_id, minutes=61)  # 워커가 1시간 넘게 가져가지 않은 작업
 
     assert client.get(f"/jobs/{job_id}", headers=minji).json()["status"] == "failed"
     assert read_room(client, wookyung, full_room)["status"] == "analysis_failed"
@@ -61,7 +62,7 @@ def test_stale_job_fails_when_job_is_read(client, full_room, wookyung, minji, st
 def test_retry_on_stuck_room_makes_new_job(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
     """방을 다시 불러오지 않고 바로 「다시 시도」를 눌러도 새 작업이 돌아요."""
     job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
-    age(db_sessionmaker, job_id, minutes=11)
+    age(db_sessionmaker, job_id, minutes=61)
 
     response = retry(client, wookyung, full_room)
 
@@ -73,13 +74,23 @@ def test_retry_on_stuck_room_makes_new_job(client, full_room, wookyung, minji, s
 
 def test_reselect_on_stuck_room(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
     job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
-    age(db_sessionmaker, job_id, minutes=11)
+    age(db_sessionmaker, job_id, minutes=11, started=True)
 
     response = reselect(client, minji, full_room)
 
     assert response.status_code == 200
     assert response.json()["status"] == "awaiting_submission"
     assert response.json()["round"] == 2
+
+
+def test_long_queue_wait_is_not_a_timeout(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):
+    """방이 몰려 줄에서 30분 기다린 작업은 분석 시간 10분을 넘겼어도 실패하지 않아요(KAN-43)."""
+    job_id = stuck(client, full_room, wookyung, minji, monkeypatch)
+    age(db_sessionmaker, job_id, minutes=30)
+
+    assert read_room(client, wookyung, full_room)["status"] == "analyzing"
+    assert client.get(f"/jobs/{job_id}", headers=minji).json()["status"] == "queued"
+    assert reselect(client, minji, full_room).status_code == 409
 
 
 def test_recent_job_still_blocks_reselect(client, full_room, wookyung, minji, storage, monkeypatch, db_sessionmaker):

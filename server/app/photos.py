@@ -6,7 +6,7 @@
     우경: POST /rooms/{id}/submit       photo_ids 제출 → 우경 submitted, 방은 그대로 awaiting_submission
     민지: POST /rooms/{id}/photos  ×N
     민지: POST /rooms/{id}/submit       두 번째 제출 → 작업 하나 생성, 방 analyzing, 응답에 job_id
-    서버: (응답 뒤) 가짜 분석 → 방 reviewing 또는 no_candidates (app/analysis.py)
+    서버: 분석(워커 또는 응답 뒤 API 서버) → 방 reviewing 또는 no_candidates (app/worker.py, app/analysis.py)
     둘 다: GET /jobs/{job_id}, GET /rooms/{id}
 
     분석 실패(analysis_failed)   POST /rooms/{id}/analysis/retry  같은 사진으로 새 작업, 방 analyzing
@@ -299,6 +299,17 @@ def _delete_quietly(storage: PhotoStorage, path: str) -> None:
         pass  # 남은 파일은 DB에 없는 파일이라 앱에서 보이지 않아요.
 
 
+def _schedule_analysis(
+    background_tasks: BackgroundTasks, make_session: sessionmaker[Session], job_id: str, settings: Settings
+) -> None:
+    """작업은 이미 jobs에 queued로 들어가 있어요. worker 모드면 분석 워커가 가져가니 할 일이 없어요(KAN-43).
+
+    inline 모드(워커 배포 전 기본값)에서만 응답을 보낸 뒤 이 프로세스에서 바로 돌려요.
+    """
+    if settings.analysis_runner == "inline":
+        background_tasks.add_task(run_fake_analysis, make_session, job_id, settings.target_year)
+
+
 @router.post("/rooms/{room_id}/submit", response_model=RoomResponse)
 def submit_photos(
     room_id: uuid.UUID,
@@ -368,8 +379,8 @@ def submit_photos(
 
     session.commit()
     if new_job_id is not None:
-        # 응답을 보낸 뒤 돌아요. 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
-        background_tasks.add_task(run_fake_analysis, make_session, new_job_id, settings.target_year)
+        # 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
+        _schedule_analysis(background_tasks, make_session, new_job_id, settings)
     return _build_room(session, room, user.id)
 
 
@@ -390,7 +401,7 @@ def retry_analysis(
     분석이 너무 오래 멈춰 있던 방도 먼저 analysis_failed로 바꾼 뒤 새 작업을 만들어요.
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
-    expire_stale_analysis(session, room, settings.analysis_timeout_seconds)
+    expire_stale_analysis(session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds)
     if room.status == "analyzing":
         # 두 사람이 거의 동시에 누르거나 네트워크 오류 뒤 다시 보낸 경우. 이미 돌고 있는 작업을 그대로 돌려줘요.
         return _build_room(session, room, user.id)
@@ -403,7 +414,7 @@ def retry_analysis(
     room.status = "analyzing"
     room.job_id = new_job_id
     session.commit()
-    background_tasks.add_task(run_fake_analysis, make_session, new_job_id, settings.target_year)
+    _schedule_analysis(background_tasks, make_session, new_job_id, settings)
     return _build_room(session, room, user.id)
 
 
@@ -417,7 +428,8 @@ def reselect_photos(
     다시 낸 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차 후보와 답은 쓰지 않아요.
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
-    expire_stale_analysis(session, room, settings.analysis_timeout_seconds)  # 멈춘 분석이면 analysis_failed로
+    # 멈춘 분석이면 analysis_failed로
+    expire_stale_analysis(session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds)
     mine = session.get(Submission, (room.id, user.id))
     if room.status == "awaiting_submission" and mine is None:
         # 이미 다시 고르는 중이에요(네트워크 오류 뒤 다시 보낸 경우 등). 회차를 또 올리지 않아요.

@@ -12,6 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401  테이블 모델을 Base에 등록해요.
 from app.auth import TokenVerifier, get_token_verifier
+from app.config import get_settings
 from app.db import Base, get_sessionmaker
 from app.main import app
 from app.storage import MemoryPhotoStorage, get_photo_storage
@@ -29,6 +30,18 @@ def db_sessionmaker():
     Base.metadata.create_all(engine)
     yield sessionmaker(bind=engine, expire_on_commit=False)
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def analyze_inline(monkeypatch):
+    """흐름 테스트는 워커 없이 API 서버가 응답 뒤 바로 분석하게 해요(ANALYSIS_RUNNER=inline, .env 값과 상관없이).
+
+    워커로 처리하는 흐름은 tests/test_worker.py가 ANALYSIS_RUNNER=worker로 따로 확인해요.
+    """
+    monkeypatch.setenv("ANALYSIS_RUNNER", "inline")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)
