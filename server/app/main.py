@@ -4,13 +4,14 @@
 문서: http://127.0.0.1:8000/docs
 API: /health(app/main.py), /me와 /me/consents(app/me.py), /rooms와 /invites(app/rooms.py),
      사진 올리기와 제출(app/photos.py), /jobs(app/jobs.py),
-     후보, 공개 승인, 같은 순간 확인, 회고, 미리보기(app/candidates.py)
+     후보, 공개 승인, 같은 순간 확인, 회고, 미리보기(app/candidates.py),
+     방 나가기와 계정 삭제(app/closing.py), 푸시 토큰과 알림(app/push.py)
 오류 응답 모양: app/errors.py
 """
 
 from fastapi import FastAPI
 
-from app import candidates, jobs, me, photos, rooms
+from app import candidates, closing, jobs, me, photos, push, rooms
 from app.config import get_settings
 from app.errors import install_error_handlers
 
@@ -22,6 +23,8 @@ app.include_router(rooms.router)
 app.include_router(photos.router)
 app.include_router(jobs.router)
 app.include_router(candidates.router)
+app.include_router(closing.router)
+app.include_router(push.router)
 install_error_handlers(app)
 
 

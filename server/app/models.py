@@ -20,6 +20,9 @@
 - candidate_photos: 후보에 들어간 사진 한 장당 한 줄. 두 사람의 사진이 섞여 있어요.
 - candidate_responses: 후보마다 참여자 한 명당 한 줄. 공개 여부(visibility)와 같은 순간 답(confirmation)을 적어요.
   후보 상태(candidate_status)는 따로 저장하지 않고 이 두 칸에서 계산해요(app/candidates.py).
+- push_tokens: 휴대폰 한 대의 푸시 토큰(Expo push token)당 한 줄(KAN-48). 한 사람이 휴대폰 여러 대를 쓰면 여러 줄이에요.
+- room_closures: 친구가 나가거나 계정을 지워 방이 닫혔을 때, 남은 사람 한 명당 한 줄(KAN-48).
+  방과 사진은 모두 지우고 "이 방은 친구가 떠나서 닫혔다"는 사실만 남겨요. 떠난 사람이 누군지는 적지 않아요.
 
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
 """
@@ -315,3 +318,43 @@ class CandidateResponse(Base):
     # 같은 순간이 맞는지. pending, same_moment, different_moment
     confirmation: Mapped[str] = mapped_column(String(20), default="pending")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+# --- 푸시 알림과 방 닫힘 (KAN-48) ---
+
+PUSH_PLATFORMS = ("ios", "android")
+PUSH_TOKEN_MAX_LENGTH = 200
+# 방이 닫힌 까닭. left: 친구가 방 나가기, account_deleted: 친구가 계정 삭제
+CLOSURE_REASONS = ("left", "account_deleted")
+
+
+class PushToken(Base):
+    __tablename__ = "push_tokens"
+    __table_args__ = (
+        CheckConstraint(_in("platform", PUSH_PLATFORMS), name="push_tokens_platform_check"),
+        Index("push_tokens_user_idx", "user_id"),
+    )
+
+    # 휴대폰 한 대의 토큰. 같은 휴대폰에서 다른 계정으로 로그인하면 줄의 주인(user_id)만 바뀌어요.
+    token: Mapped[str] = mapped_column(String(PUSH_TOKEN_MAX_LENGTH), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    platform: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RoomClosure(Base):
+    __tablename__ = "room_closures"
+    __table_args__ = (
+        CheckConstraint(_in("reason", CLOSURE_REASONS), name="room_closures_reason_check"),
+        Index("room_closures_user_idx", "user_id"),
+    )
+
+    # 방 줄은 이미 지워져서 rooms를 가리키지 않아요(외래 키 없음).
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    # 남은 사람. 이 사람이 나중에 계정을 지우면 이 줄도 같이 지워져요.
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    reason: Mapped[str] = mapped_column(String(20))
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
