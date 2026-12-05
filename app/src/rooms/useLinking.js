@@ -12,6 +12,7 @@ export function useLinking(roomId, { tickMs } = {}) {
   const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
+    if (!roomId) return null;
     const [r, d] = await Promise.all([getRoom(roomId).catch(() => null), getLinking(roomId)]);
     setRoom(r);
     setData(d);
@@ -39,7 +40,7 @@ export function useLinking(roomId, { tickMs } = {}) {
     data,
     setData,
     now,
-    loaded,
+    loaded: loaded || !roomId,
     reload,
     myName: me?.nickname || '나',
     friendName: friend?.nickname || '친구',

@@ -51,7 +51,7 @@ export default function RecapScreen({ navigation, route }) {
         ))}
       </ScrollView>
       <View style={styles.footer}>
-        <Button label="▶  이어북 보기" onPress={() => navigation.navigate('Yearbook', { roomId })} />
+        <Button label="이어북 만들기" onPress={() => navigation.navigate('Yearbook', { roomId })} />
       </View>
     </SafeAreaView>
   );

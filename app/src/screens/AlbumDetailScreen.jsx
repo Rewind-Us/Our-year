@@ -43,11 +43,11 @@ export default function AlbumDetailScreen({ navigation, route }) {
           <Text style={styles.membersText}>{names.join(', ')}, {names.length}명</Text>
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel={`${year} 이어북 재생`} onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${year}년 이어북 만들기`} onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook}>
           <View style={styles.yearbookThumb}><Text style={styles.yearbookPlay}>▶</Text></View>
           <View style={styles.yearbookText}>
-            <Text style={styles.yearbookTitle}>{year} 이어북</Text>
-            <Text style={styles.yearbookSub}>같이 보낸 순간 {moments.length}개를 이어 봐요</Text>
+            <Text style={styles.yearbookTitle}>이어북 만들기</Text>
+            <Text style={styles.yearbookSub}>올해 사진에서 달마다 한 장을 골라요</Text>
           </View>
           <Text style={styles.chevron}>›</Text>
         </Pressable>

@@ -17,6 +17,7 @@ export default function Screen({
   children,
   footer,
   scroll = true,
+  backgroundColor,
 }) {
   const showHeader = Boolean(headerTitle || onBack || onClose || headerRight);
   const heading = (
@@ -27,7 +28,7 @@ export default function Screen({
     </>
   );
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, backgroundColor && { backgroundColor }]} edges={['top', 'bottom']}>
       {showHeader ? <Header title={headerTitle} onBack={onBack} onClose={onClose} right={headerRight} /> : null}
       {scroll ? (
         <ScrollView contentContainerStyle={[styles.content, !showHeader && styles.noHeader]} keyboardShouldPersistTaps="handled">
