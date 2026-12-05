@@ -9,7 +9,7 @@ import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
 import { fillYearbookMonths } from '../photos/yearbookPicking';
 import { yearbookPhotos } from '../photos/yearbookPhotos';
-import { myPhoto, recapItems } from '../rooms/linkingMock';
+import { myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
 
@@ -29,7 +29,7 @@ const emptyMessages = {
 
 export default function YearbookScreen({ navigation, route }) {
   const { roomId } = route.params ?? {};
-  const { data, now, loaded, myName, friendName } = useLinking(roomId);
+  const { data, now, loaded, myName, friendName } = useLinking(roomId, { poll: true });
   const { loadScorer, modelView } = useYearbookScorer();
   const year = new Date().getFullYear();
   const [album, setAlbum] = useState({});

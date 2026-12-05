@@ -1,8 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
-import { formatWhen, myPhoto, partnerConfirmDone, recapItems, sharedCandidates } from '../rooms/linkingMock';
+import { friendPhoto, formatWhen, myPhoto, partnerConfirmDone, recapItems, sharedCandidates } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius } from '../theme';
 
@@ -12,7 +13,12 @@ const LABEL = { same_moment: '맞아요', different_moment: '아니에요' };
 
 export default function WaitConfirmScreen({ navigation, route }) {
   const { roomId } = route.params;
-  const { data, now, friendName } = useLinking(roomId, { tickMs: 1000 });
+  const { data, now, friendName } = useLinking(roomId, { tickMs: 1000, poll: true });
+
+  const stage = data?.status;
+  useEffect(() => {
+    if (stage === 'no_candidates') navigation.replace('Empty', { roomId });
+  }, [navigation, roomId, stage]);
 
   const rows = sharedCandidates(data, now).filter((c) => c.viewer_confirmation === 'same_moment');
   const done = data ? partnerConfirmDone(data, now) : false;
@@ -33,7 +39,7 @@ export default function WaitConfirmScreen({ navigation, route }) {
             <View key={c.candidate_id} style={[styles.row, i < rows.length - 1 && styles.rowLine]}>
               <View style={styles.thumbs}>
                 <PhotoBox uri={myPhoto(c).preview_url} radius={0} style={[styles.thumb, styles.thumbLeft]} />
-                <PhotoBox radius={0} style={[styles.thumb, styles.thumbRight]} />
+                <PhotoBox uri={friendPhoto(c)?.preview_url} radius={0} style={[styles.thumb, styles.thumbRight]} />
               </View>
               <View style={styles.info}>
                 <Text style={styles.when}>{formatWhen(myPhoto(c).captured_at)}</Text>

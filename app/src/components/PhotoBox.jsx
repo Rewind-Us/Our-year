@@ -7,7 +7,7 @@ export default function PhotoBox({ uri, style, label, radius = 18 }) {
   return (
     <View style={[styles.box, { borderRadius: radius }, style]}>
       {uri ? (
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        <Image source={typeof uri === 'string' ? { uri } : uri} cachePolicy={typeof uri === 'string' ? 'disk' : 'none'} style={StyleSheet.absoluteFill} contentFit="cover" />
       ) : label ? (
         <Text style={styles.label}>{label}</Text>
       ) : null}

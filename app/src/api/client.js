@@ -11,6 +11,11 @@ export function setTokenProvider(provider) {
   tokenProvider = provider;
 }
 
+export async function getAuthorizationHeaders() {
+  const token = await tokenProvider();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export class ApiError extends Error {
   constructor({ status, code, message, body }) {
     super(message || code || `HTTP ${status}`);
@@ -37,10 +42,7 @@ export async function request(path, { method = 'GET', body, auth = true, signal 
   const headers = { Accept: 'application/json' };
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
-  if (auth) {
-    const token = await tokenProvider();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
+  if (auth) Object.assign(headers, await getAuthorizationHeaders());
 
   if (DEMO_MODE) {
     const token = auth ? await tokenProvider() : null;
@@ -81,5 +83,6 @@ export async function request(path, { method = 'GET', body, auth = true, signal 
 export const api = {
   get: (path, options) => request(path, { ...options, method: 'GET' }),
   post: (path, body, options) => request(path, { ...options, method: 'POST', body }),
+  put: (path, body, options) => request(path, { ...options, method: 'PUT', body }),
   patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),
 };

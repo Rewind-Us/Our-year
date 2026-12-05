@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
-import { myPhoto, recapItems } from '../rooms/linkingMock';
+import { friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
@@ -22,7 +22,7 @@ const TARGETS = [
 
 export default function ExportScreen({ navigation, route }) {
   const { roomId, from = 'yearbook', momentId } = route.params;
-  const { data, now, myName, friendName } = useLinking(roomId);
+  const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const [format, setFormat] = useState(from === 'yearbook' ? 'video' : 'image');
   const [saved, setSaved] = useState('');
   const cardRef = useRef(null);
@@ -100,7 +100,7 @@ export default function ExportScreen({ navigation, route }) {
               <Text style={styles.cardTitle}>{title}</Text>
               <View style={styles.pair}>
                 <PhotoBox uri={moment ? myPhoto(moment).preview_url : null} radius={12} style={styles.pairPhoto} />
-                <PhotoBox radius={12} style={styles.pairPhoto} label={`${friendName}의 사진`} />
+                <PhotoBox uri={moment ? friendPhoto(moment)?.preview_url : null} radius={12} style={styles.pairPhoto} label={`${friendName}의 사진`} />
               </View>
             </View>
           )}

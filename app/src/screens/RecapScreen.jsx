@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Button from '../components/Button';
 import Header from '../components/Header';
 import PhotoBox from '../components/PhotoBox';
-import { formatWhen, myPhoto, recapItems } from '../rooms/linkingMock';
+import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius, space } from '../theme';
 
@@ -11,7 +11,7 @@ import { color, radius, space } from '../theme';
 // 둘 다 「맞아요」한 순간을 두 사람의 시선으로 나란히 보여 줘요.
 export default function RecapScreen({ navigation, route }) {
   const { roomId } = route.params;
-  const { data, now, myName, friendName } = useLinking(roomId);
+  const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
 
@@ -30,7 +30,7 @@ export default function RecapScreen({ navigation, route }) {
           <View key={m.candidate_id} style={styles.card}>
             <View style={styles.pair}>
               <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
-              <PhotoBox label={`${friendName}의 사진`} style={styles.photo} />
+              <PhotoBox uri={friendPhoto(m)?.preview_url} label={`${friendName}의 사진`} style={styles.photo} />
             </View>
             <View style={styles.pair}>
               <Text style={styles.caption}>{myName}의 시선</Text>
