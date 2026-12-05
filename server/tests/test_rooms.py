@@ -6,69 +6,21 @@
 - 준호: 꽉 찬 방에 늦게 들어오려는 세 번째 사람
 
 로그인 토큰과 메모리 DB는 test_me.py, conftest.py와 같은 방식이에요.
+client, wookyung, minji, junho, room 준비물은 conftest.py에 있어요(test_photos.py도 같이 써요).
 """
 
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.auth import TokenVerifier, get_token_verifier
 from app.config import Settings, get_settings
 from app.main import app
 from app.models import RoomMember
 from app.rooms import INVITE_CODE_ALPHABET, display_invite_code, normalize_invite_code
-from tests.test_me import ISSUER, MINJI, SECRET, WOOKYUNG, consent_body, login_as
-
-JUNHO = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
-
-
-@pytest.fixture
-def client():
-    app.dependency_overrides[get_token_verifier] = lambda: TokenVerifier(issuer=ISSUER, jwt_secret=SECRET)
-    yield TestClient(app)
-    app.dependency_overrides.pop(get_token_verifier, None)
-
-
-def onboard(client, user_id: str, nickname: str) -> dict[str, str]:
-    """동의하고 닉네임을 정한 사용자의 헤더를 돌려줘요."""
-    headers = login_as(user_id)
-    assert client.post("/me/consents", headers=headers, json=consent_body()).status_code == 201
-    assert client.patch("/me", headers=headers, json={"nickname": nickname}).status_code == 200
-    return headers
-
-
-@pytest.fixture
-def wookyung(client):
-    return onboard(client, WOOKYUNG, "우경")
-
-
-@pytest.fixture
-def minji(client):
-    return onboard(client, MINJI, "민지")
-
-
-@pytest.fixture
-def junho(client):
-    return onboard(client, JUNHO, "준호")
-
-
-@pytest.fixture
-def room(client, wookyung):
-    response = client.post("/rooms", headers=wookyung)
-    assert response.status_code == 201
-    return response.json()
-
-
-def join(client, headers, room, code=None):
-    return client.post(
-        f"/rooms/{room['id']}/join",
-        headers=headers,
-        json={"invite_code": code or room["invite_code"]},
-    )
-
+from tests.helpers import JUNHO, join, onboard
+from tests.test_me import MINJI, WOOKYUNG, consent_body, login_as
 
 # --- 방 만들기 ---
 
@@ -247,7 +199,19 @@ def test_unknown_room(client, wookyung):
 
 
 def test_room_id_must_be_uuid(client, wookyung):
-    assert client.get("/rooms/not-a-uuid", headers=wookyung).status_code == 422
+    response = client.get("/rooms/not-a-uuid", headers=wookyung)
+    assert response.status_code == 422
+    # 입력 검사 오류도 계약의 오류 모양 {"detail": {"code", "message"}}이에요(KAN-39).
+    assert response.json()["detail"]["code"] == "validation_error"
+    assert response.json()["detail"]["fields"] == ["path.room_id"]
+
+
+def test_new_room_has_round_job_and_submission_status(client, room, minji):
+    """계약의 방 응답 필드: round 1, job_id null, 모두 아직 안 냄(pending)."""
+    assert room["round"] == 1
+    assert room["job_id"] is None
+    joined = join(client, minji, room).json()
+    assert [m["submission_status"] for m in joined["members"]] == ["pending", "pending"]
 
 
 # --- 초대 코드 모양 ---

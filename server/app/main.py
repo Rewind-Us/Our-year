@@ -2,19 +2,25 @@
 
 실행: uvicorn app.main:app --reload  (server/ 폴더에서)
 문서: http://127.0.0.1:8000/docs
-API: /health(app/main.py), /me와 /me/consents(app/me.py), /rooms와 /invites(app/rooms.py)
+API: /health(app/main.py), /me와 /me/consents(app/me.py), /rooms와 /invites(app/rooms.py),
+     사진 올리기와 제출(app/photos.py), /jobs(app/jobs.py)
+오류 응답 모양: app/errors.py
 """
 
 from fastapi import FastAPI
 
-from app import me, rooms
+from app import jobs, me, photos, rooms
 from app.config import get_settings
+from app.errors import install_error_handlers
 
 settings = get_settings()
 
 app = FastAPI(title="올해 우리는 API", version="0.1.0")
 app.include_router(me.router)
 app.include_router(rooms.router)
+app.include_router(photos.router)
+app.include_router(jobs.router)
+install_error_handlers(app)
 
 
 @app.get("/health")

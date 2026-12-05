@@ -9,6 +9,8 @@
     민지: POST /rooms/{id}/join          → 민지는 2번 자리. 방이 꽉 찼어요.
     둘 다: GET /rooms/{id}               → 참여자 두 명과 방 상태.
 
+그 뒤 사진 올리기와 제출은 app/photos.py, 분석 작업 조회는 app/jobs.py에 있어요.
+
 방을 만들거나 들어가려면 약관 동의와 닉네임을 먼저 마쳐야 해요(GET /me의 두 값이 false).
 사진 분석 동의는 방마다 사진 제출 API에서 받아요.
 """
@@ -16,7 +18,7 @@
 import secrets
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -28,7 +30,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.me import onboarding_state
-from app.models import INVITE_CODE_LENGTH, Profile, Room, RoomMember
+from app.models import INVITE_CODE_LENGTH, Profile, Room, RoomMember, Submission
 
 # 헷갈리는 글자(0과 O, 1과 I와 L)를 뺀 31글자. 8자리면 경우의 수가 약 8,500억 개라 맞혀서 들어오기 어려워요.
 INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -69,15 +71,18 @@ class MemberState(BaseModel):
     nickname: str | None
     seat: int = Field(description="1은 방을 만든 사람, 2부터는 들어온 순서")
     is_me: bool
+    submission_status: Literal["pending", "submitted"] = Field(description="pending은 아직 안 냄, submitted는 냄")
     joined_at: datetime
 
 
 class RoomResponse(BaseModel):
     id: str
-    status: str
+    status: str = Field(description="awaiting_submission, analyzing, reviewing, recap_ready, no_candidates, analysis_failed")
     invite_code: str
     capacity: int
     viewer_id: str
+    round: int = Field(description="다시 고르기를 할 때마다 1씩 늘어요. 처음은 1")
+    job_id: str | None = Field(description="이번 회차의 분석 작업. 두 사람이 모두 제출하기 전에는 null")
     members: list[MemberState]
     created_at: datetime
 
@@ -100,6 +105,15 @@ class JoinRequest(BaseModel):
 
 def _error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+
+def _room_not_found() -> HTTPException:
+    return _error(status.HTTP_404_NOT_FOUND, "room_not_found", "방을 찾을 수 없어요.")
+
+
+def _not_room_member() -> HTTPException:
+    # 계약 문서(docs/linking-api.md)는 not_a_member라고 적었지만, 이미 앱이 not_room_member를 써서 그대로 둬요.
+    return _error(status.HTTP_403_FORBIDDEN, "not_room_member", "이 방에 참여한 사람만 볼 수 있어요.")
 
 
 def _invite_not_found() -> HTTPException:
@@ -144,19 +158,27 @@ def _is_member(session: Session, room_id: str, user_id: str) -> bool:
     return session.get(RoomMember, (room_id, user_id)) is not None
 
 
+def _submitted_user_ids(session: Session, room_id: str) -> set[str]:
+    return set(session.scalars(select(Submission.user_id).where(Submission.room_id == room_id)))
+
+
 def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
+    submitted = _submitted_user_ids(session, room.id)
     return RoomResponse(
         id=room.id,
         status=room.status,
         invite_code=display_invite_code(room.invite_code),
         capacity=room.capacity,
         viewer_id=viewer_id,
+        round=room.round,
+        job_id=room.job_id,
         members=[
             MemberState(
                 user_id=member.user_id,
                 nickname=profile.nickname if profile else None,
                 seat=member.seat,
                 is_me=member.user_id == viewer_id,
+                submission_status="submitted" if member.user_id in submitted else "pending",
                 joined_at=member.joined_at,
             )
             for member, profile in _members(session, room.id)
@@ -184,6 +206,7 @@ def create_room(user: CurrentUserDep, session: SessionDep, settings: SettingsDep
             created_by=user.id,
             status="awaiting_submission",
             capacity=settings.room_capacity,
+            round=1,
         )
         session.add(room)
         try:
@@ -253,11 +276,7 @@ def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep) -> 
     """방 정보. 방에 들어간 두 사람만 볼 수 있어요."""
     room = session.get(Room, str(room_id))
     if room is None:
-        raise _error(status.HTTP_404_NOT_FOUND, "room_not_found", "방을 찾을 수 없어요.")
+        raise _room_not_found()
     if not _is_member(session, room.id, user.id):
-        raise _error(
-            status.HTTP_403_FORBIDDEN,
-            "not_room_member",
-            "이 방에 참여한 사람만 볼 수 있어요.",
-        )
+        raise _not_room_member()
     return _build_room(session, room, user.id)
