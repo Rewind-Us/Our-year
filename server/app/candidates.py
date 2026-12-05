@@ -1,6 +1,6 @@
 """공개 승인, 같은 순간 확인, 회고 API (KAN-41).
 
-분석이 끝나 방이 reviewing이 되면 후보(최대 3개)가 생겨요. 후보마다 두 사람이 차례로 정해요.
+분석이 끝나 방이 reviewing이 되면 후보(최대 24개)가 생겨요. 후보마다 두 사람이 차례로 정해요.
 
     1. 공개 승인   PUT /rooms/{id}/visibility                     내 사진을 친구에게 보여 줄지(approved / declined)
     2. 같은 순간   PUT /rooms/{id}/candidates/{cid}/confirmation  두 사람 모두 공개한 후보만. same_moment / different_moment

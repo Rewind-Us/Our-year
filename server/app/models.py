@@ -16,7 +16,7 @@
 - submission_photos: 제출에 들어간 사진 한 장당 한 줄.
 - analysis_consents: 사진 분석 동의 한 번당 한 줄(제출할 때). 지우거나 고치지 않고 쌓아요.
 - jobs: 분석 작업 하나당 한 줄. 두 사람이 모두 제출하면 방마다 회차(round)당 하나 생겨요.
-- candidates: 분석이 찾은 "같이 보낸 순간" 후보 하나당 한 줄. 회차마다 최대 3개(MAX_CANDIDATES)예요.
+- candidates: 분석이 찾은 "같이 보낸 순간" 후보 하나당 한 줄. 회차마다 최대 24개(MAX_CANDIDATES)예요.
 - candidate_photos: 후보에 들어간 사진 한 장당 한 줄. 두 사람의 사진이 섞여 있어요.
 - candidate_responses: 후보마다 참여자 한 명당 한 줄. 공개 여부(visibility)와 같은 순간 답(confirmation)을 적어요.
   후보 상태(candidate_status)는 따로 저장하지 않고 이 두 칸에서 계산해요(app/candidates.py).
@@ -92,8 +92,10 @@ JOB_STATUSES = ("queued", "processing", "succeeded", "failed")
 CLIENT_PHOTO_ID_MAX_LENGTH = 200
 VISIBILITY_VALUES = ("pending", "approved", "declined")
 CONFIRMATION_VALUES = ("pending", "same_moment", "different_moment")
-# 한 회차에 보여 주는 후보 수 상한(첫 베타 합의: 공동 순간 최대 3개)
-MAX_CANDIDATES = 3
+# 한 회차에 보여 주는 후보 수 상한. 처음엔 3개였는데, 달마다 같이 보낸 순간이 나오도록 24개로 늘렸어요(KAN-42, 12/5 결정).
+MAX_CANDIDATES = 24
+# 후보를 고를 때 달마다 먼저 챙기는 개수. 달마다 1등 → 달마다 2등 → 남는 자리는 점수 순(app/analysis.py pick_by_month).
+CANDIDATES_PER_MONTH = 2
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:

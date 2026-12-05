@@ -15,10 +15,11 @@
 - 같은 client_photo_id로 다시 올리면 새로 만들지 않고 처음 올린 사진을 돌려줘요(200). 새로 만들면 201.
 - 같은 photo_ids로 다시 제출하면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 already_submitted.
 - 두 사람이 거의 동시에 제출해도 방 줄을 잠그고(SELECT ... FOR UPDATE) 차례로 처리해서 작업은 하나만 생겨요.
-- 제출 한도는 설정값 PHOTO_LIMIT(기본 20), 올리기 한도는 PHOTO_UPLOAD_LIMIT(기본 60)예요.
+- 제출 한도는 설정값 PHOTO_LIMIT(기본 60), 올리기 한도는 PHOTO_UPLOAD_LIMIT(기본 120)예요(KAN-42).
   올리기 한도가 넉넉해서 올린 뒤 다른 사진으로 바꿔 골라도 돼요. 제출에 안 넣은 사진은 분석에 쓰지 않아요.
 - 제출할 때 사진 분석 동의(consent: true)를 받아 analysis_consents에 기록해요. 없거나 false면 422예요.
 - 위치 정보는 받지 않아요. 촬영 시각만 받고, 파일 안의 EXIF(GPS 등)는 저장 전에 지워요(app/image_meta.py).
+- 저장 전에 긴 변을 1280px(PHOTO_MAX_EDGE)까지 줄여요(app/image_resize.py, KAN-42).
 """
 
 import uuid
@@ -36,6 +37,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
 from app.image_meta import ImageMetadataError, strip_metadata
+from app.image_resize import shrink_image
 from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
     AnalysisConsent,
@@ -244,6 +246,9 @@ def upload_photo(
             "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요.",
         )
 
+    # 긴 변을 PHOTO_MAX_EDGE(기본 1280px)까지 줄이고, 회전 표시대로 돌려 다시 저장해요(app/image_resize.py).
+    # EXIF의 회전 표시를 읽어야 해서 메타데이터를 지우기 전에 해요.
+    data = shrink_image(data, content_type, settings.photo_max_edge)
     # 위치(GPS) 같은 숨은 정보를 지운 파일만 저장해요. 구조를 읽지 못하는 파일은 받지 않아요(app/image_meta.py).
     try:
         data = strip_metadata(data, content_type)
@@ -364,7 +369,7 @@ def submit_photos(
     session.commit()
     if new_job_id is not None:
         # 응답을 보낸 뒤 돌아요. 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
-        background_tasks.add_task(run_fake_analysis, make_session, new_job_id)
+        background_tasks.add_task(run_fake_analysis, make_session, new_job_id, settings.target_year)
     return _build_room(session, room, user.id)
 
 
@@ -398,7 +403,7 @@ def retry_analysis(
     room.status = "analyzing"
     room.job_id = new_job_id
     session.commit()
-    background_tasks.add_task(run_fake_analysis, make_session, new_job_id)
+    background_tasks.add_task(run_fake_analysis, make_session, new_job_id, settings.target_year)
     return _build_room(session, room, user.id)
 
 

@@ -12,10 +12,23 @@ run_fake_analysis를 불러요. 흐름은 진짜 분석과 같아요.
 
     queued/processing 이 10분 넘음 → failed(analysis_timeout, retryable) → 방 analysis_failed → 「다시 시도」, 「다시 고르기」
 
+분석 대상 기간: 설정 TARGET_YEAR(기본 2026)의 1월 1일~12월 31일(한국 시각)에 찍은 사진만 써요.
+기간 밖 사진과 촬영 시각을 모르는 사진은 분석에서 빼요(in_target_year).
+
 가짜 분석 규칙: 제출한 사진을 촬영 시각 순으로 늘어놓고, 앞 사진과 30분 안쪽이면 같은 묶음으로 이어요.
-서로 다른 두 사람 이상의 사진이 든 묶음이 후보예요. 두 사람 사진의 시각 차이가 가장 작은 묶음부터 최대 3개(MAX_CANDIDATES)를 골라요.
+서로 다른 두 사람 이상의 사진이 든 묶음이 후보예요. 두 사람 사진의 시각 차이가 작을수록 좋은 후보예요.
+
+후보 고르기(pick_by_month): 최대 24개(MAX_CANDIDATES). 한 달에 몰리지 않고 한 해가 고루 나오게 골라요.
+
+    1차  달마다 가장 좋은 후보 1개씩
+    2차  달마다 두 번째로 좋은 후보 1개씩 (CANDIDATES_PER_MONTH = 2)
+    3차  남는 자리는 달과 상관없이 좋은 순서로
+    (한 차례 안에서 자리가 모자라면 좋은 후보부터 들어가요)
+
+    예) 3월 후보 5개, 7월 1개, 12월 2개 → 1차 3월①, 7월①, 12월① → 2차 3월②, 12월② → 3차 3월③④⑤
+
 사진 내용은 보지 않아요. MegaLoc 모델(ml/linking/v1)을 붙이는 작업(묶음 D)에서 find_fake_candidates만
-진짜 분석으로 바꾸면 돼요. 후보를 저장하는 save_candidates와 방 상태 바꾸기는 그대로 써요.
+진짜 분석으로 바꾸면 돼요. 기간 거르기, 후보 고르기(pick_by_month), 저장(save_candidates)과 방 상태 바꾸기는 그대로 써요.
 """
 
 import logging
@@ -28,7 +41,9 @@ from itertools import combinations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import (
+    CANDIDATES_PER_MONTH,
     MAX_CANDIDATES,
     Candidate,
     CandidatePhoto,
@@ -71,8 +86,28 @@ def as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+def in_target_year(photo: SubmittedPhoto, target_year: int) -> bool:
+    """한국 시각으로 target_year 1월 1일~12월 31일에 찍은 사진이면 True. 촬영 시각을 모르면 False."""
+    return photo.captured_at is not None and photo.captured_at.astimezone(EVENT_TIMEZONE).year == target_year
+
+
+def pick_by_month(
+    ranked: list[CandidateDraft], limit: int = MAX_CANDIDATES, per_month: int = CANDIDATES_PER_MONTH
+) -> list[CandidateDraft]:
+    """좋은 순서로 늘어선 후보(ranked)에서 달마다 per_month개를 먼저 챙기고, 남는 자리는 좋은 순서로 채워요."""
+    seen_in_month: dict[tuple[int, int], int] = {}
+    keyed = []
+    for rank, draft in enumerate(ranked):
+        month = (draft.event_date.year, draft.event_date.month)
+        turn = seen_in_month.get(month, 0)  # 이 달에서 몇 번째로 좋은 후보인지(0부터)
+        seen_in_month[month] = turn + 1
+        keyed.append(((min(turn, per_month), rank), draft))
+    keyed.sort(key=lambda item: item[0])
+    return [draft for _, draft in keyed[:limit]]
+
+
 def find_fake_candidates(photos: list[SubmittedPhoto]) -> list[CandidateDraft]:
-    """촬영 시각만 보고 후보를 찾아요. 시각을 모르는 사진은 쓰지 않아요."""
+    """촬영 시각만 보고 후보를 찾아요. 시각을 모르는 사진은 쓰지 않아요. 고르기는 pick_by_month가 해요."""
     timed = sorted((p for p in photos if p.captured_at is not None), key=lambda p: p.captured_at)
     groups: list[list[SubmittedPhoto]] = []
     for photo in timed:
@@ -101,8 +136,8 @@ def find_fake_candidates(photos: list[SubmittedPhoto]) -> list[CandidateDraft]:
                 ),
             )
         )
-    drafts.sort(key=lambda item: item[0])
-    return [draft for _, draft in drafts[:MAX_CANDIDATES]]
+    drafts.sort(key=lambda item: item[0])  # 시각 차이가 작은(좋은) 후보부터
+    return pick_by_month([draft for _, draft in drafts])
 
 
 def save_candidates(session: Session, job: Job, drafts: list[CandidateDraft]) -> None:
@@ -163,7 +198,10 @@ def _still_mine(session: Session, job: Job) -> bool:
     return job.status == "processing"
 
 
-def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
+def run_fake_analysis(make_session: Callable[[], Session], job_id: str, target_year: int | None = None) -> None:
+    """target_year를 안 주면 설정값(TARGET_YEAR)을 써요."""
+    if target_year is None:
+        target_year = get_settings().target_year
     with make_session() as session:
         job = session.get(Job, job_id, with_for_update=True)
         if job is None or job.status != "queued":  # 이미 누가 시작했거나 끝난 작업
@@ -183,7 +221,8 @@ def run_fake_analysis(make_session: Callable[[], Session], job_id: str) -> None:
                 for photo_id, user_id, captured_at in rows
             ]
 
-            drafts = find_fake_candidates(photos)
+            # 대상 기간(TARGET_YEAR) 밖에서 찍은 사진은 분석에서 빼요.
+            drafts = find_fake_candidates([p for p in photos if in_target_year(p, target_year)])
             if not _still_mine(session, job):
                 # 너무 오래 걸려 이미 실패로 바뀐 작업이에요. 늦게 나온 결과는 버려요(사용자는 다시 시도로 새 작업을 만들어요).
                 session.rollback()

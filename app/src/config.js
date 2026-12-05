@@ -24,6 +24,11 @@ export const NICKNAME_MAX_LENGTH = 12;
 // 약관 버전. 서버 app/me.py의 CURRENT_POLICY_VERSION과 같아야 해요.
 export const POLICY_VERSION = '2026-11';
 
-// 한 방에서 고를 수 있는 최대 사진 수. 0이면 제한 없이 올해 사진을 몇 장이든 골라요.
-// 분석 서버 부담 때문에 제한이 필요하면 숫자를 넣어요(예: 20).
-export const PHOTO_MAX_COUNT = 0;
+// 한 방에서 고를 수 있는 최대 사진 수. 서버 PHOTO_LIMIT(기본 60)와 같아야 해요(KAN-42). 0이면 제한 없이 골라요.
+export const PHOTO_MAX_COUNT = 60;
+
+// 사진을 고르는 연도. 서버 TARGET_YEAR(기본 2026)와 같아야 해요. 서버는 이 해 밖에서 찍은 사진을 분석하지 않아요(KAN-42).
+export const TARGET_YEAR = 2026;
+
+// 한 회차 후보(같이 보낸 순간) 최대 수. 서버 MAX_CANDIDATES와 같아요. 예시 흐름(rooms/linkingMock.js)이 써요.
+export const MAX_CANDIDATES = 24;
