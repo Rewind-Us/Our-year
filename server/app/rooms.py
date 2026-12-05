@@ -31,7 +31,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.me import onboarding_state
-from app.models import INVITE_CODE_LENGTH, Profile, Room, RoomMember, Submission
+from app.models import INVITE_CODE_LENGTH, Profile, Room, RoomClosure, RoomMember, Submission
 
 # 헷갈리는 글자(0과 O, 1과 I와 L)를 뺀 31글자. 8자리면 경우의 수가 약 8,500억 개라 맞혀서 들어오기 어려워요.
 INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -110,6 +110,22 @@ def _error(status_code: int, code: str, message: str) -> HTTPException:
 
 def _room_not_found() -> HTTPException:
     return _error(status.HTTP_404_NOT_FOUND, "room_not_found", "방을 찾을 수 없어요.")
+
+
+def missing_room(session: Session, room_id: str, user_id: str) -> HTTPException:
+    """방 줄이 없을 때의 오류. 내가 있던 방이 친구가 떠나 닫혔으면 410 room_closed, 아니면 404 room_not_found(KAN-48).
+
+    친구가 떠난 걸 푸시로 알리지 않고(12/5 우경 결정), 방을 열 때만 조용히 알려요.
+    앱은 room_closed를 받으면 "이 방은 더 이상 볼 수 없어요"를 짧게 보여 주고 목록에서 빼요.
+    reason은 left(방 나가기) 또는 account_deleted.
+    """
+    closure = session.get(RoomClosure, (room_id, user_id))
+    if closure is None:
+        return _room_not_found()
+    return HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail={"code": "room_closed", "message": "이 방은 더 이상 볼 수 없어요.", "reason": closure.reason},
+    )
 
 
 def _not_room_member() -> HTTPException:
@@ -318,7 +334,7 @@ def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, set
     """방 정보. 방에 들어간 두 사람만 볼 수 있어요. 분석이 너무 오래 멈춰 있으면 여기서 analysis_failed로 바꿔요."""
     room = session.get(Room, str(room_id))
     if room is None:
-        raise _room_not_found()
+        raise missing_room(session, str(room_id), user.id)
     if not _is_member(session, room.id, user.id):
         raise _not_room_member()
     expire_if_stale(session, room, settings)

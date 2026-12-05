@@ -11,10 +11,12 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401  테이블 모델을 Base에 등록해요.
+from app.account_services import FakeAppleRevoker, MemoryAuthAdmin, get_apple_revoker, get_auth_admin
 from app.auth import TokenVerifier, get_token_verifier
 from app.config import get_settings
 from app.db import Base, get_sessionmaker
 from app.main import app
+from app.push import MemoryPushSender, set_push_sender
 from app.storage import MemoryPhotoStorage, get_photo_storage
 from tests.helpers import JUNHO, join, onboard
 from tests.test_me import ISSUER, MINJI, SECRET, WOOKYUNG
@@ -102,3 +104,33 @@ def storage():
     app.dependency_overrides[get_photo_storage] = lambda: memory
     yield memory
     app.dependency_overrides.pop(get_photo_storage, None)
+
+
+# --- 푸시 알림, 계정 삭제용 바깥 서비스 (KAN-48, test_push.py, test_closing.py) ---
+
+
+@pytest.fixture(autouse=True)
+def push_sender():
+    """진짜 Expo 대신 보낸 알림을 모아 두는 가짜를 써요. 모든 테스트에 끼워서 실수로 바깥에 보내지 않게 해요."""
+    sender = MemoryPushSender()
+    set_push_sender(sender)
+    yield sender
+    set_push_sender(None)
+
+
+@pytest.fixture
+def auth_admin():
+    """Supabase 로그인 계정 지우기 대신 지운 ID만 모아요."""
+    admin = MemoryAuthAdmin()
+    app.dependency_overrides[get_auth_admin] = lambda: admin
+    yield admin
+    app.dependency_overrides.pop(get_auth_admin, None)
+
+
+@pytest.fixture
+def apple():
+    """Apple 연결 끊기 대신 받은 코드만 모아요."""
+    revoker = FakeAppleRevoker()
+    app.dependency_overrides[get_apple_revoker] = lambda: revoker
+    yield revoker
+    app.dependency_overrides.pop(get_apple_revoker, None)

@@ -27,14 +27,18 @@ server/
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
+│   ├── closing.py   # 방 나가기(POST /rooms/{id}/leave), 계정 삭제(DELETE /me) (KAN-48)
+│   ├── push.py      # 푸시 토큰 등록(/me/push-tokens)과 Expo로 알림 보내기 (KAN-48)
+│   ├── account_services.py # Supabase 로그인 계정 지우기, Apple 로그인 연결 끊기 (KAN-48)
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
-│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, jobs, candidates, candidate_photos, candidate_responses)
+│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, jobs, candidates, candidate_photos, candidate_responses, push_tokens, room_closures)
 │   └── config.py    # .env에서 설정 읽기
 ├── migrations/      # Supabase SQL Editor에서 실행할 테이블 SQL
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
 ├── .env.example     # 필요한 환경 변수 목록 (값은 비워 둠)
+├── Dockerfile       # 배포용 이미지 (KAN-48, 안내는 docs/deploy.md)
 ├── requirements.txt
 └── pytest.ini
 ```
@@ -288,6 +292,43 @@ GET /me
 | 회고가 아직 없음 | 409 `recap_not_ready` |
 | 같은 후보에 서로 다른 공개 값 | 422 `validation_error` |
 
+## 방 나가기와 계정 삭제 (`app/closing.py`, KAN-48)
+
+**2명 방은 누구든(방장이든 친구든) 방을 나가거나 계정을 지우면 방과 두 사람 사진(Storage 파일 포함), 후보, 회고 카드가 모두 지워져요.** 남은 사람에게 푸시는 보내지 않고(12/5 우경 결정), 그 방을 열면 410 `room_closed`("이 방은 더 이상 볼 수 없어요")를 받아요.
+
+```
+민지  POST /rooms/{id}/leave   200 {"room_id": "...", "closed": true}
+우경  GET  /rooms/{id}         410 {"detail": {"code": "room_closed", "reason": "left", ...}}
+민지  DELETE /me               200 {"deleted": true, "closed_rooms": 1, "apple_revoke": "not_apple_user"}
+```
+
+| 순서 | 하는 일 | 실패하면 |
+| --- | --- | --- |
+| 1 | (Apple 가입자) 앱이 보낸 `apple_authorization_code`로 Apple 로그인 연결 끊기 | 로그만 남기고 계속 |
+| 2 | 내가 들어간 방을 잠그고 방 안 사진 파일을 Storage에서 지우기 | 503 `storage_unavailable`, 아무것도 안 지워짐 |
+| 3 | 방에 딸린 줄 지우기, 남은 사람마다 `room_closures` 한 줄, 내 닉네임, 동의, 푸시 토큰 지우기 | |
+| 4 | Supabase 로그인 계정 지우기(관리자 API) | 503 `account_delete_failed`, 다시 부르면 이 단계만 |
+
+- DB cascade에 기대지 않고 코드가 직접 지워요. 그래서 `rooms.created_by`의 cascade(방장 계정이 지워질 때만 방이 지워지던 연결)가 혼자 동작할 일이 없어요.
+- 계정 삭제에는 `SUPABASE_SERVICE_ROLE_KEY`가 꼭 있어야 해요(없으면 아무것도 지우기 전에 503 `account_delete_not_configured`). Apple 연결 끊기는 `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`가 모두 있어야 하고, 없으면 건너뛰어요(`apple_revoke: not_configured`).
+- Apple 로그인 토큰도 이메일 로그인과 같은 방법으로 확인해요(같은 프로젝트 키, `aud`, `iss`). 토큰의 `app_metadata.provider`가 `apple`이면 Apple 가입자로 봐요(`app/auth.py`).
+
+## 푸시 알림 (`app/push.py`, KAN-48)
+
+앱(Expo)이 받은 `ExponentPushToken[...]`을 `POST /me/push-tokens`로 등록하면, 서버가 Expo 푸시 서비스로 알림을 보내요. Expo가 애플(APNs)에 전달해요. **애플 푸시 키(.p8)는 서버가 아니라 Expo(EAS)에 한 번 올려요**(`eas credentials`, 안내는 [docs/deploy.md](../docs/deploy.md)).
+
+| `data.type` | 보내는 때 | 받는 사람 |
+| --- | --- | --- |
+| `friend_submitted` | 친구가 사진을 제출함 | 방의 다른 사람 |
+| `analysis_finished` | 분석이 끝남(후보 있음, 없음, 실패) | 방의 모든 사람 |
+| `friend_reviewed` | 친구가 공개 여부와 같은 순간 확인을 모두 마침 | 방의 다른 사람 |
+| `recap_ready` | 회고 카드가 준비됨 | 마지막으로 답한 사람 말고 |
+
+- **DB에 저장(commit)된 뒤에만 보내요.** 요청이 실패하면 알림도 안 가요. 분석 워커(KAN-43)에서 분석이 끝나도 같은 방법으로 보내요.
+- 보내기는 별도 스레드에서 해서 API 응답이 늦어지지 않아요. Expo가 `DeviceNotRegistered`(앱 삭제)라고 하면 그 토큰을 지워요.
+- 알림 문구에는 친구 닉네임과 방 ID만 들어가요. 사진, 위치, 후보 내용은 넣지 않아요.
+- 로컬에서 보내지 않으려면 `.env`에 `PUSH_PROVIDER=off`. 테스트는 항상 가짜(`MemoryPushSender`)를 써요.
+
 ## 오류 응답 모양 (`app/errors.py`)
 
 모든 오류는 `{"detail": {"code": "...", "message": "..."}}`예요. FastAPI가 직접 내는 오류도 같은 모양으로 바꿔요.
@@ -298,7 +339,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -315,10 +356,16 @@ GET /me
 | `candidates` | 같이 보낸 순간 후보 하나(회차마다 최대 24개) | `room_id`, `round`, `job_id`, `event_date`, `match_kind`, `time_gap_minutes` |
 | `candidate_photos` | 후보에 든 사진 한 장 | `candidate_id`, `photo_id` |
 | `candidate_responses` | 후보마다 참여자 한 명의 답 | `candidate_id`, `user_id`, `visibility`, `confirmation` |
+| `push_tokens` | 휴대폰 한 대의 푸시 토큰(KAN-48) | `token`, `user_id`, `platform` |
+| `room_closures` | 친구가 떠나 닫힌 방의 남은 사람 한 명(KAN-48) | `room_id`, `user_id`, `reason`(`left`, `account_deleted`) |
 
 모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.
 
 사진 파일은 Storage 버킷 `photos`의 `{방 ID}/{사용자 ID}/{사진 ID}.jpg`에 들어가요. 버킷은 비공개이고 Storage 정책도 만들지 않아서 서버(서비스 키 `SUPABASE_SERVICE_ROLE_KEY`)만 올리고 읽을 수 있어요. 사진을 올리려면 `.env`에 `SUPABASE_URL`과 `SUPABASE_SERVICE_ROLE_KEY`가 있어야 해요(없으면 503 `storage_not_configured`).
+
+## 배포하기 (KAN-48)
+
+`server/Dockerfile`로 HTTPS 주소에 올려요. 호스팅 고르기, 환경 변수, Apple과 Expo 설정은 [docs/deploy.md](../docs/deploy.md)에 있어요.
 
 ## 테스트하기
 

@@ -61,6 +61,7 @@ from app.models import (
     SubmissionPhoto,
     utc_now,
 )
+from app.push import analysis_finished, notify_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +174,9 @@ def _finish_room(session: Session, job: Job, room_status: str) -> None:
     # 그사이 다시 고르기 등으로 방이 다른 작업을 보고 있으면 방 상태는 건드리지 않아요.
     if room is not None and room.job_id == job.id and room.status == "analyzing":
         room.status = room_status
+        # 커밋되면 방의 모든 사람에게 "분석이 끝났어요" 푸시(KAN-48). 워커에서 돌아도 똑같아요.
+        members = session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id))
+        notify_after_commit(session, members, analysis_finished(room.id, room_status))
 
 
 def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, queue_timeout_seconds: int) -> bool:

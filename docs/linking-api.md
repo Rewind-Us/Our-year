@@ -68,6 +68,7 @@
 | 공동 회고 | `recap_ready` | `GET /rooms/{id}/recap` |
 | 후보 없음 | `no_candidates` | 다시 고르기 |
 | 분석 실패 | `analysis_failed` | 다시 시도, 다시 고르기 |
+| 방 닫힘 | 410 `room_closed`(친구가 나갔거나 계정을 지움) | "이 방은 더 이상 볼 수 없어요"를 짧게 보여 주고, 기억한 방을 목록에서 조용히 빼고 홈으로 |
 
 "내가 확인을 다 했는지"는 서버에 따로 저장하지 않고 후보 목록에서 계산해요. 내가 볼 수 있는 후보 가운데 `viewer_confirmation: pending`이 없으면 내 확인은 끝난 거예요.
 
@@ -89,6 +90,10 @@
 | `POST /rooms/{room_id}/reselect` | 없음 | 방 응답 |
 | `GET /rooms/{room_id}/recap` | 없음 | 회고 |
 | `GET /rooms/{room_id}/photos/{photo_id}/preview` | 없음 | 미리보기 이미지 |
+| `POST /rooms/{room_id}/leave` | 없음 | `room_id`, `closed`(KAN-48) |
+| `DELETE /me` | `apple_authorization_code`(Apple 가입자만, 선택) | `deleted`, `closed_rooms`, `apple_revoke`(KAN-48) |
+| `POST /me/push-tokens` | `token`, `platform` | `token`, `platform`, `registered`(KAN-48) |
+| `DELETE /me/push-tokens` | `token` | `token`, `platform`, `registered: false`(KAN-48) |
 
 방 만들기, 초대, 참여는 이미 구현된 [server/README.md](../server/README.md#방과-초대-approomspy)가 기준이에요. 아래는 그 뒤의 요청이에요.
 
@@ -247,11 +252,42 @@
 - 서버는 사진을 받을 때 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)를 지우고 저장해서, 친구에게 나가는 파일에는 위치가 없어요(KAN-41).
 - `Cache-Control: private, no-store`라서 공개를 거두면 바로 볼 수 없어요. 앱은 로그인 토큰을 붙여 불러야 해요.
 
+### 방 나가기와 계정 삭제 (KAN-48)
+
+**2명 방은 누구든(방장이든 친구든) 방을 나가거나 계정을 지우면, 그 방과 두 사람 사진(Storage 파일 포함), 제출, 후보, 답, 회고 카드가 모두 지워져요**(2026-12-05 결정). 되돌릴 수 없어서 앱은 누르기 전에 확인 창을 보여 줘요.
+
+- `POST /rooms/{room_id}/leave` → 200 `{"room_id": "...", "closed": true}`. 방 밖의 사람은 403 `not_room_member`, 없는 방은 404 `room_not_found`.
+- **남은 사람에게 푸시는 보내지 않아요**(사이가 틀어져 떠났을 수도 있어서, 2026-12-05 우경 결정). 그 방 API(`GET /rooms/{id}`, 사진, 후보, 회고 등)를 부르면 **410 `room_closed`**를 받아요. `detail.reason`은 `left`(방 나가기) 또는 `account_deleted`(계정 삭제)예요. 떠난 사람이 누구인지는 남기지 않아요.
+
+```json
+{"detail": {"code": "room_closed", "message": "이 방은 더 이상 볼 수 없어요.", "reason": "left"}}
+```
+
+- `DELETE /me` → 200 `{"deleted": true, "closed_rooms": 1, "apple_revoke": "revoked"}`. 내가 들어간 방을 모두 위처럼 닫고, 닉네임, 약관 동의 기록, 푸시 토큰, Supabase 로그인 계정을 지워요.
+- Apple로 가입한 사람은 앱이 삭제 직전에 Apple 로그인을 한 번 더 해서 받은 `authorizationCode`를 `{"apple_authorization_code": "..."}`로 보내요. 서버가 Apple 로그인 연결을 끊어요(애플 심사 기준). `apple_revoke`는 `revoked`, `not_apple_user`, `no_code`, `not_configured`, `failed` 중 하나이고, Apple이 실패해도 계정은 지워져요.
+- 사진 파일을 지우지 못하면 503 `storage_unavailable`이고 아무것도 지워지지 않아요. 로그인 계정만 못 지우면 503 `account_delete_failed`이고, 다시 부르면 남은 단계만 해요. 앱은 둘 다 "잠시 후 다시 시도"를 보여 줘요.
+- 계정 삭제가 성공하면 앱은 로그아웃(`supabase.auth.signOut()`)하고 휴대폰에 기억한 방 목록도 지워요.
+
+### 푸시 알림 (KAN-48)
+
+앱은 알림 권한을 받은 뒤 `Notifications.getExpoPushTokenAsync({projectId})`로 받은 토큰(`ExponentPushToken[...]`)을 `POST /me/push-tokens`로 보내요. 로그인할 때마다 보내도 괜찮아요. 로그아웃이나 알림 끄기 때는 `DELETE /me/push-tokens`. Expo 토큰 모양이 아니면 422 `invalid_push_token`이에요.
+
+알림의 `data`는 `{"type": "...", "room_id": "..."}`이에요. 앱은 알림을 누르면 `room_id` 방을 `GET /rooms/{id}`로 다시 불러 화면을 정해요.
+
+| `type` | 보내는 때 | 받는 사람 |
+| --- | --- | --- |
+| `friend_submitted` | 친구가 사진을 제출함 | 방의 다른 사람 |
+| `analysis_finished` | 분석이 끝남(후보 있음, 없음, 실패 모두) | 방의 모든 사람 |
+| `friend_reviewed` | 친구가 공개 여부와 같은 순간 확인을 모두 마침 | 방의 다른 사람 |
+| `recap_ready` | 마지막 답으로 회고 카드가 준비됨 | 방의 다른 사람(마지막으로 답한 사람 말고) |
+
+친구가 방을 나가거나 계정을 지워 방이 닫힐 때는 푸시를 보내지 않아요.
+
 ## 가상 응답
 
 [가상 응답](../data/schema/linking-api-examples.json)의 각 항목이 화면 한 상태를 재현해요. 모든 응답은 `p-a`(하루) 기준이에요. 친구 대기, 사진 선택, 분석 중, 공개 승인, 내가 공개를 거절한 후보(`declined_by_viewer`, 같은 순간 친구 목록은 비어 있음), 같은 순간 확인, 회고, 후보 없음, 분석 실패, 다시 고르기 뒤(`after_reselect`)가 있어요.
 
 ## 정하지 않은 것
 
-- 원본과 축소본 보관 기간, 삭제 시점(제안: 회고 확정 뒤에도 축소본은 방이 있는 동안만, 원본은 서버에 올리지 않음).
+- 원본과 축소본 보관 기간, 삭제 시점(제안: 회고 확정 뒤에도 축소본은 방이 있는 동안만, 원본은 서버에 올리지 않음). 방을 나가거나 계정을 지우면 바로 지워지는 것은 정했어요(KAN-48).
 - `match.kind`를 분석이 실제로 구분할 수 있는지(못 하면 `null`로 두고 화면 문구를 하나로).

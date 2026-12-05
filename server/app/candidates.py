@@ -38,8 +38,9 @@ from sqlalchemy.orm import Session
 from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.db import get_session
-from app.models import Candidate, CandidatePhoto, CandidateResponse, Photo, Room
+from app.models import Candidate, CandidatePhoto, CandidateResponse, Photo, Profile, Room, RoomMember
 from app.photos import _require_member_room
+from app.push import friend_reviewed, notify_after_commit, recap_ready
 from app.rooms import _error
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 
@@ -267,6 +268,39 @@ def _candidate_list(room: Room, states: list[CandidateState], viewer_id: str) ->
     )
 
 
+# --- 푸시 알림 (KAN-48) ---
+
+
+def _open_count(states: list[CandidateState], viewer_id: str) -> int:
+    """viewer가 아직 답할 게 남은 후보 수: 공개 여부를 안 정했거나, 두 사람 모두 공개했는데 같은 순간 답을 안 한 후보."""
+    count = 0
+    for state in _visible(states, viewer_id):
+        mine = state.responses.get(viewer_id)
+        if mine is None:
+            continue
+        if mine.visibility == "pending" or (
+            mine.confirmation == "pending" and state.status()[0] == "awaiting_confirmation"
+        ):
+            count += 1
+    return count
+
+
+def _notify_progress(
+    session: Session, room: Room, user_id: str, status_before: str, open_before: int, open_after: int
+) -> None:
+    """답을 저장한 뒤 친구에게 알려요. 회고가 막 준비됐으면 recap_ready, 내 답이 막 다 끝났으면 friend_reviewed.
+
+    같은 답을 다시 보내거나 이미 다 답한 뒤 바꾸는 경우에는 보내지 않아요(알림이 여러 번 가지 않게).
+    """
+    member_ids = session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id))
+    others = [uid for uid in member_ids if uid != user_id]
+    if room.status == "recap_ready" and status_before != "recap_ready":
+        notify_after_commit(session, others, recap_ready(room.id))
+    elif open_before > 0 and open_after == 0:
+        me = session.get(Profile, user_id)
+        notify_after_commit(session, others, friend_reviewed(room.id, me.nickname if me else None))
+
+
 # --- API ---
 
 
@@ -287,6 +321,7 @@ def save_visibility(
         raise _invalid_room_state()
     states = _load_states(session, room)
     by_id = {state.candidate.id: state for state in _visible(states, user.id)}
+    status_before, open_before = room.status, _open_count(states, user.id)
 
     decisions: dict[str, bool] = {}
     for item in body.items:
@@ -306,6 +341,7 @@ def save_visibility(
         # 거뒀다가 다시 공개해도 같은 순간 답은 그대로 남아요. 두 사람 모두 same_moment였다면 바로 confirmed로 돌아가요.
         by_id[candidate_id].responses[user.id].visibility = "approved" if approved else "declined"
     refresh_room_status(room, states)
+    _notify_progress(session, room, user.id, status_before, open_before, _open_count(states, user.id))
     session.commit()
     return _candidate_list(room, states, user.id)
 
@@ -341,8 +377,10 @@ def save_confirmation(
             "지금은 이 후보에 답할 수 없어요. 목록을 다시 불러와 주세요.",
         )
 
+    status_before, open_before = room.status, _open_count(states, user.id)
     mine.confirmation = body.decision
     refresh_room_status(room, states)
+    _notify_progress(session, room, user.id, status_before, open_before, _open_count(states, user.id))
     session.commit()
     return _candidate_out(room, state, user.id)
 

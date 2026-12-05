@@ -65,6 +65,21 @@ class Settings(BaseSettings):
     # 워커가 할 일이 없을 때 다음 작업을 확인하기까지 쉬는 시간(초)
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=60)
 
+    # --- 푸시 알림 (KAN-48) ---
+    # expo: Expo 푸시 서비스로 보내요(앱이 expo-notifications로 받은 ExponentPushToken). off: 보내지 않고 로그만 남겨요.
+    push_provider: Literal["expo", "off"] = "expo"
+    # Expo 대시보드 > Access tokens에서 만든 토큰. "Enhanced push security"를 켰을 때만 필요해요. 비워 둬도 보내져요.
+    expo_access_token: SecretStr | None = None
+
+    # --- Apple 로그인 연결 끊기 (KAN-48, 계정 삭제 때) ---
+    # 넷 다 채워야 연결 끊기(토큰 취소)를 해요. 하나라도 비면 건너뛰고 로그만 남겨요(계정 삭제는 그대로 진행).
+    # APPLE_CLIENT_ID: 앱 번들 ID(예: com.rewindus.ouryear). APPLE_TEAM_ID: 애플 개발자 팀 ID(10자).
+    # APPLE_KEY_ID와 APPLE_PRIVATE_KEY: Sign in with Apple을 켠 키(.p8)의 ID와 파일 내용. 줄바꿈은 \n으로 적어도 돼요.
+    apple_client_id: str | None = None
+    apple_team_id: str | None = None
+    apple_key_id: str | None = None
+    apple_private_key: SecretStr | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:
