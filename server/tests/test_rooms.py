@@ -291,3 +291,23 @@ def test_create_room_retries_when_invite_code_is_taken_at_the_same_moment(client
 
     assert response.status_code == 201
     assert response.json()["invite_code"] == "ABCD-EFGH"
+
+
+def test_room_list_only_contains_joined_rooms(client, room, wookyung, minji, junho):
+    join(client, minji, room)
+    other = client.post("/rooms", headers=junho).json()
+    assert client.get("/rooms").status_code == 401
+    for headers, viewer in ((wookyung, WOOKYUNG), (minji, MINJI)):
+        response = client.get("/rooms", headers=headers)
+        assert response.status_code == 200
+        [item] = response.json()
+        assert item["id"] == room["id"]
+        assert item["viewer_id"] == viewer
+        assert [member["user_id"] for member in item["members"] if member["is_me"]] == [viewer]
+    assert [item["id"] for item in client.get("/rooms", headers=junho).json()] == [other["id"]]
+
+
+def test_room_list_is_empty_before_joining(client, junho):
+    response = client.get("/rooms", headers=junho)
+    assert response.status_code == 200
+    assert response.json() == []

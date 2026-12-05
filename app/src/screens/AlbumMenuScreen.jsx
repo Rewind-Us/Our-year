@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { DEMO_MODE } from '../config';
 import { clearLinking } from '../rooms/linkingMock';
 import { removeRoom } from '../rooms/roomStore';
 import { color, space } from '../theme';
@@ -32,8 +33,8 @@ export default function AlbumMenuScreen({ navigation, route }) {
       <SafeAreaView edges={['bottom']} style={styles.wrap}>
         <View accessibilityRole="menu" style={styles.menu}>
           {item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true }))}
-          {item('앨범에서 나가기', () => setConfirm('leave'))}
-          {item('앨범 삭제', () => setConfirm('delete'), true)}
+          {DEMO_MODE ? item('앨범에서 나가기', () => setConfirm('leave')) : null}
+          {DEMO_MODE ? item('앨범 삭제', () => setConfirm('delete'), true) : null}
         </View>
         <Pressable accessibilityRole="button" onPress={navigation.goBack} style={styles.cancel}>
           <Text style={styles.cancelText}>취소</Text>

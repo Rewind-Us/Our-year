@@ -3,13 +3,15 @@ import { Image } from 'expo-image';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { listRooms } from '../api/roomList';
 import { useAuth } from '../auth/AuthProvider';
+import { DEMO_MODE } from '../config';
 import Avatar from '../components/Avatar';
 import ConfirmDialog from '../components/ConfirmDialog';
 import TabBar from '../components/TabBar';
 import { getProfilePhoto } from '../profile/profilePhoto';
 import { clearLinking } from '../rooms/linkingMock';
-import { candidateItems, loadLinking, recapItems } from '../rooms/linkingView';
+import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/linkingView';
 import { getRooms } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
@@ -19,13 +21,13 @@ import { comingSoon } from '../utils/comingSoon';
 // 올린 사진 수와 「올린 사진 관리」는 뺐어요. 친구에게 보이지 않고, 앨범에서 보면 돼요.
 // 숫자는 이 휴대폰에 기억한 앨범 기준이에요(서버 API 없음).
 async function loadStats() {
-  const rooms = await getRooms();
+  const rooms = await (DEMO_MODE ? getRooms() : listRooms());
   const now = Date.now();
   let shown = 0;
   let moments = 0;
   let firstRoom = null;
   for (const r of rooms) {
-    const d = await loadLinking(r.id).then((result) => result.data).catch(() => null);
+    const d = await (DEMO_MODE ? loadLinking(r.id).then((result) => result.data) : readLinking(r)).catch(() => null);
     if (!d) continue;
     // 친구에게 보이는 건 후보에 들어간 사진 중 공개한 것뿐이에요.
     const own = candidateItems(d, now).filter((c) => c.viewer_visibility === 'approved').length;
@@ -45,12 +47,17 @@ export default function MyInfoScreen({ navigation }) {
 
   useFocusEffect(
     useCallback(() => {
-      loadStats().then(setStats);
+      loadStats().then(setStats).catch(() => {});
       getProfilePhoto().then(setPhoto);
     }, []),
   );
 
   const deleteAll = async () => {
+    if (!DEMO_MODE) {
+      setConfirm(null);
+      comingSoon('서버에 올린 사진의 삭제는 아직 준비 중이에요.');
+      return;
+    }
     const rooms = await getRooms();
     await Promise.all(rooms.map((r) => clearLinking(r.id)));
     setConfirm(null);
