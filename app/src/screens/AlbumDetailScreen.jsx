@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../components/Avatar';
 import Header from '../components/Header';
 import PhotoBox from '../components/PhotoBox';
-import { formatWhen, myPhoto, recapItems } from '../rooms/linkingMock';
+import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color, radius, space } from '../theme';
 
@@ -11,7 +11,7 @@ import { color, radius, space } from '../theme';
 // 회고가 완성된 앨범이에요. 이어북 재생, 같이 보낸 순간 목록, 공유와 옵션(08.6)이 있어요.
 export default function AlbumDetailScreen({ navigation, route }) {
   const { roomId } = route.params;
-  const { room, data, now, myName, friendName } = useLinking(roomId);
+  const { room, data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
   const names = room ? room.members.map((m) => m.nickname).filter(Boolean) : [myName, friendName];
@@ -60,7 +60,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
           <Pressable key={m.candidate_id} accessibilityRole="button" onPress={() => navigation.navigate('Recap', { roomId })} style={styles.moment}>
             <View style={styles.pair}>
               <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} radius={14} />
-              <PhotoBox style={styles.photo} radius={14} label={`${friendName}의 사진`} />
+              <PhotoBox uri={friendPhoto(m)?.preview_url} style={styles.photo} radius={14} label={`${friendName}의 사진`} />
             </View>
             <View style={styles.pair}>
               <Text style={styles.caption}>{myName}의 시선</Text>

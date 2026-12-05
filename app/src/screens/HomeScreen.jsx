@@ -10,7 +10,8 @@ import PhotoBox from '../components/PhotoBox';
 import TabBar from '../components/TabBar';
 import { DEMO_MODE } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
-import { albumStatus, getLinking, myPhoto, recapItems } from '../rooms/linkingMock';
+import { albumStatus, getLinking } from '../rooms/linkingMock';
+import { myPhoto, readLinking, recapItems } from '../rooms/linkingView';
 import { addRoom, getRooms, removeRoom } from '../rooms/roomStore';
 import { color, font, space } from '../theme';
 
@@ -27,6 +28,7 @@ function serverAlbumStatus(room) {
   }
   if (room.status === 'awaiting_submission') return { icon: 'wait', meta: '친구가 사진을 고르는 중', route: 'Status' };
   if (room.status === 'analyzing') return { icon: 'busy', meta: '분석 중', route: 'Status' };
+  if (room.status === 'recap_ready') return { icon: 'done', meta: '회고 완성', route: 'AlbumDetail', done: true };
   return { icon: 'busy', meta: '후보 확인', route: 'Status' };
 }
 
@@ -42,7 +44,8 @@ async function loadAlbums() {
         const others = room.members.filter((m) => !m.is_me);
         const names = [me?.nickname, ...others.map((m) => m.nickname)].filter(Boolean);
         // 표지는 둘 다 「맞아요」 한 순간만 써요. 아직 확정 전이면 빈 자리로 둬요.
-        const moments = data ? recapItems(data, now) : [];
+        const linked = data || (room.status === 'recap_ready' ? await readLinking(room).catch(() => null) : null);
+        const moments = linked ? recapItems(linked, now) : [];
         return { id, room, status, names, covers: moments.map((m) => myPhoto(m).preview_url) };
       } catch (error) {
         // 서버에서 없어진 방은 목록에서 지워요.
