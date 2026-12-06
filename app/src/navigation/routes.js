@@ -66,7 +66,6 @@ export const routes = [
 
   // 5줄: 저장만 했던 올해(캡처), 내년 버킷리스트
   { name: 'Shots', wireframe: '11', title: '저장만 했던 올해', component: ShotsScreen },
-  // HiddenShots 이름은 숨긴 캡처 화면을 연결할 때 사용해요.
   { name: 'ShotCategory', wireframe: '11.2', title: '관심사별 모아 보기', component: ShotCategoryScreen, devParams: { cat: 'travel' } },
   { name: 'ShotDetail', wireframe: '11.5', title: '관심사 다시 보기', component: ShotDetailScreen },
   { name: 'HiddenShots', wireframe: '11.6', title: '숨긴 캡처', component: HiddenShotsScreen },
