@@ -10,7 +10,7 @@ import Button from '../components/Button';
 import Screen from '../components/Screen';
 import { candidateItems, forceStatus, roomState } from '../rooms/linkingMock';
 import { useLinking } from '../rooms/useLinking';
-import { color, radius, space } from '../theme';
+import { color } from '../theme';
 
 // 05 분석 상태
 // 분석이 실패하거나 후보가 없으면 바로 07.5 예외 화면으로 가요.
@@ -163,6 +163,7 @@ function StatusView({ navigation, roomId, stage, mySubmission, friendSubmission,
       eyebrow={`${myName} & ${friendName}`}
       title={text.headline}
       description={text.sub}
+      scroll={false}
       footer={
         ready ? (
           <Button
@@ -173,11 +174,14 @@ function StatusView({ navigation, roomId, stage, mySubmission, friendSubmission,
       }
     >
       <FormMessage>{message}</FormMessage>
+      <View style={styles.above} />
       <View style={styles.card}>
         <View style={styles.person}>
-          <Avatar name={myName} size={64} />
-          <Text style={styles.name}>{myName}</Text>
-          <Text style={styles.note}>{mine != null ? `${mine}장` : mySubmission === 'submitted' ? '제출 완료' : ''}</Text>
+          <Avatar name={myName} size={88} />
+          <View style={styles.label}>
+            <Text style={styles.name}>{myName}</Text>
+            <Text style={styles.note}>{mine != null ? `${mine}장` : mySubmission === 'submitted' ? '제출 완료' : ''}</Text>
+          </View>
         </View>
         <View style={styles.track} onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}>
           <View style={[styles.line, friendIn ? styles.lineSolid : styles.lineDashed]} />
@@ -189,36 +193,34 @@ function StatusView({ navigation, roomId, stage, mySubmission, friendSubmission,
           ) : null}
         </View>
         <View style={styles.person}>
-          {friendIn ? <Avatar name={friendName} size={64} /> : <Avatar dashed size={64} label={friendName.slice(0, 1)} />}
-          <Text style={styles.name}>{friendName}</Text>
-          <Text style={styles.note}>{friendIn ? '제출 완료' : '고르는 중'}</Text>
+          {friendIn ? <Avatar name={friendName} size={88} /> : <Avatar dashed size={88} label={friendName.slice(0, 1)} />}
+          <View style={styles.label}>
+            <Text style={styles.name}>{friendName}</Text>
+            <Text style={styles.note}>{friendIn ? '제출 완료' : '고르는 중'}</Text>
+          </View>
         </View>
       </View>
+      <View style={styles.below} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  chip: { paddingHorizontal: 12, height: 32, borderRadius: 16, backgroundColor: color.soft, justifyContent: 'center' },
+  chip: { paddingHorizontal: 14, height: 32, borderRadius: 16, justifyContent: 'center' },
   chipText: { fontSize: 13, fontWeight: '700', color: color.text },
-  card: {
-    marginTop: space.xl,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 26,
-    paddingHorizontal: 20,
-    borderRadius: radius.card,
-    borderWidth: 1.5,
-    borderColor: color.text,
-  },
-  person: { alignItems: 'center', gap: 4 },
-  name: { marginTop: 6, fontSize: 14, fontWeight: '700', color: color.text },
+  // 위아래 빈자리를 1 : 2.2로 나눠 두 사람을 가운데보다 조금 위에 둬요.
+  above: { flex: 1 },
+  below: { flex: 2.2 },
+  card: { flexDirection: 'row', alignItems: 'center', paddingTop: 36, paddingBottom: 28, paddingHorizontal: 20 },
+  person: { alignItems: 'center', gap: 10 },
+  label: { alignItems: 'center' },
+  name: { fontSize: 15, fontWeight: '700', color: color.text },
   note: { fontSize: 12, color: color.muted },
-  track: { flex: 1, height: 40, marginHorizontal: space.sm, marginBottom: 36, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  line: { position: 'absolute', left: 0, right: 0, top: 19, borderTopWidth: 1.5 },
+  track: { flex: 1, height: 60, marginHorizontal: 6, marginBottom: 44, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  line: { position: 'absolute', left: 0, right: 0, top: 29, borderTopWidth: 1.5 },
   lineSolid: { borderColor: color.text },
   lineDashed: { borderColor: color.dashedLight, borderStyle: 'dashed' },
-  dot: { position: 'absolute', left: 0, top: 15, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: color.text },
-  node: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: color.text },
-  nodeText: { fontSize: 16, fontWeight: '900', color: color.onPrimary },
+  dot: { position: 'absolute', left: 0, top: 25, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: color.text },
+  node: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: color.text },
+  nodeText: { fontSize: 24, fontWeight: '900', color: color.onPrimary },
 });

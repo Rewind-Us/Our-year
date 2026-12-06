@@ -5,6 +5,8 @@ import { authErrorMessage } from '../auth/authErrors';
 import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
+import { SvgXml } from 'react-native-svg';
+import { LOGIN_DOOR } from '../art/drawings';
 import { color, font, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
 
@@ -35,6 +37,8 @@ export default function LoginScreen({ navigation }) {
     <Screen
       onBack={navigation.canGoBack() ? navigation.goBack : undefined}
       eyebrow="다시 오셨네요."
+      art={<SvgXml xml={LOGIN_DOOR} width={300} height={169} />}
+      artGap={38}
       title="로그인"
       footer={
         <>

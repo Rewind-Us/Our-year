@@ -1,12 +1,18 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { color, font, radius, size } from '../theme';
+import SketchBorder from './SketchBorder';
+import SketchPill from './SketchPill';
 
-// variant
-//   primary   검은 버튼
-//   secondary 회색 버튼
-//   outline   흰 바탕에 검은 테두리
+// variant (최종 디자인의 손그림 버튼)
+//   primary   붉은 갈색으로 칠한 손그림 알약(누를 수 없으면 흰 바탕에 테두리만)
+//   secondary 흰 바탕에 손그림 테두리, 회색 글자
+//   outline   흰 바탕에 손그림 테두리, 검은 글자
 //   text      글자만
 export default function Button({ label, onPress, variant = 'primary', disabled = false, style, children, accessibilityLabel }) {
+  // 버튼이 낮으면(예: 40px) 모서리 손그림도 그만큼 작게 그려요.
+  const [corner, setCorner] = useState(26);
+  const sketched = variant !== 'text';
   return (
     <Pressable
       accessibilityRole="button"
@@ -14,14 +20,18 @@ export default function Button({ label, onPress, variant = 'primary', disabled =
       accessibilityState={{ disabled }}
       onPress={onPress}
       disabled={disabled}
+      onLayout={sketched ? (e) => setCorner(Math.min(26, Math.floor(e.nativeEvent.layout.height / 2))) : undefined}
       style={({ pressed }) => [
         styles.base,
         styles[variant],
         disabled && variant !== 'text' && styles.disabled,
+        disabled && variant === 'primary' && styles.primaryOff,
         pressed && !disabled && styles.pressed,
         style,
       ]}
     >
+      {variant === 'primary' && !disabled ? <SketchPill fill={color.primary} /> : null}
+      {variant === 'secondary' || variant === 'outline' || (variant === 'primary' && disabled) ? <SketchBorder corner={corner} /> : null}
       {children || (
         <Text style={[styles.label, variant !== 'primary' && styles.darkLabel, disabled && styles.disabledLabel]}>
           {label}
@@ -39,11 +49,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 20,
   },
-  primary: { backgroundColor: color.primary },
-  secondary: { backgroundColor: color.soft },
-  outline: { backgroundColor: color.background, borderWidth: 1.5, borderColor: color.text },
+  primary: { backgroundColor: 'transparent' },
+  secondary: { backgroundColor: color.background },
+  outline: { backgroundColor: color.background },
   text: { backgroundColor: 'transparent', minHeight: size.touch, paddingHorizontal: 8 },
-  disabled: { backgroundColor: color.soft, borderColor: color.soft },
+  disabled: { opacity: 0.9 },
+  primaryOff: { backgroundColor: color.background },
   pressed: { opacity: 0.8 },
   label: { ...font.button, color: color.onPrimary },
   darkLabel: { color: color.text },

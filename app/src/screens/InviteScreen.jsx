@@ -6,9 +6,10 @@ import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
+import SketchCard from '../components/SketchCard';
 import { savePendingInvite } from '../invite/pendingInvite';
 import { setActiveRoom } from '../rooms/roomStore';
-import { color, font, radius, space } from '../theme';
+import { color, font, space } from '../theme';
 import { joinError, joinErrorMessage } from './joinErrors';
 
 // 02.5 초대 받은 친구
@@ -104,7 +105,7 @@ export default function InviteScreen({ navigation, route }) {
         )
       }
     >
-      <View style={styles.card}>
+      <SketchCard style={styles.card}>
         <View style={styles.people}>
           <View style={styles.person}>
             <Avatar name={owner} size={80} />
@@ -116,18 +117,18 @@ export default function InviteScreen({ navigation, route }) {
             <Text style={[styles.name, styles.muted]}>들어가기 전</Text>
           </View>
         </View>
-        <View style={styles.codeRow}>
+        <SketchCard corner={18} style={styles.codeRow}>
           <Text style={styles.codeLabel}>초대 코드</Text>
           <Text style={styles.code}>{preview.invite_code}</Text>
-        </View>
-      </View>
+        </SketchCard>
+      </SketchCard>
 
-      <View style={styles.steps}>
+      <SketchCard style={styles.steps}>
         <Text style={styles.stepsTitle}>들어가면 이렇게 돼요</Text>
         <Text style={styles.stepsBody}>
           1. 각자 같이 보낸 날 사진을 골라요{'\n'}2. 같은 순간을 찾으면 둘 다 확인해요{'\n'}3. 두 시선을 담은 회고 카드가 생겨요
         </Text>
-      </View>
+      </SketchCard>
       <FormMessage>{message}</FormMessage>
     </Screen>
   );
@@ -140,9 +141,6 @@ const styles = StyleSheet.create({
     paddingTop: 30,
     paddingBottom: 26,
     paddingHorizontal: 22,
-    borderRadius: radius.card,
-    borderWidth: 1.5,
-    borderColor: color.text,
     gap: 22,
   },
   people: { flexDirection: 'row', alignItems: 'center' },
@@ -156,12 +154,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: space.md,
-    borderRadius: 18,
     backgroundColor: color.soft,
   },
   codeLabel: { fontSize: 14, color: color.subtle },
-  code: { fontSize: 20, fontWeight: '900', letterSpacing: 3, color: color.text },
-  steps: { marginTop: 12, padding: 18, paddingHorizontal: 22, borderRadius: radius.card, backgroundColor: color.soft, gap: 10 },
+  code: { fontSize: 22, fontWeight: '900', letterSpacing: 4, color: color.text },
+  steps: { marginTop: 12, padding: 18, paddingHorizontal: 22, backgroundColor: color.soft, gap: 10 },
   stepsTitle: { fontSize: 15, fontWeight: '800', color: color.text },
   stepsBody: { ...font.small, lineHeight: 22, color: color.subtle },
   note: { ...font.caption, color: color.muted, textAlign: 'center', paddingVertical: space.sm },
