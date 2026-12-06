@@ -1,0 +1,299 @@
+"""캡처 업로드, 조회, 사용자 수정과 분석 재시도 (KAN-57)."""
+
+import base64
+import logging
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
+from sqlalchemy import and_, func, or_, select, tuple_, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.analysis import as_utc
+from app.auth import CurrentUser, get_current_user
+from app.config import Settings, get_settings
+from app.db import get_session
+from app.me import onboarding_state
+from app.models import (
+    CLIENT_PHOTO_ID_MAX_LENGTH,
+    SHOT_TEXT_MAX_LENGTH,
+    Profile,
+    Shot,
+    ShotActionType,
+    ShotDecision,
+    ShotStatus,
+    utc_now,
+)
+from app.photos import parse_captured_at, prepare_photo
+from app.rooms import _error
+from app.shot_categories import CATALOG
+from app.storage import PhotoStorage, StorageError, get_photo_storage
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/shots", tags=["shots"])
+
+CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+StorageDep = Annotated[PhotoStorage, Depends(get_photo_storage)]
+UserText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=SHOT_TEXT_MAX_LENGTH)]
+
+
+class ShotResponse(BaseModel):
+    shot_id: str
+    client_shot_id: str
+    saved_at: datetime
+    status: ShotStatus
+    error_code: str | None
+    created_at: datetime
+    updated_at: datetime
+    target: str | None
+    activity: str | None
+    action_type: ShotActionType | None
+    category_id: str | None
+    category_version: int
+    p_skip: float | None
+    model_hidden: bool
+    user_title: str | None
+    user_activity: str | None
+    user_restored: bool
+    decision: ShotDecision | None
+    display_title: str | None
+    hidden: bool
+    preview_url: str
+
+
+class ShotList(BaseModel):
+    category_version: int
+    items: list[ShotResponse]
+    next_cursor: str | None
+
+
+class ShotPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_title: UserText | None = None
+    user_activity: UserText | None = None
+    user_restored: StrictBool = False
+    decision: ShotDecision | None = None
+
+
+def _shot_response(shot: Shot) -> ShotResponse:
+    return ShotResponse(
+        shot_id=shot.id,
+        client_shot_id=shot.client_shot_id,
+        saved_at=as_utc(shot.saved_at),
+        status=shot.status,
+        error_code=shot.error_code,
+        created_at=as_utc(shot.created_at),
+        updated_at=as_utc(shot.updated_at),
+        target=shot.target,
+        activity=shot.activity,
+        action_type=shot.action_type,
+        category_id=shot.category_id,
+        category_version=shot.category_version if shot.category_version is not None else CATALOG.category_version,
+        p_skip=shot.p_skip,
+        model_hidden=shot.model_hidden,
+        user_title=shot.user_title,
+        user_activity=shot.user_activity,
+        user_restored=shot.user_restored,
+        decision=shot.decision,
+        display_title=shot.user_title or shot.target or shot.activity or None,
+        hidden=shot.model_hidden and not shot.user_restored,
+        preview_url=f"/shots/{shot.id}/preview",
+    )
+
+
+def _owned_shot(shot_id: str, user: CurrentUserDep, session: SessionDep) -> Shot:
+    try:
+        key = str(uuid.UUID(shot_id))
+    except ValueError:
+        key = None
+    shot = session.scalar(select(Shot).where(Shot.id == key, Shot.user_id == user.id)) if key else None
+    if shot is None:
+        raise _error(404, "shot_not_found", "캡처를 찾을 수 없어요.")
+    return shot
+
+
+OwnedShotDep = Annotated[Shot, Depends(_owned_shot)]
+
+
+def _find_upload(session: Session, user_id: str, client_shot_id: str) -> Shot | None:
+    return session.scalar(select(Shot).where(Shot.user_id == user_id, Shot.client_shot_id == client_shot_id))
+
+
+def _remove_upload(storage: PhotoStorage, path: str) -> None:
+    try:
+        storage.delete_many([path])
+    except StorageError:
+        logger.warning("DB에 저장하지 못한 캡처 파일을 지우지 못했어요.")
+
+
+@router.post("", response_model=ShotResponse, status_code=201, responses={200: {"model": ShotResponse}})
+def upload_shot(
+    response: Response,
+    user: CurrentUserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    client_shot_id: Annotated[str, Form(min_length=1, max_length=CLIENT_PHOTO_ID_MAX_LENGTH)],
+    file: Annotated[UploadFile, File(description="캡처 축소본(JPEG, PNG, WebP, HEIC)")],
+    captured_at: Annotated[str | None, Form(description="시간대가 있는 ISO 8601 시각")] = None,
+    consent: Annotated[bool, Form(description="캡처 분석에 동의하면 true")] = False,
+) -> ShotResponse:
+    """캡처 한 장을 올려요. 같은 기기 캡처 ID로 다시 보내면 기존 캡처를 돌려줘요."""
+    # 같은 사용자 업로드와 계정 삭제는 PostgreSQL에서 프로필 행을 잠가 차례로 처리해요.
+    profile = session.get(Profile, user.id, with_for_update=True)
+    existing = _find_upload(session, user.id, client_shot_id)
+    if existing is not None:
+        response.status_code = 200
+        return _shot_response(existing)
+
+    needs_consent, _ = onboarding_state(session, user.id)
+    if profile is None or needs_consent or not consent:
+        raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
+
+    count = session.scalar(select(func.count()).select_from(Shot).where(Shot.user_id == user.id))
+    if count >= settings.shot_upload_limit:
+        raise _error(
+            422,
+            "shot_count_out_of_range",
+            f"캡처는 한 사람당 {settings.shot_upload_limit}장까지 올릴 수 있어요.",
+        )
+
+    saved_at = parse_captured_at(captured_at) or utc_now()
+    data, content_type, extension = prepare_photo(file, settings, max_edge=settings.shot_max_edge)
+    shot_id = str(uuid.uuid4())
+    path = f"shots/{user.id}/{shot_id}.{extension}"
+    shot = Shot(
+        id=shot_id,
+        user_id=user.id,
+        client_shot_id=client_shot_id,
+        storage_path=path,
+        content_type=content_type,
+        saved_at=saved_at,
+    )
+    session.add(shot)
+    try:
+        # 파일을 올리기 전에 DB에서 중복을 확인해요.
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        existing = _find_upload(session, user.id, client_shot_id)
+        if existing is None:
+            raise
+        response.status_code = 200
+        return _shot_response(existing)
+    try:
+        storage.upload(path, data, content_type)
+    except StorageError as exc:
+        session.rollback()
+        _remove_upload(storage, path)
+        raise _error(503, "storage_unavailable", "캡처를 저장하지 못했어요. 다시 시도해 주세요.") from exc
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        _remove_upload(storage, path)
+        raise
+    return _shot_response(shot)
+
+
+def _encode_cursor(shot: Shot) -> str:
+    value = f"{as_utc(shot.saved_at).isoformat()}/{shot.id}"
+    return base64.urlsafe_b64encode(value.encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        raw = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
+        saved_at, shot_id = raw.split("/", 1)
+        timestamp = datetime.fromisoformat(saved_at)
+        if timestamp.tzinfo is None:
+            raise ValueError
+        return as_utc(timestamp), str(uuid.UUID(shot_id))
+    except (ValueError, OverflowError) as exc:
+        raise _error(422, "invalid_cursor", "목록을 처음부터 다시 불러와 주세요.") from exc
+
+
+@router.get("", response_model=ShotList)
+def list_shots(
+    user: CurrentUserDep,
+    session: SessionDep,
+    category: Annotated[str | None, Query(max_length=40)] = None,
+    decision: Literal["next_year", "done", "past", "none"] | None = None,
+    cursor: Annotated[str | None, Query(max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    include_hidden: bool = False,
+    hidden_only: bool = False,
+) -> ShotList:
+    """내 캡처를 저장 시각 최신순으로 돌려줘요."""
+    query = select(Shot).where(Shot.user_id == user.id)
+    if category is not None:
+        query = query.where(Shot.category_id == category)
+    if decision is not None:
+        query = query.where(Shot.decision == (None if decision == "none" else decision))
+    if hidden_only:
+        query = query.where(and_(Shot.model_hidden.is_(True), Shot.user_restored.is_(False)))
+    elif not include_hidden:
+        query = query.where(or_(Shot.model_hidden.is_(False), Shot.user_restored.is_(True)))
+    if cursor is not None:
+        query = query.where(tuple_(Shot.saved_at, Shot.id) < _decode_cursor(cursor))
+    rows = list(session.scalars(query.order_by(Shot.saved_at.desc(), Shot.id.desc()).limit(limit + 1)))
+    return ShotList(
+        category_version=CATALOG.category_version,
+        items=[_shot_response(shot) for shot in rows[:limit]],
+        next_cursor=_encode_cursor(rows[limit - 1]) if len(rows) > limit else None,
+    )
+
+
+@router.get("/{shot_id}", response_model=ShotResponse)
+def get_shot(shot: OwnedShotDep) -> ShotResponse:
+    return _shot_response(shot)
+
+
+@router.get("/{shot_id}/preview", response_class=Response)
+def preview_shot(shot: OwnedShotDep, storage: StorageDep) -> Response:
+    try:
+        data = storage.download(shot.storage_path)
+    except StorageError as exc:
+        raise _error(503, "storage_unavailable", "캡처 이미지를 불러오지 못했어요.") from exc
+    return Response(data, media_type=shot.content_type, headers={"Cache-Control": "private, no-store"})
+
+
+@router.patch("/{shot_id}", response_model=ShotResponse)
+def patch_shot(shot: OwnedShotDep, body: ShotPatch, session: SessionDep) -> ShotResponse:
+    changes = body.model_dump(exclude_unset=True)
+    for field in ("user_title", "user_activity"):
+        if field in changes:
+            changes[field] = changes[field] or None
+    if changes:
+        shot = session.scalars(
+            update(Shot)
+            .where(Shot.id == shot.id)
+            .values(**changes)
+            .returning(Shot)
+            .execution_options(populate_existing=True)
+        ).one_or_none()
+        if shot is None:
+            raise _error(404, "shot_not_found", "캡처를 찾을 수 없어요.")
+        session.commit()
+    return _shot_response(shot)
+
+
+@router.post("/{shot_id}/analysis/retry", response_model=ShotResponse)
+def retry_shot(shot: OwnedShotDep, session: SessionDep) -> ShotResponse:
+    queued = session.scalars(
+        update(Shot)
+        .where(Shot.id == shot.id, Shot.status == "failed")
+        .values(status="queued", error_code=None)
+        .returning(Shot)
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if queued is None:
+        raise _error(409, "invalid_shot_state", "분석에 실패한 캡처만 다시 분석할 수 있어요.")
+    session.commit()
+    return _shot_response(queued)

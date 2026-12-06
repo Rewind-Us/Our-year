@@ -1,0 +1,308 @@
+"""캡처 한 장의 저장, 조회, 사용자 수정과 재시도 흐름."""
+
+from datetime import datetime
+from io import BytesIO
+from uuid import uuid4
+
+import pytest
+from PIL import Image
+from sqlalchemy import func, select
+
+from app.config import get_settings
+from app.models import Job, Shot
+from app.storage import StorageError
+from tests.helpers import FAKE_JPEG, FAKE_PNG, jpeg_segment
+from tests.test_me import WOOKYUNG, login_as
+
+pytestmark = pytest.mark.usefixtures("storage")
+
+
+def upload(client, headers, key="shot-a", image=FAKE_PNG, **fields):
+    return client.post(
+        "/shots",
+        headers=headers,
+        data={"client_shot_id": key, "consent": "true", **fields},
+        files={"file": ("capture.png", image, "image/png")},
+    )
+
+
+@pytest.fixture
+def shot_id(client, wookyung):
+    response = upload(client, wookyung)
+    assert response.status_code == 201
+    return response.json()["shot_id"]
+
+
+def analyze(db_sessionmaker, shot_id, *, target=None, activity=None, p_skip=0.1):
+    with db_sessionmaker.begin() as session:
+        session.get(Shot, shot_id).apply_analysis_result(
+            target=target,
+            activity=activity,
+            action_type="VISIT",
+            category_id="food",
+            category_version=1,
+            p_skip=p_skip,
+        )
+
+
+def test_upload_strips_metadata_and_leaves_shot_queued(client, wookyung, storage, db_sessionmaker):
+    exif = jpeg_segment(0xE1, b"Exif\x00\x00synthetic-metadata")
+    image = FAKE_JPEG[:2] + exif + FAKE_JPEG[2:]
+    response = upload(client, wookyung, image=image, captured_at="2026-04-12T21:03:00+09:00")
+    assert response.status_code == 201
+    item = response.json()
+    assert item["status"] == "queued"
+    assert item["saved_at"] == "2026-04-12T12:03:00Z"
+    assert item["display_title"] is None
+    assert item["error_code"] is None
+    assert item["hidden"] is False
+    assert "storage_path" not in item
+
+    [(path, (data, content_type))] = storage.files.items()
+    assert path == f"shots/{WOOKYUNG}/{item['shot_id']}.jpg"
+    assert exif not in data
+    assert content_type == "image/jpeg"
+    preview = client.get(item["preview_url"], headers=wookyung)
+    assert preview.status_code == 200
+    assert preview.content == data
+    assert preview.headers["content-type"] == "image/jpeg"
+    assert preview.headers["cache-control"] == "private, no-store"
+    with db_sessionmaker() as session:
+        assert session.scalar(select(func.count()).select_from(Job)) == 0
+
+
+def test_upload_uses_capture_resolution_for_ocr(client, wookyung, storage, monkeypatch):
+    monkeypatch.setenv("PHOTO_MAX_EDGE", "1280")
+    monkeypatch.delenv("SHOT_MAX_EDGE", raising=False)
+    get_settings.cache_clear()
+
+    with BytesIO() as out, Image.new("RGB", (3200, 1600), "white") as image:
+        image.save(out, "PNG")
+        response = upload(client, wookyung, image=out.getvalue())
+    assert response.status_code == 201
+    [(saved, _)] = storage.files.values()
+    with Image.open(BytesIO(saved)) as image:
+        assert image.size == (2560, 1280)
+
+
+def test_upload_is_idempotent_per_owner_at_limit(client, wookyung, minji, storage, monkeypatch):
+    monkeypatch.setenv("SHOT_UPLOAD_LIMIT", "1")
+    get_settings.cache_clear()
+    accepted = upload(client, wookyung)
+    assert accepted.status_code == 201
+    first = accepted.json()
+    shot_id = first["shot_id"]
+    assert datetime.fromisoformat(first["saved_at"]) <= datetime.fromisoformat(first["created_at"])
+
+    rejected = upload(client, wookyung, key="new-shot")
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "shot_count_out_of_range"
+    assert len(storage.files) == 1
+    assert [item["shot_id"] for item in client.get("/shots", headers=wookyung).json()["items"]] == [shot_id]
+
+    # 한도에 도달해도 대체 파일과 시각은 무시하고 기존 캡처를 돌려줘요.
+    duplicate = upload(client, wookyung, image=b"other file", captured_at="다른 시각")
+    assert duplicate.status_code == 200
+    assert duplicate.json() == first
+    assert len(storage.files) == 1
+
+    edited = client.patch(f"/shots/{shot_id}", headers=wookyung, json={"decision": "past"}).json()
+    assert upload(client, wookyung).json() == edited
+    assert len(storage.files) == 1
+
+    other = upload(client, minji)
+    assert other.status_code == 201
+    assert other.json()["shot_id"] != shot_id
+    assert len(storage.files) == 2
+
+
+def test_upload_requires_agreement(client, wookyung, storage):
+    declined = upload(client, wookyung, consent="false")
+    assert declined.status_code == 403
+    assert declined.json()["detail"]["code"] == "consent_required"
+    new_user = login_as(str(uuid4()))
+    response = upload(client, new_user)
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "consent_required"
+    assert not storage.files
+
+
+def test_storage_failure_leaves_upload_retryable(client, wookyung, storage, monkeypatch):
+    put = storage.upload
+
+    def fail_after_write(*args):
+        put(*args)
+        raise StorageError("가상 저장 오류")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "upload", fail_after_write)
+        response = upload(client, wookyung)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "storage_unavailable"
+    assert not storage.files
+    assert client.get("/shots", headers=wookyung).json()["items"] == []
+    assert upload(client, wookyung).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "body"),
+    [
+        ("GET", "", None),
+        ("GET", "/preview", None),
+        ("PATCH", "", {"user_title": "수정 시도"}),
+        ("PATCH", "", {"user_restored": True}),
+        ("POST", "/analysis/retry", None),
+    ],
+)
+def test_other_users_and_missing_shots_return_404(client, minji, shot_id, method, suffix, body):
+    response = client.request(method, f"/shots/{shot_id}{suffix}", headers=minji, json=body)
+    missing = client.request(method, f"/shots/{uuid4()}{suffix}", headers=minji, json=body)
+    assert response.status_code == missing.status_code == 404
+    assert response.json() == missing.json()
+    assert response.json()["detail"]["code"] == "shot_not_found"
+
+
+@pytest.mark.parametrize(
+    ("target", "activity", "user_title", "expected"),
+    [
+        ("모델 대상", "모델 활동", "나의 제목", "나의 제목"),
+        ("모델 대상", "모델 활동", None, "모델 대상"),
+        (None, "모델 활동", "  ", "모델 활동"),
+        (None, None, "", None),
+    ],
+)
+def test_display_title_fallback(client, wookyung, shot_id, db_sessionmaker, target, activity, user_title, expected):
+    analyze(db_sessionmaker, shot_id, target=target, activity=activity)
+    response = client.patch(
+        f"/shots/{shot_id}", headers=wookyung, json={"user_title": user_title, "user_activity": "개인 활동"}
+    )
+    assert response.status_code == 200
+    assert response.json()["user_title"] == ((user_title or "").strip() or None)
+    assert response.json()["display_title"] == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"user_title": "가" * 201}, {"user_activity": "가" * 201}, {"user_restored": None}, {"decision": "unknown"}],
+)
+def test_patch_validates_user_values(client, wookyung, shot_id, body):
+    response = client.patch(f"/shots/{shot_id}", headers=wookyung, json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "validation_error"
+
+
+def test_hide_at_threshold_and_restore(client, wookyung, shot_id, db_sessionmaker):
+    below = upload(client, wookyung, key="below").json()["shot_id"]
+    analyze(db_sessionmaker, below, p_skip=0.3799)
+    analyze(db_sessionmaker, shot_id, p_skip=0.38)
+
+    def ids(**params):
+        response = client.get("/shots", headers=wookyung, params=params)
+        assert response.status_code == 200
+        return {item["shot_id"] for item in response.json()["items"]}
+
+    assert ids() == {below}
+    assert ids(include_hidden=True) == {shot_id, below}
+    assert ids(hidden_only=True, include_hidden=True) == {shot_id}
+    restored = client.patch(f"/shots/{shot_id}", headers=wookyung, json={"user_restored": True}).json()
+    assert restored["model_hidden"] is True
+    assert restored["hidden"] is False
+    assert ids() == {shot_id, below}
+    assert ids(hidden_only=True) == set()
+
+
+def test_hide_threshold_is_configurable(client, wookyung, shot_id, db_sessionmaker, monkeypatch):
+    monkeypatch.setenv("SHOT_HIDE_THRESHOLD", "0.61")
+    get_settings.cache_clear()
+    analyze(db_sessionmaker, shot_id, p_skip=0.6)
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).json()["hidden"] is False
+    analyze(db_sessionmaker, shot_id, p_skip=0.61)
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).json()["hidden"] is True
+
+
+def test_retry_and_new_result_preserve_user_fields(client, wookyung, shot_id, db_sessionmaker):
+    analyze(db_sessionmaker, shot_id, target="처음 분석 대상", p_skip=0.6)
+    with db_sessionmaker.begin() as session:
+        shot = session.get(Shot, shot_id)
+        shot.status = "failed"
+        shot.error_code = "analysis_failed"
+    path = f"/shots/{shot_id}"
+    edits = {
+        "user_title": "나의 제목",
+        "user_activity": "나의 활동",
+        "user_restored": True,
+        "decision": "next_year",
+    }
+    edited = client.patch(path, headers=wookyung, json=edits)
+    assert edited.status_code == 200
+    assert edited.json()["status"] == "failed"
+    response = client.post(f"{path}/analysis/retry", headers=wookyung)
+    assert response.status_code == 200
+    queued = response.json()
+    assert queued["status"] == "queued"
+    assert queued["error_code"] is None
+    assert {field: queued[field] for field in edits} == edits
+
+    analyze(db_sessionmaker, shot_id, target="새 분석 대상", activity="새 활동", p_skip=0.9)
+    done = client.get(path, headers=wookyung).json()
+    assert done["target"] == "새 분석 대상"
+    assert done["activity"] == "새 활동"
+    assert done["status"] == "done"
+    assert done["display_title"] == edits["user_title"]
+    assert done["model_hidden"] is True
+    assert done["hidden"] is False
+    assert {field: done[field] for field in edits} == edits
+
+    cleared = client.patch(path, headers=wookyung, json={"user_activity": "  ", "decision": None}).json()
+    assert cleared["user_activity"] is None
+    assert cleared["decision"] is None
+    assert cleared["user_title"] == edits["user_title"]
+
+
+@pytest.mark.parametrize("status", ["queued", "analyzing", "done"])
+def test_retry_rejects_any_state_except_failed(client, wookyung, shot_id, db_sessionmaker, status):
+    with db_sessionmaker.begin() as session:
+        session.get(Shot, shot_id).status = status
+    response = client.post(f"/shots/{shot_id}/analysis/retry", headers=wookyung)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "invalid_shot_state"
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).json()["status"] == status
+
+
+def test_list_pages_with_ties_and_combines_owner_and_filters(client, wookyung, minji, db_sessionmaker):
+    timestamp = "2026-04-12T21:03:00+09:00"
+    shots = [upload(client, wookyung, key=key, captured_at=timestamp).json()["shot_id"] for key in ("a", "b")]
+    older = upload(client, wookyung, key="older", captured_at="2026-03-12T21:03:00+09:00").json()["shot_id"]
+    other = upload(client, minji, captured_at=timestamp).json()["shot_id"]
+    for key in (*shots, older, other):
+        analyze(db_sessionmaker, key)
+    client.patch(f"/shots/{older}", headers=wookyung, json={"decision": "past"})
+    seen = []
+    params = {"category": "food", "decision": "none", "limit": 1}
+    while True:
+        response = client.get("/shots", headers=wookyung, params=params)
+        assert response.status_code == 200
+        page = response.json()
+        seen.extend(item["shot_id"] for item in page["items"])
+        if page["next_cursor"] is None:
+            break
+        assert len(seen) < 3
+        params["cursor"] = page["next_cursor"]
+    assert seen == sorted(shots, reverse=True)
+    response = client.get("/shots", headers=wookyung, params={"cursor": "***"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "invalid_cursor"
+
+
+def test_account_deletion_removes_only_owners_capture(client, wookyung, minji, storage, auth_admin, shot_id):
+    other = upload(client, minji).json()["shot_id"]
+    storage.fail_delete = True
+    failed = client.delete("/me", headers=wookyung)
+    assert failed.status_code == 503
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).status_code == 200
+
+    storage.fail_delete = False
+    assert client.delete("/me", headers=wookyung).status_code == 200
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).status_code == 404
+    assert client.get(f"/shots/{other}/preview", headers=minji).status_code == 200
+    assert len(storage.files) == 1

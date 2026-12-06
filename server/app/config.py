@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).
     photo_bucket: str = "photos"
 
+    # OCR에서 작은 글자가 뭉개지지 않도록 캡처는 사진보다 큰 해상도로 보관해요. 0이면 줄이지 않아요.
+    shot_max_edge: int = Field(default=2560, ge=0, le=10000)
+    # 한 사용자가 보관할 수 있는 캡처 수. 같은 캡처를 다시 보내는 요청은 세지 않아요.
+    shot_upload_limit: int = Field(default=2000, ge=1)
+    # 모델이 캡처를 숨기는 기준. 점수가 기준과 같아도 숨겨요(KAN-57).
+    shot_hide_threshold: float = Field(default=0.38, ge=0, le=1)
+
     # 분석할 사진의 연도(한국 시각 기준 1월 1일~12월 31일). 이 해 밖에서 찍은 사진은 분석에서 빼요.
     # 올해 우리는 한 해 회고라서 2026년 베타는 2026으로 고정해요(KAN-42).
     target_year: int = Field(default=2026, ge=2000, le=2100)

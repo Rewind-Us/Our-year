@@ -50,6 +50,7 @@ from app.models import (
     Room,
     RoomClosure,
     RoomMember,
+    Shot,
     Submission,
     SubmissionPhoto,
 )
@@ -175,8 +176,8 @@ def delete_me(
 ) -> DeleteMeResponse:
     """계정을 지워요(애플 심사 필수). 되돌릴 수 없어요.
 
-    지우는 것: 내가 들어간 방 모두(친구 사진 포함, 친구에게 푸시는 안 보냄), 닉네임, 약관 동의 기록, 푸시 토큰,
-    방 닫힘 기록, Supabase 로그인 계정. Apple로 가입했으면 Apple 로그인 연결도 끊어요.
+    지우는 것: 내가 들어간 방 모두(친구 사진 포함, 친구에게 푸시는 안 보냄), 내 캡처와 이미지, 닉네임, 약관 동의 기록,
+    푸시 토큰, 방 닫힘 기록, Supabase 로그인 계정. Apple로 가입했으면 Apple 로그인 연결도 끊어요.
     """
     # 1. Apple 연결 끊기. 코드가 5분만 유효해서 맨 먼저 해요. 실패해도 삭제는 계속해요.
     apple_result: AppleRevokeResult
@@ -195,7 +196,10 @@ def delete_me(
     # 2. 내가 들어간 방을 모두 닫아요. 두 사람이 동시에 지워도 엉키지 않게 방 ID 순서로 잠가요.
     room_ids = sorted(session.scalars(select(RoomMember.room_id).where(RoomMember.user_id == user.id)))
     rooms = [room for room_id in room_ids if (room := session.get(Room, room_id, with_for_update=True)) is not None]
+    # 새 캡처가 계정을 지우는 도중에 올라오지 않도록 업로드와 같은 프로필 행을 잠가요.
+    session.get(Profile, user.id, with_for_update=True)
     paths = [path for room in rooms for path in room_photo_paths(session, room.id)]
+    paths.extend(session.scalars(select(Shot.storage_path).where(Shot.user_id == user.id)))
     try:
         storage.delete_many(paths)
     except StorageError as exc:
@@ -205,6 +209,7 @@ def delete_me(
         delete_room_rows(session, room, user.id, "account_deleted")
 
     # 3. 내 정보
+    session.execute(delete(Shot).where(Shot.user_id == user.id))
     session.execute(delete(PushToken).where(PushToken.user_id == user.id))
     session.execute(delete(RoomClosure).where(RoomClosure.user_id == user.id))
     session.execute(delete(Consent).where(Consent.user_id == user.id))

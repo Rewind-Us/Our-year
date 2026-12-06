@@ -137,15 +137,47 @@ def parse_captured_at(raw: str | None) -> datetime | None:
         return None
     try:
         value = datetime.fromisoformat(raw.strip())
-    except ValueError:
-        value = None
-    if value is None or value.tzinfo is None:
+        if value.tzinfo is None:
+            raise ValueError
+        return value.astimezone(UTC)
+    except (ValueError, OverflowError) as exc:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "validation_error",
             "촬영 시각은 시간대가 들어간 ISO 8601이어야 해요. 예: 2026-12-14T10:20:00+09:00",
+        ) from exc
+
+
+def prepare_photo(file: UploadFile, settings: Settings, *, max_edge: int) -> tuple[bytes, str, str]:
+    """크기와 형식을 확인하고 메타데이터를 지운 파일, MIME 타입, 확장자를 돌려줘요."""
+    data = file.file.read(settings.photo_max_bytes + 1)
+    if len(data) > settings.photo_max_bytes:
+        raise _error(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "photo_too_large",
+            f"사진 한 장은 {settings.photo_max_bytes // (1024 * 1024)}MB까지 올릴 수 있어요.",
         )
-    return value.astimezone(UTC)
+    content_type = sniff_image_type(data)
+    if content_type is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "unsupported_image",
+            "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요.",
+        )
+
+    # 긴 변을 줄이고 회전 표시대로 돌려요(app/image_resize.py).
+    # EXIF의 회전 표시를 읽어야 해서 메타데이터를 지우기 전에 해요.
+    data = shrink_image(data, content_type, max_edge)
+    # 위치(GPS) 같은 숨은 정보를 지운 파일만 저장해요. 구조를 읽지 못하는 파일은 받지 않아요(app/image_meta.py).
+    try:
+        data = strip_metadata(data, content_type)
+    except ImageMetadataError as exc:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "unsupported_image",
+            "사진 파일을 읽지 못했어요. 다른 사진으로 다시 올려 주세요.",
+        ) from exc
+    return data, content_type, _EXTENSIONS[content_type]
 
 
 # --- DB 읽기 ---
@@ -233,36 +265,10 @@ def upload_photo(
         raise _upload_limit_reached(settings.photo_upload_limit)
 
     captured = parse_captured_at(captured_at)
-    data = file.file.read(settings.photo_max_bytes + 1)
-    if len(data) > settings.photo_max_bytes:
-        raise _error(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            "photo_too_large",
-            f"사진 한 장은 {settings.photo_max_bytes // (1024 * 1024)}MB까지 올릴 수 있어요.",
-        )
-    content_type = sniff_image_type(data)
-    if content_type is None:
-        raise _error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "unsupported_image",
-            "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요.",
-        )
-
-    # 긴 변을 PHOTO_MAX_EDGE(기본 1280px)까지 줄이고, 회전 표시대로 돌려 다시 저장해요(app/image_resize.py).
-    # EXIF의 회전 표시를 읽어야 해서 메타데이터를 지우기 전에 해요.
-    data = shrink_image(data, content_type, settings.photo_max_edge)
-    # 위치(GPS) 같은 숨은 정보를 지운 파일만 저장해요. 구조를 읽지 못하는 파일은 받지 않아요(app/image_meta.py).
-    try:
-        data = strip_metadata(data, content_type)
-    except ImageMetadataError as exc:
-        raise _error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "unsupported_image",
-            "사진 파일을 읽지 못했어요. 다른 사진으로 다시 올려 주세요.",
-        ) from exc
+    data, content_type, extension = prepare_photo(file, settings, max_edge=settings.photo_max_edge)
 
     photo_id = str(uuid.uuid4())
-    path = f"{room.id}/{user.id}/{photo_id}.{_EXTENSIONS[content_type]}"
+    path = f"{room.id}/{user.id}/{photo_id}.{extension}"
     try:
         storage.upload(path, data, content_type)
     except StorageError as exc:

@@ -1,7 +1,7 @@
 {
-  "_comment": "docs/shots-api.md 계약의 가상 응답이에요. 분류 목록은 예시이고 실제 목록은 아직 정하지 않았어요.",
+  "_comment": "docs/shots-api.md 계약의 가상 응답이에요. 버킷 예시는 구현 예정인 계약을 보여 줘요.",
   "categories": {
-    "category_version": 3,
+    "category_version": 1,
     "items": [
       {
         "category_id": "food",
@@ -16,10 +16,22 @@
         "order": 2
       },
       {
+        "category_id": "study",
+        "label": "공부",
+        "icon_key": "study",
+        "order": 3
+      },
+      {
         "category_id": "culture",
         "label": "문화생활",
         "icon_key": "culture",
-        "order": 3
+        "order": 4
+      },
+      {
+        "category_id": "hobby",
+        "label": "취미",
+        "icon_key": "hobby",
+        "order": 5
       },
       {
         "category_id": "other",
@@ -28,110 +40,136 @@
         "order": 99
       }
     ],
-    "retired": [
-      {
-        "category_id": "cafe",
-        "merged_into": "food",
-        "retired_in_version": 2
-      }
-    ]
+    "retired": []
   },
-  "batch": {
-    "batch_id": "batch-1",
-    "job_id": "job-shots-1",
-    "items": [
-      {
-        "client_shot_id": "A1B2",
-        "shot_id": "shot-1",
-        "status": "accepted"
-      },
-      {
-        "client_shot_id": "C3D4",
-        "shot_id": "shot-2",
-        "status": "duplicate"
-      },
-      {
-        "client_shot_id": "E5F6",
-        "shot_id": null,
-        "status": "rejected",
-        "error": {
-          "code": "unreadable_image"
-        }
-      }
-    ]
-  },
-  "job": {
-    "job_id": "job-shots-1",
-    "kind": "shots",
-    "status": "processing",
-    "progress": {
-      "done": 120,
-      "total": 702
-    },
-    "error": null
-  },
-  "summary": {
-    "category_version": 3,
-    "total": 702,
-    "analyzed": 690,
-    "pending": 12,
-    "analyzed_through": "2026-02-03T10:21:00+09:00",
-    "categories": [
-      {
-        "category_id": "other",
-        "count": 210
-      },
-      {
-        "category_id": "food",
-        "count": 120
-      },
-      {
-        "category_id": "travel",
-        "count": 64
-      }
-    ]
+  "upload": {
+    "shot_id": "00000000-0000-4000-8000-000000000057",
+    "client_shot_id": "sample-a1",
+    "saved_at": "2026-04-12T12:03:00Z",
+    "status": "queued",
+    "error_code": null,
+    "created_at": "2026-12-06T03:00:00Z",
+    "updated_at": "2026-12-06T03:00:00Z",
+    "target": null,
+    "activity": null,
+    "action_type": null,
+    "category_id": null,
+    "category_version": 1,
+    "p_skip": null,
+    "model_hidden": false,
+    "user_title": null,
+    "user_activity": null,
+    "user_restored": false,
+    "decision": null,
+    "display_title": null,
+    "hidden": false,
+    "preview_url": "/shots/00000000-0000-4000-8000-000000000057/preview"
   },
   "shots": {
-    "category_version": 3,
+    "category_version": 1,
     "items": [
       {
-        "shot_id": "shot-1",
+        "shot_id": "00000000-0000-4000-8000-000000000057",
+        "client_shot_id": "sample-a1",
+        "saved_at": "2026-04-12T12:03:00Z",
+        "status": "done",
+        "error_code": null,
+        "created_at": "2026-12-06T03:00:00Z",
+        "updated_at": "2026-12-06T03:02:00Z",
+        "target": "별빛 빵집",
+        "activity": "빵 맛보기",
+        "action_type": "EAT",
         "category_id": "food",
-        "category_version": 3,
-        "title": "성수동 빵집",
-        "source_app": {
-          "app_id": "naver_map",
-          "label": "네이버 지도"
-        },
-        "fields": {
-          "place": "어니언 성수",
-          "kind": "베이커리",
-          "address": "서울 성동구"
-        },
-        "saved_at": "2026-04-12T21:03:00+09:00",
-        "saved_count": 4,
+        "category_version": 1,
+        "p_skip": 0.38,
+        "model_hidden": true,
+        "user_title": null,
+        "user_activity": null,
+        "user_restored": false,
         "decision": null,
-        "friend_also_saved": [
-          {
-            "friend_id": "p-b",
-            "nickname": "지수"
-          }
-        ],
-        "preview_url": null
+        "display_title": "별빛 빵집",
+        "hidden": true,
+        "preview_url": "/shots/00000000-0000-4000-8000-000000000057/preview"
       }
     ],
-    "next_cursor": null
+    "next_cursor": "MjAyNi0wNC0xMlQxMjowMzowMCswMDowMC8wMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwNTc="
+  },
+  "patch": {
+    "shot_id": "00000000-0000-4000-8000-000000000057",
+    "client_shot_id": "sample-a1",
+    "saved_at": "2026-04-12T12:03:00Z",
+    "status": "done",
+    "error_code": null,
+    "created_at": "2026-12-06T03:00:00Z",
+    "updated_at": "2026-12-06T03:04:00Z",
+    "target": "별빛 빵집",
+    "activity": "빵 맛보기",
+    "action_type": "EAT",
+    "category_id": "food",
+    "category_version": 1,
+    "p_skip": 0.38,
+    "model_hidden": true,
+    "user_title": "주말 빵집 나들이",
+    "user_activity": "신메뉴 먹어 보기",
+    "user_restored": true,
+    "decision": "next_year",
+    "display_title": "주말 빵집 나들이",
+    "hidden": false,
+    "preview_url": "/shots/00000000-0000-4000-8000-000000000057/preview"
+  },
+  "retry": {
+    "shot_id": "00000000-0000-4000-8000-000000000057",
+    "client_shot_id": "sample-a1",
+    "saved_at": "2026-04-12T12:03:00Z",
+    "status": "queued",
+    "error_code": null,
+    "created_at": "2026-12-06T03:00:00Z",
+    "updated_at": "2026-12-06T03:08:00Z",
+    "target": "별빛 빵집",
+    "activity": "빵 맛보기",
+    "action_type": "EAT",
+    "category_id": "food",
+    "category_version": 1,
+    "p_skip": 0.38,
+    "model_hidden": true,
+    "user_title": "주말 빵집 나들이",
+    "user_activity": "신메뉴 먹어 보기",
+    "user_restored": true,
+    "decision": "next_year",
+    "display_title": "주말 빵집 나들이",
+    "hidden": false,
+    "preview_url": "/shots/00000000-0000-4000-8000-000000000057/preview"
+  },
+  "errors": {
+    "not_found": {
+      "detail": {
+        "code": "shot_not_found",
+        "message": "캡처를 찾을 수 없어요."
+      }
+    },
+    "retry_conflict": {
+      "detail": {
+        "code": "invalid_shot_state",
+        "message": "분석에 실패한 캡처만 다시 분석할 수 있어요."
+      }
+    },
+    "upload_limit": {
+      "detail": {
+        "code": "shot_count_out_of_range",
+        "message": "캡처는 한 사람당 2000장까지 올릴 수 있어요."
+      }
+    }
   },
   "bucket": {
     "items": [
       {
         "item_id": "b-1",
-        "title": "성수동 빵집 투어",
+        "title": "주말 빵집 나들이",
         "category_id": "food",
         "shot_ids": [
-          "shot-1"
+          "00000000-0000-4000-8000-000000000057"
         ],
-        "saved_count": 4,
+        "saved_count": 1,
         "first_saved_at": "2026-04-12T21:03:00+09:00",
         "done": false,
         "created_at": "2026-12-02T20:00:00+09:00"
@@ -158,7 +196,7 @@
     "items": [
       {
         "item_id": "b-1",
-        "title": "성수동 빵집 투어"
+        "title": "주말 빵집 나들이"
       }
     ],
     "message": "내년에 같이 가자!",
