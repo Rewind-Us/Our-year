@@ -24,7 +24,8 @@ server/
 │   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
 │   ├── analysis.py  # 작업 가져가기, 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
-│   ├── worker.py    # 분석 워커: jobs 줄에서 작업을 가져가 분석 (python -m app.worker, KAN-43)
+│   ├── worker.py    # 잇기와 캡처 분석 워커 (python -m app.worker)
+│   ├── shot_analysis.py # 캡처 분석기 인터페이스, 모의 분석과 결과 저장 (KAN-58)
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
@@ -67,16 +68,16 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 
 - 상태 확인: http://127.0.0.1:8000/health → `{"status": "ok"}`
 - API 문서: http://127.0.0.1:8000/docs
-- **`ANALYSIS_RUNNER=worker`면 분석은 API 서버가 아니라 분석 워커가 해요(KAN-43).** API 서버는 두 사람이 모두 제출하면 `jobs`에 작업을 `queued`로 넣기만 하고, 워커가 가져가 돌려요. 이때 워커를 안 띄우면 방이 `analyzing`에 머물다 1시간 뒤 실패해요.
+- **`ANALYSIS_RUNNER=worker`면 분석은 API 서버가 아니라 분석 워커가 해요(KAN-43).** API 서버는 잇기 방에서 두 사람이 모두 제출하거나 캡처를 올리거나 다시 분석할 때 `jobs`에 작업을 넣어요. 워커가 실행 중이면 이 작업을 가져가요.
 - 기본값은 `ANALYSIS_RUNNER=inline`이에요. 워커를 배포하기 전(KAN-47)까지는 API 서버가 응답 뒤 같은 프로세스에서 바로 분석해요. 테스트도 이 방식이에요(`tests/conftest.py`). 워커를 배포하면 운영 `.env`를 `worker`로 바꾸고, MegaLoc(KAN-44)을 붙인 뒤에는 `worker`로만 운영해요.
 - `python -m app.worker --once`는 줄에서 작업 하나만 처리하고 끝나요. 워커는 Ctrl+C나 SIGTERM을 받으면 하던 작업을 끝낸 뒤 멈춰요.
 
-### 분석 워커 (`app/worker.py`, KAN-43)
+### 분석 워커 (`app/worker.py`, KAN-43, KAN-58)
 
 ![서버 구조](../docs/figures/kan43-server-architecture.svg)
 
 - 워커는 `server/.env`를 API 서버와 같이 읽어요(`DATABASE_URL`, `TARGET_YEAR`). 바깥에서 워커로 들어오는 포트는 없고, 워커가 DB에서 작업을 가져가요.
-- 줄에서 가장 오래 기다린 `linking` 작업을 골라요(`claim_next_job`). 다른 워커가 고르는 중인 줄은 건너뛰고(`SELECT ... FOR UPDATE SKIP LOCKED`), `queued → processing`으로 바꾸는 UPDATE가 성공한 워커만 돌려요. 그래서 워커를 여러 개 띄워도 작업 하나는 한 번만 처리돼요.
+- 잇기(`linking`) 작업은 만든 시각을 기준으로 골라요. 캡처(`shot_analysis`)는 사용자별 최신 캡처를 후보로 두고, 사용자가 마지막으로 작업을 시작한 시각이나 처음 대기한 시각을 기준으로 골라요. 다른 워커가 고르는 중인 줄은 건너뛰고(`SELECT ... FOR UPDATE SKIP LOCKED`), `queued → processing`으로 바꾸는 UPDATE가 성공한 워커만 돌려요. 그래서 워커를 여러 개 띄워도 작업 하나는 한 번만 처리돼요.
 - 할 일이 없으면 `WORKER_POLL_SECONDS`(기본 2초)만큼 쉬고 다시 봐요. DB 연결이 잠깐 끊겨도 워커는 멈추지 않고 다시 해요.
 - 캡처 분석(`shots`) 작업은 아직 가져가지 않아요. 붙일 때 `worker.py`의 `KINDS`에 더해요.
 - 기다리는 작업을 찾는 인덱스는 `migrations/0006_jobs_queue.sql`이에요. Supabase SQL Editor에서 한 번 실행해요.
@@ -293,16 +294,18 @@ GET /me
 | 회고가 아직 없음 | 409 `recap_not_ready` |
 | 같은 후보에 서로 다른 공개 값 | 422 `validation_error` |
 
-## 캡처 올리기, 조회와 수정 (KAN-57)
+## 캡처 올리기, 조회와 수정 (KAN-57, KAN-58)
 
 - `POST /shots`는 `multipart/form-data`로 `file` 한 장, `client_shot_id`, `consent=true`, 선택 `captured_at`을 받아요. 처음엔 201과 `queued` 캡처, 같은 사용자의 같은 ID 재전송에는 200과 기존 캡처를 돌려줘요. 약관과 사진 분석에 동의한 뒤 올려요. 사용자당 `SHOT_UPLOAD_LIMIT`(기본 2,000장)에 도달하면 새 ID는 422 `shot_count_out_of_range`를 받아요. 같은 ID의 재전송은 계속 200이에요.
 - 잇기 사진과 같은 파일 검사, 용량 제한(`PHOTO_MAX_BYTES`, 기본 5MB), EXIF 제거를 적용해요. 작은 글씨를 OCR에서 읽을 수 있도록 캡처의 긴 변은 `SHOT_MAX_EDGE`(기본 2560px)까지 줄여요. 0이면 축소하지 않아요. 파일은 기존 비공개 버킷의 `shots/{사용자 ID}/{캡처 ID}.{확장자}`에 보관해요. 미리보기(`GET /shots/{shot_id}/preview`)는 소유자만 열 수 있어요. 계정 삭제 때 캡처 파일도 지워요.
 - `GET /shots`는 최근 저장 시각부터 보여 줘요. 숨김까지 보려면 `include_hidden=true`, 숨긴 캡처만 보려면 `hidden_only=true`를 보내요. `limit`과 응답의 `next_cursor`로 다음 페이지를 받아요. `GET /shots/{shot_id}`는 캡처 하나를 돌려줘요.
 - `PATCH /shots/{shot_id}`로 `user_title`, `user_activity`, `user_restored`, `decision`을 저장해요. 제목과 활동은 공백을 지운 뒤 200자까지 받고 빈 값은 `null`로 저장해요. `display_title`은 사용자 제목, 모델 대상, 모델 활동 순으로 고르고 모두 비었으면 `null`이에요.
 - 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD`(기본 0.38) 이상이면 `model_hidden=true`예요. 사용자가 복구하면 목록에 다시 보여요.
-- `POST /shots/{shot_id}/analysis/retry`는 `failed` 캡처만 `queued`로 돌려요(다른 상태는 409). 사용자 수정, 결정과 복구는 분석을 다시 해도 유지돼요. 업로드와 재시도는 대기 상태를 저장해요. 분석 작업은 KAN-58에서 연결해요.
+- `POST /shots/{shot_id}/analysis/retry`는 `failed` 캡처만 `queued`로 돌려요(다른 상태는 409). 사용자 수정, 결정과 복구는 분석을 다시 해도 유지돼요. 업로드와 재시도는 캡처와 대기 작업을 함께 저장해요.
+- 워커가 작업을 가져가면 캡처 상태는 `analyzing`이 돼요. 분석에 성공하면 `done`, 실패하면 `failed`와 오류 코드가 저장돼요. 대기와 분석 제한은 각각 기본 1시간과 10분이고, 워커가 다음 작업을 가져가기 전과 캡처 조회 및 재시도에서 검사해요.
+- `SHOT_ANALYZER=mock`(기본값)은 Storage에서 읽은 이미지 바이트와 저장 시각, 이미지 형식을 분석기에 넘겨 가상 결과를 저장해요. 같은 이미지 바이트에서 같은 결과가 나와요. `SHOT_ANALYZER=model`은 연결 전이라 `shot_model_not_implemented`로 실패해요.
 
-필드와 오류는 [캡처 API 계약](../docs/shots-api.md#캡처-저장과-조회-kan-57)을 참고해요.
+필드와 오류는 [캡처 API 계약](../docs/shots-api.md#캡처-저장과-조회-kan-57-kan-58)을 참고해요.
 
 ## 방 나가기와 계정 삭제 (`app/closing.py`, KAN-48)
 
@@ -351,7 +354,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -364,7 +367,7 @@ GET /me
 | `submissions` | 한 사람의 제출 | `room_id`, `user_id`, `round` |
 | `submission_photos` | 제출에 넣은 사진 한 장 | `room_id`, `user_id`, `photo_id` |
 | `analysis_consents` | 사진 분석 동의 한 번 | `room_id`, `user_id`, `round`, `agreed_at` |
-| `jobs` | 분석 작업 하나 | `room_id`, `round`, `kind`, `status`, `progress_done`, `progress_total` |
+| `jobs` | 잇기 방 또는 캡처 한 장의 분석 작업 | `room_id`, `round`(잇기), `shot_id`(캡처), `kind`, `status`, `progress_done`, `progress_total` |
 | `candidates` | 같이 보낸 순간 후보 하나(회차마다 최대 24개) | `room_id`, `round`, `job_id`, `event_date`, `match_kind`, `time_gap_minutes` |
 | `candidate_photos` | 후보에 든 사진 한 장 | `candidate_id`, `photo_id` |
 | `candidate_responses` | 후보마다 참여자 한 명의 답 | `candidate_id`, `user_id`, `visibility`, `confirmation` |

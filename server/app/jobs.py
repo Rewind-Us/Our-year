@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.models import Job, Room
+from app.models import SHOT_JOB_KIND, Job, Room
 from app.rooms import _error, _is_member, _not_room_member, expire_if_stale
 
 router = APIRouter(tags=["jobs"])
@@ -57,7 +57,7 @@ def build_job(job: Job) -> JobResponse:
 def read_job(job_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, settings: SettingsDep) -> JobResponse:
     """분석 작업의 진행 상황. queued, processing, succeeded, failed. 너무 오래 멈춘 작업은 여기서 failed로 바꿔요."""
     job = session.get(Job, str(job_id))
-    if job is None:
+    if job is None or job.kind == SHOT_JOB_KIND:
         raise _error(status.HTTP_404_NOT_FOUND, "job_not_found", "분석 작업을 찾을 수 없어요.")
     if not _is_member(session, job.room_id, user.id):
         raise _not_room_member()

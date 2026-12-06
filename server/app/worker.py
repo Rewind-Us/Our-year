@@ -10,7 +10,7 @@ API 서버와 따로 띄워요. 모델(MegaLoc, KAN-44)은 워커에만 올라�
 API 서버도 ANALYSIS_RUNNER=worker로 둬요(기본값은 워커 배포 전이라 inline). 둘 다 돌아도 작업은 한 번만 처리되지만,
 모델이 API 서버에도 올라가 버려요.
 
-나중에 캡처 분석(shots-api)도 같은 줄과 워커를 써요. 지금은 잇기(kind=linking) 작업만 가져가요.
+잇기(linking)와 캡처(shot_analysis)가 같은 줄과 워커를 써요.
 """
 
 import argparse
@@ -23,21 +23,33 @@ from sqlalchemy.orm import Session
 
 from app.analysis import claim_next_job, run_analysis
 from app.config import Settings, get_settings
+from app.models import SHOT_JOB_KIND, Job
+from app.shot_analysis import expire_stale_shot_jobs, run_shot_analysis
+from app.storage import PhotoStorage
 
 logger = logging.getLogger(__name__)
 
-# 이 워커가 처리하는 작업 종류. 캡처 분석을 붙이면 여기에 "shots"를 더해요.
-KINDS = ("linking",)
+KINDS = ("linking", SHOT_JOB_KIND)
 
 
-def run_once(make_session: Callable[[], Session], settings: Settings) -> bool:
+def run_once(
+    make_session: Callable[[], Session], settings: Settings, *, storage: PhotoStorage | None = None
+) -> bool:
     """작업 하나를 가져와 처리해요. 처리했으면 True, 줄이 비어 있으면 False."""
     with make_session() as session:
+        expire_stale_shot_jobs(session, settings)
         job_id = claim_next_job(session, KINDS)
-    if job_id is None:
-        return False
+        if job_id is None:
+            return False
+        job = session.get(Job, job_id)
+        if job is None:
+            return False
+        kind = job.kind
     logger.info("분석 작업 %s 시작", job_id)
-    run_analysis(make_session, job_id, settings.target_year)
+    if kind == SHOT_JOB_KIND:
+        run_shot_analysis(make_session, job_id, settings, storage)
+    else:
+        run_analysis(make_session, job_id, settings.target_year)
     logger.info("분석 작업 %s 끝", job_id)
     return True
 

@@ -6,15 +6,26 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.config import get_settings
-from app.models import Job, Shot
+from app.models import SHOT_JOB_KIND, Job, Shot
 from app.storage import StorageError
 from tests.helpers import FAKE_JPEG, FAKE_PNG, jpeg_segment
 from tests.test_me import WOOKYUNG, login_as
 
 pytestmark = pytest.mark.usefixtures("storage")
+
+
+@pytest.fixture(autouse=True)
+def leave_queued(monkeypatch):
+    # KAN-57 API 테스트에서는 결과를 직접 만들어 응답 표현을 확인해요.
+    monkeypatch.setenv("ANALYSIS_RUNNER", "worker")
+    monkeypatch.setenv("SHOT_HIDE_THRESHOLD", "0.38")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
 
 
 def upload(client, headers, key="shot-a", image=FAKE_PNG, **fields):
@@ -35,6 +46,9 @@ def shot_id(client, wookyung):
 
 def analyze(db_sessionmaker, shot_id, *, target=None, activity=None, p_skip=0.1):
     with db_sessionmaker.begin() as session:
+        active = session.scalar(select(Job).where(Job.shot_id == shot_id, Job.status == "queued"))
+        if active is not None:
+            active.status = "succeeded"
         session.get(Shot, shot_id).apply_analysis_result(
             target=target,
             activity=activity,
@@ -68,7 +82,8 @@ def test_upload_strips_metadata_and_leaves_shot_queued(client, wookyung, storage
     assert preview.headers["content-type"] == "image/jpeg"
     assert preview.headers["cache-control"] == "private, no-store"
     with db_sessionmaker() as session:
-        assert session.scalar(select(func.count()).select_from(Job)) == 0
+        job = session.scalars(select(Job)).one()
+        assert (job.kind, job.shot_id, job.status) == (SHOT_JOB_KIND, item["shot_id"], "queued")
 
 
 def test_upload_uses_capture_resolution_for_ocr(client, wookyung, storage, monkeypatch):
