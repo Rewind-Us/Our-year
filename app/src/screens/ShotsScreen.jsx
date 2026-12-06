@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAllShots, getShotCategories } from '../api/shots';
+import { listHiddenShots } from '../api/shotsHidden';
 import Button from '../components/Button';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { FormMessage } from '../components/FieldGroup';
@@ -182,9 +183,12 @@ function RealShots({ navigation }) {
 function DemoShots({ navigation }) {
   const [total] = useScreenshotCount();
   const [bucketCount, setBucketCount] = useState(0);
+  const [hiddenCount, setHiddenCount] = useState(0);
   useFocusEffect(useCallback(() => {
     let active = true;
     getBucket().then((state) => { if (active) setBucketCount(bucketItems(state).length); });
+    // 되돌리고 돌아오면 줄어든 수가 보이도록 화면에 들어올 때마다 다시 세요.
+    listHiddenShots().then(({ items }) => { if (active) setHiddenCount(items.length); }).catch(() => {});
     return () => { active = false; };
   }, []));
   const categories = CATEGORIES.filter((c) => c.category_id !== 'other').slice(0, 4)
@@ -201,6 +205,9 @@ function DemoShots({ navigation }) {
           <Text style={styles.heroLabel}>관심사 {SAMPLE_GROUPS}개로 묶었어요.</Text>
           <Text style={styles.heroAction}>하나씩 다시 보기  →</Text>
         </Pressable>
+        {hiddenCount ? (
+          <Button label={`숨긴 캡처 ${hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE)} />
+        ) : null}
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
           <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
