@@ -24,6 +24,7 @@ import YearbookScreen from '../screens/YearbookScreen';
 import BucketInviteScreen from '../screens/BucketInviteScreen';
 import BucketOursScreen from '../screens/BucketOursScreen';
 import BucketScreen from '../screens/BucketScreen';
+import HiddenShotsScreen from '../screens/HiddenShotsScreen';
 import ShotCategoryScreen from '../screens/ShotCategoryScreen';
 import ShotDetailScreen from '../screens/ShotDetailScreen';
 import ShotsScreen from '../screens/ShotsScreen';
@@ -68,6 +69,7 @@ export const routes = [
   // HiddenShots 이름은 숨긴 캡처 화면을 연결할 때 사용해요.
   { name: 'ShotCategory', wireframe: '11.2', title: '관심사별 모아 보기', component: ShotCategoryScreen, devParams: { cat: 'travel' } },
   { name: 'ShotDetail', wireframe: '11.5', title: '관심사 다시 보기', component: ShotDetailScreen },
+  { name: 'HiddenShots', wireframe: '11.6', title: '숨긴 캡처', component: HiddenShotsScreen },
   { name: 'Bucket', wireframe: '12', title: '내년 버킷리스트', component: BucketScreen },
   { name: 'BucketInvite', wireframe: '12.5', title: '같이 하자고 보내기', component: BucketInviteScreen, presentation: 'transparentModal', devParams: { friend: '지수' } },
   { name: 'BucketOurs', wireframe: '12.7', title: '우리 버킷리스트', component: BucketOursScreen, devParams: { friend: '지수' } },
