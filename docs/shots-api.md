@@ -53,8 +53,8 @@
 
 ### 올리기 `POST /shots`
 
-- `client_shot_id`는 기기 사진 ID(1~200자)예요. 같은 사용자가 같은 ID를 다시 보내면 처음의 캡처 ID, 파일, 저장 시각을 유지하고 현재 캡처를 돌려줘요.
-- `file`에는 캡처 축소본 한 장(JPEG, PNG, WebP, HEIC)을 담아요. 서버는 잇기 사진과 같은 크기 제한과 EXIF 제거를 거친 뒤 비공개 Storage에 넣어요. 계정을 삭제할 때 캡처와 저장 파일도 함께 지워요.
+- `client_shot_id`는 기기 사진 ID(1~200자)예요. 같은 사용자가 같은 ID를 다시 보내면 처음의 캡처 ID, 파일, 저장 시각을 유지하고 현재 캡처를 돌려줘요. 사용자당 한도 `SHOT_UPLOAD_LIMIT`(기본 2,000장)에 도달해도 같은 ID의 재전송은 200이에요. 새 ID는 422 `shot_count_out_of_range`로 응답해요.
+- `file`에는 캡처 한 장(JPEG, PNG, WebP, HEIC)을 담아요. 작은 글씨의 OCR 정확도를 위해 서버는 긴 변을 캡처 전용 `SHOT_MAX_EDGE`(기본 2560px)까지 줄여요. 이미 이 크기 이하면 축소 없이 보관해요. 파일 용량 검사와 EXIF 제거는 잇기 사진과 같은 방식을 쓰고, 파일은 비공개 Storage에 넣어요. 계정을 삭제할 때 캡처와 저장 파일도 함께 지워요.
 - `captured_at`은 파일을 찍거나 기기에 저장한 시각이에요. 시간대가 있는 ISO 8601을 보내요. 생략하면 접수 시각을 써요. 응답에는 UTC로 바꾼 `saved_at`이 들어가요.
 - 처음 올릴 때는 `/me`에서 현재 이용약관과 개인정보 처리에 동의하고, 이 요청에 `consent=true`를 담아요.
 
@@ -207,6 +207,7 @@
 | 실패 상태가 아닌 캡처 재시도 | 409 `invalid_shot_state` |
 | 사진 용량 한도 초과(`PHOTO_MAX_BYTES`, 기본 5MB) | 413 `photo_too_large` |
 | 파일 형식을 지원하지 않거나 파일이 손상됨 | 422 `unsupported_image` |
+| 사용자당 캡처 업로드 한도에 도달한 상태에서 새 ID를 올림 | 422 `shot_count_out_of_range` |
 | 캡처 입력값 오류 또는 잘못된 목록 커서 | 422 `validation_error` 또는 `invalid_cursor` |
 | DB 설정 없음 | 503 `db_not_configured` |
 | Storage 설정 없음 또는 저장하고 읽는 중 실패 | 503 `storage_not_configured` 또는 `storage_unavailable` |

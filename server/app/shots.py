@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
-from sqlalchemy import and_, or_, select, tuple_, update
+from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -156,8 +156,16 @@ def upload_shot(
     if profile is None or needs_consent or not consent:
         raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
 
+    count = session.scalar(select(func.count()).select_from(Shot).where(Shot.user_id == user.id))
+    if count >= settings.shot_upload_limit:
+        raise _error(
+            422,
+            "shot_count_out_of_range",
+            f"캡처는 한 사람당 {settings.shot_upload_limit}장까지 올릴 수 있어요.",
+        )
+
     saved_at = parse_captured_at(captured_at) or utc_now()
-    data, content_type, extension = prepare_photo(file, settings, max_edge=settings.photo_max_edge)
+    data, content_type, extension = prepare_photo(file, settings, max_edge=settings.shot_max_edge)
     shot_id = str(uuid.uuid4())
     path = f"shots/{user.id}/{shot_id}.{extension}"
     shot = Shot(

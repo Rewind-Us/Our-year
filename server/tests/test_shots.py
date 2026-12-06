@@ -1,9 +1,11 @@
 """캡처 한 장의 저장, 조회, 사용자 수정과 재시도 흐름."""
 
 from datetime import datetime
+from io import BytesIO
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from sqlalchemy import func, select
 
 from app.config import get_settings
@@ -69,11 +71,36 @@ def test_upload_strips_metadata_and_leaves_shot_queued(client, wookyung, storage
         assert session.scalar(select(func.count()).select_from(Job)) == 0
 
 
-def test_upload_is_idempotent_per_owner(client, wookyung, minji, storage, shot_id):
-    first = client.get(f"/shots/{shot_id}", headers=wookyung).json()
+def test_upload_uses_capture_resolution_for_ocr(client, wookyung, storage, monkeypatch):
+    monkeypatch.setenv("PHOTO_MAX_EDGE", "1280")
+    monkeypatch.delenv("SHOT_MAX_EDGE", raising=False)
+    get_settings.cache_clear()
+
+    with BytesIO() as out, Image.new("RGB", (3200, 1600), "white") as image:
+        image.save(out, "PNG")
+        response = upload(client, wookyung, image=out.getvalue())
+    assert response.status_code == 201
+    [(saved, _)] = storage.files.values()
+    with Image.open(BytesIO(saved)) as image:
+        assert image.size == (2560, 1280)
+
+
+def test_upload_is_idempotent_per_owner_at_limit(client, wookyung, minji, storage, monkeypatch):
+    monkeypatch.setenv("SHOT_UPLOAD_LIMIT", "1")
+    get_settings.cache_clear()
+    accepted = upload(client, wookyung)
+    assert accepted.status_code == 201
+    first = accepted.json()
+    shot_id = first["shot_id"]
     assert datetime.fromisoformat(first["saved_at"]) <= datetime.fromisoformat(first["created_at"])
 
-    # 대체 파일과 시각은 재전송에서 사용하지 않아요.
+    rejected = upload(client, wookyung, key="new-shot")
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"]["code"] == "shot_count_out_of_range"
+    assert len(storage.files) == 1
+    assert [item["shot_id"] for item in client.get("/shots", headers=wookyung).json()["items"]] == [shot_id]
+
+    # 한도에 도달해도 대체 파일과 시각은 무시하고 기존 캡처를 돌려줘요.
     duplicate = upload(client, wookyung, image=b"other file", captured_at="다른 시각")
     assert duplicate.status_code == 200
     assert duplicate.json() == first

@@ -152,6 +152,12 @@
         "code": "invalid_shot_state",
         "message": "분석에 실패한 캡처만 다시 분석할 수 있어요."
       }
+    },
+    "upload_limit": {
+      "detail": {
+        "code": "shot_count_out_of_range",
+        "message": "캡처는 한 사람당 2000장까지 올릴 수 있어요."
+      }
     }
   },
   "bucket": {
