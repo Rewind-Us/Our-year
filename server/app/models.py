@@ -24,28 +24,36 @@
 - room_closures: 친구가 나가거나 계정을 지워 방이 닫혔을 때, 남은 사람 한 명당 한 줄(KAN-48).
   방과 사진은 모두 지우고 "이 방은 친구가 떠나서 닫혔다"는 사실만 남겨요. 떠난 사람이 누군지는 적지 않아요.
 
+- shots: 내가 올린 캡처 한 장과 분석 상태, 모델 결과, 사용자 수정을 저장해요.
+
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
 """
 
 from datetime import UTC, date, datetime
+from typing import Literal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
+    false,
+    func,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.config import get_settings
 from app.db import Base
 
 NICKNAME_MAX_LENGTH = 20
@@ -358,3 +366,79 @@ class RoomClosure(Base):
     )
     reason: Mapped[str] = mapped_column(String(20))
     closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# --- 저장만 했던 올해 (KAN-57) ---
+
+ShotStatus = Literal["queued", "analyzing", "done", "failed"]
+ShotDecision = Literal["next_year", "done", "past"]
+ShotActionType = Literal[
+    "VISIT", "EAT", "EXPERIENCE", "TRAVEL", "STAY", "WATCH",
+    "BUY", "LEARN", "ACHIEVE", "APPLY", "DO", "OTHER",
+]
+SHOT_TEXT_MAX_LENGTH = 200
+
+
+class Shot(Base):
+    __tablename__ = "shots"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_shot_id", name="shots_user_client_key"),
+        CheckConstraint("status IN ('queued', 'analyzing', 'done', 'failed')", name="shots_status_check"),
+        CheckConstraint("decision IN ('next_year', 'done', 'past')", name="shots_decision_check"),
+        CheckConstraint(
+            "action_type IN ('VISIT', 'EAT', 'EXPERIENCE', 'TRAVEL', 'STAY', 'WATCH', "
+            "'BUY', 'LEARN', 'ACHIEVE', 'APPLY', 'DO', 'OTHER')",
+            name="shots_action_type_check",
+        ),
+        CheckConstraint("p_skip BETWEEN 0 AND 1", name="shots_p_skip_check"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    client_shot_id: Mapped[str] = mapped_column(String(CLIENT_PHOTO_ID_MAX_LENGTH))
+    storage_path: Mapped[str] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(40))
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[ShotStatus] = mapped_column(String(20), default="queued", server_default="queued")
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, server_default=func.now()
+    )
+
+    target: Mapped[str | None] = mapped_column(Text)
+    activity: Mapped[str | None] = mapped_column(Text)
+    action_type: Mapped[ShotActionType | None] = mapped_column(String(20))
+    category_id: Mapped[str | None] = mapped_column(String(40))
+    category_version: Mapped[int | None] = mapped_column(Integer)
+    p_skip: Mapped[float | None] = mapped_column(Float)
+    model_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    user_title: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
+    user_activity: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
+    user_restored: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    decision: Mapped[ShotDecision | None] = mapped_column(String(20))
+
+    def apply_analysis_result(
+        self,
+        *,
+        target: str | None,
+        activity: str | None,
+        action_type: ShotActionType | None,
+        category_id: str | None,
+        category_version: int | None,
+        p_skip: float,
+    ) -> None:
+        """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
+        self.target = (target or "").strip() or None
+        self.activity = (activity or "").strip() or None
+        self.action_type = action_type
+        self.category_id = category_id
+        self.category_version = category_version
+        self.p_skip = p_skip
+        self.model_hidden = p_skip >= get_settings().shot_hide_threshold
+        self.status = "done"
+        self.error_code = None
+
+
+Index("shots_user_saved_idx", Shot.user_id, Shot.saved_at.desc(), Shot.id.desc())

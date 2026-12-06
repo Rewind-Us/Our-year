@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).
     photo_bucket: str = "photos"
 
+    # 모델이 캡처를 숨기는 기준. 점수가 기준과 같아도 숨겨요(KAN-57).
+    shot_hide_threshold: float = Field(default=0.38, ge=0, le=1)
+
     # 분석할 사진의 연도(한국 시각 기준 1월 1일~12월 31일). 이 해 밖에서 찍은 사진은 분석에서 빼요.
     # 올해 우리는 한 해 회고라서 2026년 베타는 2026으로 고정해요(KAN-42).
     target_year: int = Field(default=2026, ge=2000, le=2100)

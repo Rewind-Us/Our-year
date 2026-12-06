@@ -11,7 +11,7 @@ API: /health(app/main.py), /me와 /me/consents(app/me.py), /rooms와 /invites(ap
 
 from fastapi import FastAPI
 
-from app import candidates, closing, jobs, me, photos, push, rooms, shot_categories
+from app import candidates, closing, jobs, me, photos, push, rooms, shot_categories, shots
 from app.config import get_settings
 from app.errors import install_error_handlers
 
@@ -24,6 +24,7 @@ app.include_router(photos.router)
 app.include_router(jobs.router)
 app.include_router(candidates.router)
 app.include_router(shot_categories.router)
+app.include_router(shots.router)
 app.include_router(closing.router)
 app.include_router(push.router)
 install_error_handlers(app)
