@@ -1,11 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as MediaLibrary from 'expo-media-library/legacy';
+import { categoryOfShot, savedMonth } from './shotView';
 
 // 11 저장만 했던 올해, 12 내년 버킷리스트의 예시 흐름이에요.
-// 캡처를 읽어 관심사로 묶는 분석(OCR, 자연어)과 친구 버킷리스트 맞추기는 서버와 AI가 아직 없어요.
-// 그래서 캡처 목록, 관심사, 친구 쪽 응답은 아래 예시 데이터로 보여 주고,
-// 내가 고른 것(내년에 해 볼래요, 했어요 표시, 같이 하자고 보낸 것)만 휴대폰에 기억해요.
-// 서버 API가 생기면 이 파일만 서버 호출로 바꿔요.
+// 예시 모드의 캡처와 버킷리스트예요. 사용자 결정과 수정은 기기에 저장해요.
 const KEY = 'ouryear.bucket';
 
 // GET /shots/categories 응답 모양(docs/shots-api.md). 분류 목록은 아직 정하지 않았고, 서버가 주는 목록을 그대로 그려요.
@@ -29,24 +26,32 @@ const ICONS = { food: '🍽', travel: '📍', study: '📖', culture: '♪', hob
 export const categoryIcon = (iconKey) => ICONS[iconKey] || '•';
 
 // 없어진 키는 retired의 merged_into로, 모르는 키는 other로 봐요.
-export function categoryOf(categoryId) {
-  const moved = CATEGORY_RESPONSE.retired.find((r) => r.category_id === categoryId)?.merged_into;
-  const id = moved || categoryId;
-  return CATEGORIES.find((c) => c.category_id === id) || CATEGORIES.find((c) => c.category_id === 'other');
-}
+export const categoryOf = (categoryId) => categoryOfShot(CATEGORY_RESPONSE, categoryId);
 
 // 예시 캡처. GET /shots 의 items 모양이에요. linked(잇기 앨범에서 찾은 관련 사진)는 아직 계약에 없는 예시 전용 값이에요.
 const s = (shot_id, category_id, title, month, saved_count = 1, linked = '') => ({
   shot_id,
   category_id,
-  title,
+  client_shot_id: shot_id,
+  target: title,
+  activity: null,
+  action_type: null,
+  category_version: CATEGORY_RESPONSE.category_version,
+  status: 'done',
+  error_code: null,
+  p_skip: 0.1,
+  model_hidden: false,
+  hidden: false,
+  user_title: null,
+  user_activity: null,
+  user_restored: false,
+  display_title: title,
+  preview_url: null,
   saved_at: `2026-${String(month).padStart(2, '0')}-15T21:00:00+09:00`,
   saved_count,
   decision: null,
   linked,
 });
-// 저장한 달(화면 표시용)
-export const savedMonth = (shot) => new Date(shot.saved_at).getMonth() + 1;
 export const SHOTS = [
   s('t1', 'travel', '교토 료칸 정보', 3, 3, '8월 사진에서 교토 여행을 찾았어요'),
   s('c1', 'culture', '재즈 페스티벌 라인업', 5, 2),
@@ -140,7 +145,7 @@ export const fill = (text, me) => (text || '').replace('{me}', josa(me || '나',
 
 export const friendByName = (name) => FRIENDS.find((f) => f.name === name) || FRIENDS[0];
 
-const empty = () => ({ decisions: {}, added: [], done: [], sent: {}, ours: {} });
+const empty = () => ({ edits: {}, decisions: {}, added: [], done: [], sent: {}, ours: {} });
 
 export async function getBucket() {
   try {
@@ -179,7 +184,7 @@ export const decide = (shot, decision) =>
     if (decision === 'next_year') {
       const month = savedMonth(shot);
       const when = shot.saved_count > 1 ? `${month}월에 ${shot.saved_count}번 저장` : `${month}월에 저장`;
-      added.push({ id: `s-${shot.shot_id}`, title: shot.title, meta: `${categoryOf(shot.category_id).label}, ${when}` });
+      added.push({ id: `s-${shot.shot_id}`, title: shot.display_title ?? '제목 없는 캡처', meta: `${categoryOf(shot.category_id).label}, ${when}` });
     }
     return { ...st, decisions, added };
   });
@@ -223,24 +228,23 @@ export function oursSummary(state, name) {
   return '아직 보낸 게 없어요';
 }
 
-// 올해 찍은 스크린샷 수. 사진첩을 못 읽으면 null이에요.
-export async function countScreenshots(year) {
-  try {
-    const perm = await MediaLibrary.getPermissionsAsync();
-    if (!perm.granted) return null;
-    const albums = await MediaLibrary.getAlbumsAsync({ includeSmartAlbums: true });
-    const album = albums.find((a) => ['Screenshots', '스크린샷'].includes(a.title));
-    if (!album) return null;
-    const page = await MediaLibrary.getAssetsAsync({
-      album,
-      mediaType: MediaLibrary.MediaType.photo,
-      createdAfter: new Date(year, 0, 1).getTime(),
-      createdBefore: new Date(year + 1, 0, 1).getTime(),
-      first: 1,
-    });
-    return page.totalCount;
-  } catch {
-    return null;
-  }
+function withMockEdits(base, state) {
+  const shotId = base.shot_id;
+  const shot = { ...base, ...state.edits[shotId], decision: state.decisions[shotId] ?? null };
+  return { ...shot, display_title: shot.user_title || shot.target || shot.activity || null };
 }
 
+export async function getMockShots() {
+  const state = await getBucket();
+  return SHOTS.map((shot) => withMockEdits(shot, state)).filter((shot) => !shot.hidden);
+}
+
+export async function getMockShot(shotId) {
+  const base = SHOTS.find((shot) => shot.shot_id === shotId);
+  return base ? withMockEdits(base, await getBucket()) : null;
+}
+
+export async function editMockShot(shotId, patch) {
+  await update((state) => ({ ...state, edits: { ...state.edits, [shotId]: { ...state.edits[shotId], ...patch } } }));
+  return getMockShot(shotId);
+}
