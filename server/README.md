@@ -20,6 +20,7 @@ server/
 │   ├── me.py        # /me, /me/consents (닉네임, 약관 동의)
 │   ├── rooms.py     # /rooms, /invites (방 만들기, 초대, 참여)
 │   ├── photos.py    # /rooms/{id}/photos, /submit, /analysis/retry, /reselect (사진 올리기, 제출, 다시 시도, 다시 고르기)
+│   ├── shots.py     # /shots (캡처 올리기, 목록, 상세, 미리보기, 수정, 재시도)
 │   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
 │   ├── analysis.py  # 작업 가져가기, 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
@@ -33,7 +34,7 @@ server/
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
-│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, jobs, candidates, candidate_photos, candidate_responses, push_tokens, room_closures)
+│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, jobs, candidates, candidate_photos, candidate_responses, push_tokens, room_closures, shots)
 │   └── config.py    # .env에서 설정 읽기
 ├── migrations/      # Supabase SQL Editor에서 실행할 테이블 SQL
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
@@ -292,6 +293,17 @@ GET /me
 | 회고가 아직 없음 | 409 `recap_not_ready` |
 | 같은 후보에 서로 다른 공개 값 | 422 `validation_error` |
 
+## 캡처 올리기, 조회와 수정 (KAN-57)
+
+- `POST /shots`는 `multipart/form-data`로 `file` 한 장, `client_shot_id`, `consent=true`, 선택 `captured_at`을 받아요. 처음엔 201과 `queued` 캡처, 같은 사용자의 같은 ID 재전송에는 200과 기존 캡처를 돌려줘요. 약관과 사진 분석에 동의한 뒤 올려요.
+- 잇기 사진과 같은 파일 검사, 크기 제한(`PHOTO_MAX_BYTES`, 기본 5MB), 축소(`PHOTO_MAX_EDGE`, 기본 1280px), EXIF 제거를 적용해요. 파일은 기존 비공개 버킷의 `shots/{사용자 ID}/{캡처 ID}.{확장자}`에 보관해요. 미리보기(`GET /shots/{shot_id}/preview`)는 소유자만 열 수 있어요. 계정 삭제 때 캡처 파일도 지워요.
+- `GET /shots`는 최근 저장 시각부터 보여 줘요. 숨김까지 보려면 `include_hidden=true`, 숨긴 캡처만 보려면 `hidden_only=true`를 보내요. `limit`과 응답의 `next_cursor`로 다음 페이지를 받아요. `GET /shots/{shot_id}`는 캡처 하나를 돌려줘요.
+- `PATCH /shots/{shot_id}`로 `user_title`, `user_activity`, `user_restored`, `decision`을 저장해요. 제목과 활동은 공백을 지운 뒤 200자까지 받고 빈 값은 `null`로 저장해요. `display_title`은 사용자 제목, 모델 대상, 모델 활동 순으로 고르고 모두 비었으면 `null`이에요.
+- 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD`(기본 0.38) 이상이면 `model_hidden=true`예요. 사용자가 복구하면 목록에 다시 보여요.
+- `POST /shots/{shot_id}/analysis/retry`는 `failed` 캡처만 `queued`로 돌려요(다른 상태는 409). 사용자 수정, 결정과 복구는 분석을 다시 해도 유지돼요. 업로드와 재시도는 대기 상태를 저장해요. 분석 작업은 KAN-58에서 연결해요.
+
+필드와 오류는 [캡처 API 계약](../docs/shots-api.md#캡처-저장과-조회-kan-57)을 참고해요.
+
 ## 방 나가기와 계정 삭제 (`app/closing.py`, KAN-48)
 
 **2명 방은 누구든(방장이든 친구든) 방을 나가거나 계정을 지우면 방과 두 사람 사진(Storage 파일 포함), 후보, 회고 카드가 모두 지워져요.** 남은 사람에게 푸시는 보내지 않고(12/5 우경 결정), 그 방을 열면 410 `room_closed`("이 방은 더 이상 볼 수 없어요")를 받아요.
@@ -305,8 +317,8 @@ GET /me
 | 순서 | 하는 일 | 실패하면 |
 | --- | --- | --- |
 | 1 | (Apple 가입자) 앱이 보낸 `apple_authorization_code`로 Apple 로그인 연결 끊기 | 로그만 남기고 계속 |
-| 2 | 내가 들어간 방을 잠그고 방 안 사진 파일을 Storage에서 지우기 | 503 `storage_unavailable`, 아무것도 안 지워짐 |
-| 3 | 방에 딸린 줄 지우기, 남은 사람마다 `room_closures` 한 줄, 내 닉네임, 동의, 푸시 토큰 지우기 | |
+| 2 | 내가 들어간 방과 프로필을 잠그고 방 안 사진과 내 캡처 파일을 Storage에서 지우기 | 503 `storage_unavailable`, 아무것도 안 지워짐 |
+| 3 | 방에 딸린 줄 지우기, 남은 사람마다 `room_closures` 한 줄, 내 캡처, 닉네임, 동의, 푸시 토큰 지우기 | |
 | 4 | Supabase 로그인 계정 지우기(관리자 API) | 503 `account_delete_failed`, 다시 부르면 이 단계만 |
 
 - DB cascade에 기대지 않고 코드가 직접 지워요. 그래서 `rooms.created_by`의 cascade(방장 계정이 지워질 때만 방이 지워지던 연결)가 혼자 동작할 일이 없어요.
@@ -339,7 +351,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -357,6 +369,7 @@ GET /me
 | `candidate_photos` | 후보에 든 사진 한 장 | `candidate_id`, `photo_id` |
 | `candidate_responses` | 후보마다 참여자 한 명의 답 | `candidate_id`, `user_id`, `visibility`, `confirmation` |
 | `push_tokens` | 휴대폰 한 대의 푸시 토큰(KAN-48) | `token`, `user_id`, `platform` |
+| `shots` | 내가 올린 캡처 한 장(KAN-57) | `user_id`, `client_shot_id`, `storage_path`, `saved_at`, `status`, 모델 결과, 사용자 수정 |
 | `room_closures` | 친구가 떠나 닫힌 방의 남은 사람 한 명(KAN-48) | `room_id`, `user_id`, `reason`(`left`, `account_deleted`) |
 
 모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.

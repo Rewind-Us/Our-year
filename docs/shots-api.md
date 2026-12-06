@@ -37,33 +37,61 @@
 - `ETag`를 보내요. 프런트는 `If-None-Match`로 물어서 바뀌지 않았으면 304를 받아요.
 - 분류 설명문(임베딩 기준 문장)과 유사도 기준값은 서버 내부 값이라 응답에 넣지 않아요.
 
-## 최근 캡처부터 먼저 보여 주기
+## 캡처 저장과 조회 (KAN-57)
 
-1년치 캡처(약 2,000장)를 모두 읽는 데 서버 한 대 기준 약 10분이 걸려요(2026-12-02 측정, 맥미니 M4, 장당 0.31초). 다 끝날 때까지 기다리게 하지 않고, 최근 캡처를 먼저 처리해서 첫 결과를 30초 안에 보여 줘요. 나머지는 뒤에서 이어서 처리해요.
-
-1. **앱은 최근 캡처부터 올려요.** 사진첩 스크린샷을 `captured_at` 최신순으로 정렬해 첫 배치는 최근 100장, 그다음부터는 200장씩 나눠 `POST /shots/batches`로 보내요.
-2. **서버는 배치 안에서도 최신순으로 처리해요.** 처리가 끝난 캡처부터 `GET /shots`와 `GET /shots/summary`에 바로 나타나요. 아직 처리하지 않은 캡처는 목록에 없고 `pending`으로만 세요.
-3. **앱은 결과가 1장이라도 생기면 화면을 보여 줘요.** `pending`이 0보다 크면 "최근 ○월까지 봤어요, 나머지는 분석 중이에요"를 띄우고 요약을 5초마다 다시 받아요. 0이 되면 멈춰요. 분류 묶음과 개수는 받을 때마다 늘어나요.
-4. **여러 사람이 동시에 올려도 각자의 첫 화면이 먼저예요.** 서버는 사람마다 줄을 따로 두고 50장씩 돌아가며 처리해요. 아직 결과가 하나도 없는 사람의 첫 배치는 다른 사람의 남은 배치보다 먼저 처리해요. 한 사람의 1년치가 서버를 독차지하지 않아요.
-
-| 상황(서버 한 대, 장당 0.31초) | 첫 화면까지 | 1년치 전체 |
-| --- | --- | --- |
-| 혼자 올릴 때 | 약 30초 | 약 10분 |
-| 5명이 동시에 올릴 때 | 약 30초~2분 30초 | 약 50분 |
-
-동시에 올리는 사람이 늘면 전체 완료 시간은 사람 수에 비례해 늘어요. 첫 화면 시간을 지키기 어려워지면 서버를 늘려요(작업 순서 규칙은 그대로).
-
-## 요청과 응답
+앱은 최근 캡처부터 한 장씩 올려요. 서버는 접수한 캡처를 `queued`로 저장하고 목록에 바로 보여 줘요. 분석 작업과 모의 분석기는 KAN-58에서 연결해요. 분석 요약(`GET /shots/summary`)과 캡처 작업 조회는 추후 계약을 확정해요. 실제 모델 연결은 KAN-60에서 해요.
 
 | 요청 | 보내는 값 | 받는 값 |
 | --- | --- | --- |
-| `GET /shots/categories` | 없음 | 분류 목록 |
-| `POST /shots/batches` | 캡처 여러 장: `client_shot_id`, 축소본(긴 변 960px), `captured_at` | `batch_id`, `job_id`, 장별 접수 결과 |
-| `GET /jobs/{job_id}` | 없음 | 작업 응답(`kind: "shots"`, 잇기와 같은 모양) |
-| `GET /shots/summary` | 없음 | 전체 수, 분류별 수 |
-| `GET /shots` | `category`, `decision`, `cursor`, `limit` | 캡처 목록 |
-| `GET /shots/{shot_id}` | 없음 | 캡처 하나 |
-| `PATCH /shots/{shot_id}` | `decision` | 캡처 하나 |
+| `GET /shots/categories` | 없음 | 분류 목록, 변경이 없으면 304 |
+| `POST /shots` | multipart `client_shot_id`, `file`, `consent`, 선택 `captured_at` | 신규 201, 재전송 200, 캡처 하나 |
+| `GET /shots` | `category`, `decision`, `include_hidden`, `hidden_only`, `cursor`, `limit` | 200, 캡처 목록 |
+| `GET /shots/{shot_id}` | 없음 | 200, 캡처 하나 |
+| `GET /shots/{shot_id}/preview` | 없음 | 200, 캡처 이미지 |
+| `PATCH /shots/{shot_id}` | `user_title`, `user_activity`, `user_restored`, `decision` | 200, 수정한 캡처 |
+| `POST /shots/{shot_id}/analysis/retry` | 없음 | 200, 대기 상태의 캡처 |
+
+### 올리기 `POST /shots`
+
+- `client_shot_id`는 기기 사진 ID(1~200자)예요. 같은 사용자가 같은 ID를 다시 보내면 처음의 캡처 ID, 파일, 저장 시각을 유지하고 현재 캡처를 돌려줘요.
+- `file`에는 캡처 축소본 한 장(JPEG, PNG, WebP, HEIC)을 담아요. 서버는 잇기 사진과 같은 크기 제한과 EXIF 제거를 거친 뒤 비공개 Storage에 넣어요. 계정을 삭제할 때 캡처와 저장 파일도 함께 지워요.
+- `captured_at`은 파일을 찍거나 기기에 저장한 시각이에요. 시간대가 있는 ISO 8601을 보내요. 생략하면 접수 시각을 써요. 응답에는 UTC로 바꾼 `saved_at`이 들어가요.
+- 처음 올릴 때는 `/me`에서 현재 이용약관과 개인정보 처리에 동의하고, 이 요청에 `consent=true`를 담아요.
+
+### 캡처 응답
+
+- `status`는 `queued`(대기), `analyzing`(분석 중), `done`(완료), `failed`(실패)예요. 분석 실패 코드는 `error_code`에 담아요. 그 외에는 `null`이에요.
+- 모델 결과는 `target`, `activity`, `action_type`, `category_id`, `p_skip`, `model_hidden`이에요. 결과가 아직 없거나 모델이 판별하지 못한 값은 `null`이에요. 미분석 캡처의 `model_hidden`은 `false`예요. `category_version`에는 분류에 쓴 목록의 버전이 들어가고, 미분석 캡처는 현재 목록의 버전을 써요.
+- `action_type`은 `VISIT`, `EAT`, `EXPERIENCE`, `TRAVEL`, `STAY`, `WATCH`, `BUY`, `LEARN`, `ACHIEVE`, `APPLY`, `DO`, `OTHER` 또는 `null`이에요.
+- `display_title`은 `user_title`, `target`, `activity` 순으로 비어 있지 않은 첫 값이에요. 모두 비었으면 `null`이고 앱이 직접 입력을 안내해요. 사용자 활동은 `user_activity`로 따로 내려요.
+- 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 0.38이고, 점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
+- `preview_url`은 서버 경로예요. 소유자가 인증 토큰을 넣어 호출하면 이미지를 받아요. 이미지 응답의 캐시 정책은 `private, no-store`예요.
+
+### 목록 `GET /shots`
+
+- 기본값으로 숨긴 캡처를 빼요. `include_hidden=true`는 전체, `hidden_only=true`는 현재 숨긴 캡처만 보여 줘요. 두 값을 모두 켜면 숨긴 캡처만 보여 줘요. 소유자는 숨긴 캡처도 상세와 미리보기를 바로 열 수 있어요.
+- `category`는 분류 키예요. `decision`으로 결정을 좁힐 수 있고, `decision=none`이면 아직 정하지 않은 캡처가 나와요.
+- `saved_at` 최신순으로 보여 줘요. 같은 시각은 `shot_id` 내림차순이에요. `limit` 기본값은 30이고 1~100을 받을 수 있어요. 다음 페이지는 같은 필터에 응답의 `next_cursor`를 보내요. 마지막이면 `next_cursor`가 `null`이에요.
+- 목록 응답은 `category_version`, `items`, `next_cursor`를 담아요. [가상 응답](../data/schema/shots-api-examples.json)에서 전체 모양을 볼 수 있어요.
+
+### 수정과 재시도
+
+- `PATCH`는 보낸 필드만 바꿔요. `user_title`과 `user_activity`는 앞뒤 공백을 지운 뒤 각각 200자까지 받아요. 빈 문자열이나 `null`을 보내면 지워요.
+- `user_restored=true`로 모델이 숨긴 캡처를 복구해요. `false`를 보내면 모델의 숨김 결과를 다시 따라요.
+- `decision`은 `next_year`(내년에 해 볼래요), `done`(이미 했어요), `past`(지난 관심), `null`(되돌리기)이에요. 버킷 항목을 만들거나 지우는 연결은 버킷 API 구현 때 추가해요.
+- 재시도는 `failed`에서만 받아요. `status`를 `queued`로 돌리고 `error_code`를 비워요. 다른 상태면 409예요. 분석 결과를 다시 저장해도 사용자 제목, 활동, 복구, 결정은 유지돼요.
+
+### KAN-57에서 바뀐 계약
+
+- 업로드마다 캡처의 상태를 저장하고 한 장만 골라 재전송할 수 있도록 배치 접수와 배치 응답을 한 장씩 받는 `POST /shots`로 바꿨어요. OCR 글자 중복 합치기, `saved_count`, 소스 앱이나 친구의 저장 정보는 후속 계약에서 다뤄요.
+- 목록과 상세는 장별 대기, 분석 실패, 수동 입력을 모두 보여 줄 수 있도록 상태와 모델 결과, 사용자 입력을 따로 내려요. 화면에서 쓰는 기존 OCR `title`은 우선순위가 적용된 `display_title`로 바꿨어요.
+- 현재 `/me`에는 캡처 분석 전용 동의 항목이 없어요. 잇기 사진 제출처럼 분석 동의는 캡처 업로드에서 직접 받아요.
+- 캡처 입력값의 오류는 서버 공통 `validation_error`를 써요. 커서는 `invalid_cursor`로 구분해요.
+
+## 버킷리스트 요청과 응답 (구현 예정)
+
+| 요청 | 보내는 값 | 받는 값 |
+| --- | --- | --- |
 | `GET /bucket` | 없음 | 내 버킷리스트 |
 | `POST /bucket/items` | `title`, `shot_ids`(선택) | 버킷 항목 |
 | `PATCH /bucket/items/{item_id}` | `done`, `title` | 버킷 항목 |
@@ -73,85 +101,6 @@
 | `POST /bucket/proposals/{proposal_id}/response` | `response` | 제안 |
 | `GET /bucket/shared/{friend_id}` | 없음 | 우리 버킷리스트 |
 | `PATCH /bucket/shared/{friend_id}/items/{shared_item_id}` | `done` | 우리 버킷 항목 하나 |
-
-### 캡처 올리기 `POST /shots/batches`
-
-- multipart로 여러 장을 한 번에 보내요. 한 요청의 장 수 한도는 서버가 정하고 넘으면 413 `batch_too_large`. 1년치는 여러 배치로 나눠 보내요.
-- `client_shot_id`는 기기 사진 ID예요. 같은 값으로 다시 올리면 새로 만들지 않고 기존 `shot_id`를 돌려줘요(`status: "duplicate"`). 실패한 장만 다시 보내면 돼요.
-- 서버는 OCR 글자가 거의 같은 캡처(같은 화면을 여러 번 찍은 것)를 하나로 합치고 `saved_count`를 늘려요.
-- 분석 동의(`/me` 동의 항목)가 없으면 403 `consent_required`.
-
-```json
-{
-  "batch_id": "batch-1",
-  "job_id": "job-shots-1",
-  "items": [
-    {"client_shot_id": "A1B2", "shot_id": "shot-1", "status": "accepted"},
-    {"client_shot_id": "C3D4", "shot_id": "shot-2", "status": "duplicate"},
-    {"client_shot_id": "E5F6", "shot_id": null, "status": "rejected", "error": {"code": "unreadable_image"}}
-  ]
-}
-```
-
-### 요약 `GET /shots/summary`
-
-```json
-{
-  "category_version": 3,
-  "total": 702,
-  "analyzed": 690,
-  "pending": 12,
-  "analyzed_through": "2026-02-03T10:21:00+09:00",
-  "categories": [
-    {"category_id": "food", "count": 120},
-    {"category_id": "other", "count": 210}
-  ]
-}
-```
-
-- `analyzed`, `pending`은 장 수예요. `analyzed_through`는 지금까지 처리한 캡처 중 가장 오래된 `captured_at`이에요. 최신순으로 처리하므로 "이 날짜 이후는 다 봤어요"라는 뜻이고, 처리한 것이 없으면 `null`이에요.
-- `categories`에는 캡처가 1장 이상인 분류만, 많은 순서로 와요. 이름과 아이콘은 분류 목록에서 찾아요.
-- 분류 목록에 없는 `category_id`가 오면(목록을 다시 받기 전) `other`로 보여 줘요.
-
-### 캡처 목록 `GET /shots?category=food&cursor=...&limit=30`
-
-```json
-{
-  "category_version": 3,
-  "items": [
-    {
-      "shot_id": "shot-1",
-      "category_id": "food",
-      "category_version": 3,
-      "title": "성수동 빵집",
-      "source_app": {"app_id": "naver_map", "label": "네이버 지도"},
-      "fields": {"place": "어니언 성수", "kind": "베이커리", "address": "서울 성동구"},
-      "saved_at": "2026-04-12T21:03:00+09:00",
-      "saved_count": 4,
-      "decision": null,
-      "friend_also_saved": [{"friend_id": "p-b", "nickname": "지수"}],
-      "preview_url": "/shots/shot-1/preview"
-    }
-  ],
-  "next_cursor": "eyJ..."
-}
-```
-
-- `category`를 빼면 전체, `decision=none`이면 아직 정하지 않은 것만이에요.
-- `title`은 서버가 OCR 결과에서 고른 한 줄이에요.
-- `fields`는 앱마다 다른 열린 객체예요. 지도 카드는 `place`, `kind`, `address`(주소가 없으면 지역)만 보내요. 프런트는 아는 키만 보여 주고 나머지는 무시해요. 키가 늘어도 계약 변경이 아니에요.
-- `source_app.app_id`도 늘어날 수 있는 값이에요. 모르면 `label`만 보여 줘요. 판별하지 못하면 `source_app`이 `null`이에요.
-- `friend_also_saved`는 친구가 같은 분류 안에서 비슷한 것을 저장했을 때만 들어가요. 따로 동의는 받지 않아요(2026-12-02 결정). 친구의 캡처 내용은 보내지 않고 친구가 누구인지만 보내요.
-- `preview_url`은 축소본을 보관할 때만 있어요. 분석 뒤 이미지를 지우기로 하면 `null`이고 화면은 글자 카드로 보여 줘요.
-
-### 결정 `PATCH /shots/{shot_id}`
-
-```json
-{"decision": "next_year"}
-```
-
-- `decision`: `next_year`(내년에 해 볼래요), `done`(이미 했어요), `past`(지난 관심), `null`(되돌리기).
-- `next_year`로 바꾸면 서버가 버킷 항목을 만들고 응답에 `bucket_item_id`를 넣어요. 다른 값으로 바꾸면 그 캡처에서 만든 버킷 항목을 지워요(친구와 이미 같이 하기로 한 항목이면 지우지 않고 남겨요).
 
 ### 내 버킷리스트 `GET /bucket`
 
@@ -252,11 +201,18 @@
 
 | 상황 | 응답 |
 | --- | --- |
-| 분석 동의 없음 | 403 `consent_required` |
-| 내 캡처나 항목이 아님 | 404 `shot_not_found`, `bucket_item_not_found`(남의 것이 있는지 드러내지 않게 404) |
-| 친구가 아님 | 403 `not_a_friend` |
-| 모르는 `decision`, `response` 값 | 422 `invalid_value` |
-| 한 요청에 너무 많은 장 | 413 `batch_too_large` |
+| 로그인 토큰이 없거나 유효하지 않음 | 401 `unauthorized` |
+| 업로드에 필요한 약관 또는 캡처 분석 동의 없음 | 403 `consent_required` |
+| 내 것이 아니거나 없는 캡처 | 404 `shot_not_found` |
+| 실패 상태가 아닌 캡처 재시도 | 409 `invalid_shot_state` |
+| 사진 용량 한도 초과(`PHOTO_MAX_BYTES`, 기본 5MB) | 413 `photo_too_large` |
+| 파일 형식을 지원하지 않거나 파일이 손상됨 | 422 `unsupported_image` |
+| 캡처 입력값 오류 또는 잘못된 목록 커서 | 422 `validation_error` 또는 `invalid_cursor` |
+| DB 설정 없음 | 503 `db_not_configured` |
+| Storage 설정 없음 또는 저장하고 읽는 중 실패 | 503 `storage_not_configured` 또는 `storage_unavailable` |
+| 내 것이 아니거나 없는 버킷 항목(예정) | 404 `bucket_item_not_found` |
+| 친구가 아님(예정) | 403 `not_a_friend` |
+| 모르는 버킷 제안 `response` 값(예정) | 422 `invalid_value` |
 
 ## PR #24 예시 흐름과 맞추기
 
@@ -264,7 +220,8 @@
 | --- | --- |
 | `CATEGORIES` 상수(5개, 이모지 아이콘) | `GET /shots/categories` 응답, `icon_key` |
 | `cat` | `category_id` |
-| `month`, `times` | `saved_at`, `saved_count`(달 표시는 프런트가 계산) |
+| `month` | `saved_at`(달 표시는 프런트가 계산) |
+| `title` | `display_title` |
 | `linked` 문장 | 이번 계약에서 뺌(잇기 앨범과 잇기는 다음 단계) |
 | 결정 `bucket`, `done`, `pass` | `next_year`, `done`, `past` |
 | `FRIENDS[].status` 문장 | `GET /bucket/friends`의 숫자와 `last_activity`로 프런트가 만듦 |
@@ -277,4 +234,4 @@
 - **분류 방식**: 제안은 분류 설명문 임베딩과의 유사도(LLM 없음), 기준 미만이면 `other`. 임베딩 모델은 "분류 정확도" 기준으로 다시 비교해야 해요(KURE-v1은 정확하지만 2.3GB).
 - **이미지 보관**: 분석 뒤 축소본 삭제를 권해요. 지우면 `preview_url`은 `null`이에요.
 - **친구 범위**: 잇기 방을 같이 만든 사람만 친구로 볼지, 따로 친구 맺기를 둘지.
-- **1년치 올리기**: 배치 한 번의 장 수, 업로드를 앱이 백그라운드로 이어서 할 수 있는지(웹 배포라 탭을 닫으면 멈춤).
+- **1년치 올리기**: 여러 장을 올릴 때 앱에서 동시에 보낼 장 수와 백그라운드 업로드 정책.
