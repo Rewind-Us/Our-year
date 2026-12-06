@@ -44,13 +44,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import combinations
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import (
     CANDIDATES_PER_MONTH,
     MAX_CANDIDATES,
+    SHOT_JOB_KIND,
     Candidate,
     CandidatePhoto,
     CandidateResponse,
@@ -58,6 +59,7 @@ from app.models import (
     Photo,
     Room,
     RoomMember,
+    Shot,
     SubmissionPhoto,
     utc_now,
 )
@@ -191,19 +193,26 @@ def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, qu
     if job is not None and job.status == "succeeded":
         return False
     if job is not None and job.status != "failed":  # 실패한 작업인데 방만 analyzing으로 남은 경우는 바로 맞춰요.
-        if job.status == "processing" and job.started_at is not None:
-            since, limit, what = as_utc(job.started_at), timeout_seconds, "분석이"
-        else:
-            since, limit, what = as_utc(job.created_at), queue_timeout_seconds, "줄에서"
-        if utc_now() - since < timedelta(seconds=limit):
+        now = utc_now()
+        if not job_expired(job, now, timeout_seconds, queue_timeout_seconds):
             return False
-        job.status = "failed"
-        job.error_code = "analysis_timeout"
-        job.error_retryable = True
-        job.finished_at = utc_now()
-        logger.warning("분석 작업 %s가 %s %d초 넘게 멈춰 실패로 바꿨어요", job.id, what, limit)
+        fail_job(job, "analysis_timeout", now)
+        logger.warning("분석 작업 %s가 시간 제한을 넘겨 실패로 바꿨어요", job.id)
     room.status = "analysis_failed"
     return True
+
+
+def job_expired(job: Job, now: datetime, timeout_seconds: int, queue_timeout_seconds: int) -> bool:
+    if job.status == "processing" and job.started_at is not None:
+        return now - as_utc(job.started_at) >= timedelta(seconds=timeout_seconds)
+    return now - as_utc(job.created_at) >= timedelta(seconds=queue_timeout_seconds)
+
+
+def fail_job(job: Job, error_code: str, now: datetime) -> None:
+    job.status = "failed"
+    job.error_code = error_code
+    job.error_retryable = True
+    job.finished_at = now
 
 
 def _still_mine(session: Session, job: Job) -> bool:
@@ -221,25 +230,58 @@ def claim_job(session: Session, job_id: str) -> bool:
         update(Job)
         .where(Job.id == job_id, Job.status == "queued")
         .values(status="processing", started_at=utc_now())
+        .returning(Job.shot_id)
         .execution_options(synchronize_session=False)
-    ).rowcount
+    ).one_or_none()
+    if claimed is not None and claimed.shot_id is not None:
+        session.execute(update(Shot).where(Shot.id == claimed.shot_id).values(status="analyzing"))
     session.commit()
-    return claimed == 1
+    return claimed is not None
+
+
+def _queued_jobs(kinds: tuple[str, ...]):
+    queued = select(Job.id).where(Job.status == "queued", Job.kind.in_(kinds))
+    if SHOT_JOB_KIND not in kinds:
+        return queued.order_by(Job.created_at, Job.id)
+
+    # 사용자마다 최신 캡처 하나를 먼저 내보내요. 다른 워커가 그 작업을 잡고 있으면 다른 사용자가 기회를 얻어요.
+    heads = (
+        select(
+            Job.id.label("job_id"),
+            Shot.user_id,
+            func.row_number().over(
+                partition_by=Shot.user_id, order_by=(Shot.saved_at.desc(), Shot.id.desc())
+            ).label("position"),
+            func.min(Job.created_at).over(partition_by=Shot.user_id).label("first_waiting_at"),
+        )
+        .join(Shot, Shot.id == Job.shot_id)
+        .where(Job.kind == SHOT_JOB_KIND, Job.status == "queued")
+        .subquery()
+    )
+    last_started_at = (
+        select(func.max(Job.started_at))
+        .join(Shot, Shot.id == Job.shot_id)
+        .where(Shot.user_id == heads.c.user_id)
+        .correlate(heads)
+        .scalar_subquery()
+    )
+    turn = case(
+        (Job.kind == SHOT_JOB_KIND, func.coalesce(last_started_at, heads.c.first_waiting_at)),
+        else_=Job.created_at,
+    )
+    return (
+        queued.outerjoin(heads, and_(heads.c.job_id == Job.id, heads.c.position == 1))
+        .where(or_(Job.kind != SHOT_JOB_KIND, heads.c.job_id.is_not(None)))
+        .order_by(turn, Job.created_at, Job.id)
+    )
 
 
 def claim_next_job(session: Session, kinds: tuple[str, ...] = ("linking",)) -> str | None:
-    """줄에서 가장 오래 기다린 작업 하나를 가져와요. 가져온 작업 ID, 없으면 None.
-
-    다른 워커가 고르는 중인 줄은 건너뛰어요(SKIP LOCKED, SQLite 테스트에서는 무시돼요).
-    실제로 하나만 가져가는 건 claim_job의 조건부 UPDATE가 보장해요.
-    """
-    waiting = session.scalars(
-        select(Job.id)
-        .where(Job.status == "queued", Job.kind.in_(kinds))
-        .order_by(Job.created_at, Job.id)
-        .limit(5)
-        .with_for_update(skip_locked=True)
-    ).all()
+    """다른 워커가 잠근 줄은 건너뛰고, 조건부 UPDATE에 성공한 작업만 가져와요."""
+    # PostgreSQL에서는 한 작업만 잠가 다른 워커가 나머지 작업을 바로 가져갈 수 있게 해요.
+    # SQLite에서는 행 잠금이 없으므로 먼저 읽은 작업을 놓쳐도 다음 후보를 시도해요.
+    limit = 1 if session.get_bind().dialect.name == "postgresql" else 5
+    waiting = session.scalars(_queued_jobs(kinds).limit(limit).with_for_update(of=Job, skip_locked=True)).all()
     for job_id in waiting:
         if claim_job(session, job_id):
             return job_id
@@ -290,10 +332,7 @@ def run_analysis(make_session: Callable[[], Session], job_id: str, target_year: 
             job = session.get(Job, job_id, with_for_update=True)
             if job is None or job.status != "processing":  # 이미 시간 초과로 실패 처리된 작업
                 return
-            job.status = "failed"
-            job.error_code = "analysis_error"
-            job.error_retryable = True
-            job.finished_at = utc_now()
+            fail_job(job, "analysis_error", utc_now())
             _finish_room(session, job, "analysis_failed")
             session.commit()
 

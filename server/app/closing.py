@@ -209,6 +209,8 @@ def delete_me(
         delete_room_rows(session, room, user.id, "account_deleted")
 
     # 3. 내 정보
+    shot_ids = select(Shot.id).where(Shot.user_id == user.id)
+    session.execute(delete(Job).where(Job.shot_id.in_(shot_ids)))
     session.execute(delete(Shot).where(Shot.user_id == user.id))
     session.execute(delete(PushToken).where(PushToken.user_id == user.id))
     session.execute(delete(RoomClosure).where(RoomClosure.user_id == user.id))

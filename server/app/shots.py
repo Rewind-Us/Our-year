@@ -6,16 +6,16 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
 from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
-from app.db import get_session
+from app.db import get_session, get_sessionmaker
 from app.me import onboarding_state
 from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.photos import parse_captured_at, prepare_photo
 from app.rooms import _error
+from app.shot_analysis import enqueue_shot_analysis, expire_stale_shot_jobs, run_inline
 from app.shot_categories import CATALOG
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 
@@ -37,6 +38,7 @@ router = APIRouter(prefix="/shots", tags=["shots"])
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 SessionDep = Annotated[Session, Depends(get_session)]
+SessionMakerDep = Annotated[sessionmaker[Session], Depends(get_sessionmaker)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 StorageDep = Annotated[PhotoStorage, Depends(get_photo_storage)]
 UserText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=SHOT_TEXT_MAX_LENGTH)]
@@ -135,6 +137,8 @@ def _remove_upload(storage: PhotoStorage, path: str) -> None:
 @router.post("", response_model=ShotResponse, status_code=201, responses={200: {"model": ShotResponse}})
 def upload_shot(
     response: Response,
+    background_tasks: BackgroundTasks,
+    make_session: SessionMakerDep,
     user: CurrentUserDep,
     session: SessionDep,
     settings: SettingsDep,
@@ -193,12 +197,15 @@ def upload_shot(
         session.rollback()
         _remove_upload(storage, path)
         raise _error(503, "storage_unavailable", "캡처를 저장하지 못했어요. 다시 시도해 주세요.") from exc
+    job = enqueue_shot_analysis(session, shot.id)
     try:
         session.commit()
     except IntegrityError:
         session.rollback()
         _remove_upload(storage, path)
         raise
+    if settings.analysis_runner == "inline":
+        background_tasks.add_task(run_inline, make_session, job.id, settings, storage)
     return _shot_response(shot)
 
 
@@ -223,6 +230,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
 def list_shots(
     user: CurrentUserDep,
     session: SessionDep,
+    settings: SettingsDep,
     category: Annotated[str | None, Query(max_length=40)] = None,
     decision: Literal["next_year", "done", "past", "none"] | None = None,
     cursor: Annotated[str | None, Query(max_length=128)] = None,
@@ -231,6 +239,7 @@ def list_shots(
     hidden_only: bool = False,
 ) -> ShotList:
     """내 캡처를 저장 시각 최신순으로 돌려줘요."""
+    expire_stale_shot_jobs(session, settings, user_id=user.id)
     query = select(Shot).where(Shot.user_id == user.id)
     if category is not None:
         query = query.where(Shot.category_id == category)
@@ -251,7 +260,8 @@ def list_shots(
 
 
 @router.get("/{shot_id}", response_model=ShotResponse)
-def get_shot(shot: OwnedShotDep) -> ShotResponse:
+def get_shot(shot: OwnedShotDep, session: SessionDep, settings: SettingsDep) -> ShotResponse:
+    expire_stale_shot_jobs(session, settings, shot_id=shot.id)
     return _shot_response(shot)
 
 
@@ -285,7 +295,18 @@ def patch_shot(shot: OwnedShotDep, body: ShotPatch, session: SessionDep) -> Shot
 
 
 @router.post("/{shot_id}/analysis/retry", response_model=ShotResponse)
-def retry_shot(shot: OwnedShotDep, session: SessionDep) -> ShotResponse:
+def retry_shot(
+    shot: OwnedShotDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    make_session: SessionMakerDep,
+    background_tasks: BackgroundTasks,
+) -> ShotResponse:
+    expire_stale_shot_jobs(session, settings, shot_id=shot.id)
+    # 계정 삭제와 같은 순서로 잠가서 삭제가 진행 중인 캡처에는 작업을 추가하지 않아요.
+    profile = session.get(Profile, shot.user_id, with_for_update=True)
+    if profile is None:
+        raise _error(404, "shot_not_found", "캡처를 찾을 수 없어요.")
     queued = session.scalars(
         update(Shot)
         .where(Shot.id == shot.id, Shot.status == "failed")
@@ -295,5 +316,8 @@ def retry_shot(shot: OwnedShotDep, session: SessionDep) -> ShotResponse:
     ).one_or_none()
     if queued is None:
         raise _error(409, "invalid_shot_state", "분석에 실패한 캡처만 다시 분석할 수 있어요.")
+    job = enqueue_shot_analysis(session, queued.id)
     session.commit()
+    if settings.analysis_runner == "inline":
+        background_tasks.add_task(run_inline, make_session, job.id, settings)
     return _shot_response(queued)

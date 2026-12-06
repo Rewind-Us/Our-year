@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     shot_max_edge: int = Field(default=2560, ge=0, le=10000)
     # 한 사용자가 보관할 수 있는 캡처 수. 같은 캡처를 다시 보내는 요청은 세지 않아요.
     shot_upload_limit: int = Field(default=2000, ge=1)
+    shot_analyzer: Literal["mock", "model"] = "mock"
     # 모델이 캡처를 숨기는 기준. 점수가 기준과 같아도 숨겨요(KAN-57).
     shot_hide_threshold: float = Field(default=0.38, ge=0, le=1)
 

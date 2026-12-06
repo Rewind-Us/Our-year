@@ -99,7 +99,8 @@ ROOM_STATUSES = (
     "no_candidates",
     "analysis_failed",
 )
-JOB_KINDS = ("linking", "shots")
+SHOT_JOB_KIND = "shot_analysis"
+JOB_KINDS = ("linking", "shots", SHOT_JOB_KIND)
 JOB_STATUSES = ("queued", "processing", "succeeded", "failed")
 CLIENT_PHOTO_ID_MAX_LENGTH = 200
 VISIBILITY_VALUES = ("pending", "approved", "declined")
@@ -250,6 +251,17 @@ class Job(Base):
     __table_args__ = (
         CheckConstraint(_in("kind", JOB_KINDS), name="jobs_kind_check"),
         CheckConstraint(_in("status", JOB_STATUSES), name="jobs_status_check"),
+        CheckConstraint(
+            "(kind = 'shot_analysis' AND shot_id IS NOT NULL AND room_id IS NULL AND round IS NULL) OR "
+            "(kind <> 'shot_analysis' AND shot_id IS NULL AND room_id IS NOT NULL AND round IS NOT NULL)",
+            name="jobs_subject_check",
+        ),
+        Index("jobs_shot_idx", "shot_id"),
+        Index(
+            "jobs_active_shot_idx", "shot_id", unique=True,
+            postgresql_where=text("status IN ('queued', 'processing') AND shot_id IS NOT NULL"),
+            sqlite_where=text("status IN ('queued', 'processing') AND shot_id IS NOT NULL"),
+        ),
         Index("jobs_room_idx", "room_id"),
         # 분석 워커가 기다리는 작업을 찾을 때 써요(KAN-43, migrations/0006).
         Index(
@@ -262,8 +274,9 @@ class Job(Base):
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
-    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
-    round: Mapped[int] = mapped_column(Integer)
+    room_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
+    round: Mapped[int | None] = mapped_column(Integer)
+    shot_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("shots.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(20), default="linking")
     status: Mapped[str] = mapped_column(String(20), default="queued")
     progress_done: Mapped[int | None] = mapped_column(Integer)
@@ -428,6 +441,7 @@ class Shot(Base):
         category_id: str | None,
         category_version: int | None,
         p_skip: float,
+        hide_threshold: float | None = None,
     ) -> None:
         """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
         self.target = (target or "").strip() or None
@@ -436,7 +450,9 @@ class Shot(Base):
         self.category_id = category_id
         self.category_version = category_version
         self.p_skip = p_skip
-        self.model_hidden = p_skip >= get_settings().shot_hide_threshold
+        if hide_threshold is None:
+            hide_threshold = get_settings().shot_hide_threshold
+        self.model_hidden = p_skip >= hide_threshold
         self.status = "done"
         self.error_code = None
 
