@@ -3,9 +3,11 @@ import { useEffect } from 'react';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
+import SketchBorder from '../components/SketchBorder';
+import SketchCard, { SketchLine } from '../components/SketchCard';
 import { friendPhoto, formatWhen, myPhoto, partnerConfirmDone, recapItems, sharedCandidates } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
-import { color, radius } from '../theme';
+import { color } from '../theme';
 
 // 06.7 친구 확인 대기
 // 내가 「맞아요」한 순간마다 친구 응답을 보여 줘요. 친구 응답은 예시로 3초마다 하나씩 들어와요.
@@ -32,11 +34,13 @@ export default function WaitConfirmScreen({ navigation, route }) {
       description="둘 다 “맞아요”를 누른 순간만 회고에 담겨요."
       footer={done ? <Button label="회고 카드 보기" onPress={() => navigation.navigate('Recap', { roomId })} /> : null}
     >
-      <View style={styles.list}>
+      <View style={styles.above} />
+      <SketchCard style={styles.list}>
         {rows.map((c, i) => {
           const fr = c.partner_confirmation === 'pending' ? null : c.partner_confirmation;
           return (
-            <View key={c.candidate_id} style={[styles.row, i < rows.length - 1 && styles.rowLine]}>
+            <View key={c.candidate_id} style={styles.row}>
+              {i < rows.length - 1 ? <SketchLine /> : null}
               <View style={styles.thumbs}>
                 <PhotoBox uri={myPhoto(c).preview_url} radius={0} style={[styles.thumb, styles.thumbLeft]} />
                 <PhotoBox uri={friendPhoto(c)?.preview_url} radius={0} style={[styles.thumb, styles.thumbRight]} />
@@ -44,24 +48,32 @@ export default function WaitConfirmScreen({ navigation, route }) {
               <View style={styles.info}>
                 <Text style={styles.when}>{formatWhen(myPhoto(c).captured_at)}</Text>
                 <View style={styles.chips}>
-                  <Text style={[styles.chip, styles.chipOn]}>나, 맞아요</Text>
-                  <Text style={[styles.chip, fr ? styles.chipOn : styles.chipWait]}>
-                    {friendName}, {fr ? LABEL[fr] : '확인 중'}
-                  </Text>
+                  <View style={[styles.chip, styles.chipOn]}>
+                    <SketchBorder corner={13} />
+                    <Text style={[styles.chipText, styles.chipTextOn]}>나, 맞아요</Text>
+                  </View>
+                  <View style={[styles.chip, fr ? styles.chipOn : styles.chipWait]}>
+                    {fr ? <SketchBorder corner={13} /> : null}
+                    <Text style={[styles.chipText, fr ? styles.chipTextOn : styles.chipTextWait]}>
+                      {friendName}, {fr ? LABEL[fr] : '확인 중'}
+                    </Text>
+                  </View>
                 </View>
               </View>
             </View>
           );
         })}
-      </View>
+      </SketchCard>
+      <View style={styles.below} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { marginTop: 40, borderRadius: radius.card, borderWidth: 1.5, borderColor: color.text, paddingHorizontal: 18, paddingVertical: 4 },
+  above: { flexGrow: 1, minHeight: 22 },
+  below: { flexGrow: 2.2 },
+  list: { paddingHorizontal: 18, paddingVertical: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
-  rowLine: { borderBottomWidth: 1, borderBottomColor: color.line },
   thumbs: { flexDirection: 'row', gap: 3 },
   thumb: { width: 40, height: 52 },
   thumbLeft: { borderTopLeftRadius: 10, borderBottomLeftRadius: 10, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
@@ -69,16 +81,10 @@ const styles = StyleSheet.create({
   info: { flex: 1, gap: 8 },
   when: { fontSize: 15, fontWeight: '700', color: color.text },
   chips: { flexDirection: 'row', gap: 6 },
-  chip: {
-    height: 26,
-    lineHeight: 23,
-    paddingHorizontal: 10,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    overflow: 'hidden',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  chipOn: { backgroundColor: color.text, borderColor: color.text, color: color.onPrimary },
-  chipWait: { borderColor: color.dashed, borderStyle: 'dashed', color: color.muted },
+  chip: { height: 26, paddingHorizontal: 10, borderRadius: 13, justifyContent: 'center' },
+  chipOn: { backgroundColor: color.text },
+  chipWait: { borderWidth: 1.5, borderColor: color.dashed, borderStyle: 'dashed' },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  chipTextOn: { color: color.onPrimary },
+  chipTextWait: { color: color.muted },
 });

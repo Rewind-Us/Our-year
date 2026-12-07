@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { SketchLine } from '../components/SketchCard';
 import { DEMO_MODE } from '../config';
 import { clearLinking } from '../rooms/linkingMock';
 import { removeRoom } from '../rooms/roomStore';
@@ -21,9 +22,10 @@ export default function AlbumMenuScreen({ navigation, route }) {
     navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   };
 
-  const item = (label, onPress, last) => (
-    <Pressable accessibilityRole="menuitem" onPress={onPress} style={[styles.item, !last && styles.itemLine]}>
-      <Text style={styles.itemText}>{label}</Text>
+  const item = (label, onPress, { line = true, strong = false } = {}) => (
+    <Pressable accessibilityRole="menuitem" onPress={onPress} style={styles.item}>
+      <Text style={[styles.itemText, strong && styles.itemStrong]}>{label}</Text>
+      {line ? <SketchLine /> : null}
     </Pressable>
   );
 
@@ -32,9 +34,9 @@ export default function AlbumMenuScreen({ navigation, route }) {
       <Pressable accessibilityRole="button" accessibilityLabel="옵션 닫기" onPress={navigation.goBack} style={styles.backdrop} />
       <SafeAreaView edges={['bottom']} style={styles.wrap}>
         <View accessibilityRole="menu" style={styles.menu}>
-          {item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true }))}
+          {item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true }), { line: DEMO_MODE })}
           {DEMO_MODE ? item('앨범에서 나가기', () => setConfirm('leave')) : null}
-          {DEMO_MODE ? item('앨범 삭제', () => setConfirm('delete'), true) : null}
+          {DEMO_MODE ? item('앨범 삭제', () => setConfirm('delete'), { line: false, strong: true }) : null}
         </View>
         <Pressable accessibilityRole="button" onPress={navigation.goBack} style={styles.cancel}>
           <Text style={styles.cancelText}>취소</Text>
@@ -54,12 +56,12 @@ export default function AlbumMenuScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: color.backdrop },
-  wrap: { paddingHorizontal: 10, paddingBottom: space.sm, gap: 8 },
-  menu: { borderRadius: 14, backgroundColor: 'rgba(250,250,250,0.98)', overflow: 'hidden' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: color.backdrop },
+  wrap: { paddingHorizontal: 8, paddingBottom: space.md, gap: 8 },
+  menu: { borderRadius: 16, backgroundColor: 'rgba(250,250,250,0.98)', overflow: 'hidden' },
   item: { height: 56, alignItems: 'center', justifyContent: 'center' },
-  itemLine: { borderBottomWidth: 1, borderBottomColor: '#DADADA' },
   itemText: { fontSize: 17, color: color.text },
-  cancel: { height: 56, borderRadius: 14, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
+  itemStrong: { fontWeight: '700' },
+  cancel: { height: 56, borderRadius: 16, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
   cancelText: { fontSize: 17, fontWeight: '700', color: color.text },
 });

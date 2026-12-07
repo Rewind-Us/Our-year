@@ -137,7 +137,7 @@ export default function JoinCodeScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: color.backdrop },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: color.backdrop },
   sheet: {
     backgroundColor: color.background,
     borderTopLeftRadius: radius.card,
