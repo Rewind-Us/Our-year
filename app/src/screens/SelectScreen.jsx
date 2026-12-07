@@ -226,6 +226,7 @@ export default function SelectScreen({ navigation, route }) {
       headerRight={
         limit !== null && count > 0 ? (
           <View style={[styles.countChip, over && styles.countChipOver]} accessibilityLabel={`${limit}장 중 ${count}장 선택`}>
+            <SketchBorder corner={15} />
             <Text style={[styles.countText, over && styles.countTextOver]}>{count} / {limit}</Text>
           </View>
         ) : null
@@ -309,7 +310,7 @@ const styles = StyleSheet.create({
   consentText: { flex: 1, fontSize: 14, lineHeight: 20, color: color.text },
   submit: { minHeight: 54 },
   over: { fontSize: 13, fontWeight: '700', color: color.danger, textAlign: 'center' },
-  countChip: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.soft, justifyContent: 'center', marginRight: 4 },
+  countChip: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.background, justifyContent: 'center', marginRight: 4 },
   countChipOver: { backgroundColor: color.dangerSoft },
   countText: { fontSize: 13, fontWeight: '700', color: color.text },
   countTextOver: { color: color.danger },
