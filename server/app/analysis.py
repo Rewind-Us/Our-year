@@ -33,8 +33,9 @@ ANALYSIS_RUNNER=inline(워커 배포 전 기본값)이면 예전처럼 API 서�
 
     예) 3월 후보 5개, 7월 1개, 12월 2개 → 1차 3월①, 7월①, 12월① → 2차 3월②, 12월② → 3차 3월③④⑤
 
-사진 내용은 보지 않아요. MegaLoc 모델(ml/linking/v1)을 붙이는 작업(묶음 D)에서 find_fake_candidates만
-진짜 분석으로 바꾸면 돼요. 기간 거르기, 후보 고르기(pick_by_month), 저장(save_candidates)과 방 상태 바꾸기는 그대로 써요.
+가짜 분석은 사진 내용을 보지 않아요. 설정 LINKING_ENGINE=model이면 분석 워커가 find_fake_candidates 대신
+잇기 모델 v1(app/linking.py find_model_candidates, KAN-44)로 후보를 찾아요. 기간 거르기, 후보 고르기(pick_by_month),
+저장(save_candidates)과 방 상태 바꾸기는 둘이 같이 써요.
 """
 
 import logging
@@ -44,13 +45,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import combinations
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import (
     CANDIDATES_PER_MONTH,
     MAX_CANDIDATES,
+    SHOT_JOB_KIND,
     Candidate,
     CandidatePhoto,
     CandidateResponse,
@@ -58,9 +60,11 @@ from app.models import (
     Photo,
     Room,
     RoomMember,
+    Shot,
     SubmissionPhoto,
     utc_now,
 )
+from app.push import analysis_finished, notify_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +79,7 @@ class SubmittedPhoto:
     photo_id: str
     user_id: str
     captured_at: datetime | None
+    storage_path: str | None = None  # 모델 분석이 Storage에서 사진을 받을 때 써요(KAN-44).
 
 
 @dataclass
@@ -146,6 +151,15 @@ def find_fake_candidates(photos: list[SubmittedPhoto]) -> list[CandidateDraft]:
     return pick_by_month([draft for _, draft in drafts])
 
 
+def candidate_finder() -> Callable[[list[SubmittedPhoto]], list[CandidateDraft]]:
+    """설정 LINKING_ENGINE에 맞는 후보 찾기. fake면 find_fake_candidates, model이면 잇기 모델 v1(KAN-44)."""
+    if get_settings().linking_engine == "model":
+        from app.linking import model_finder  # torch는 모델을 쓰는 워커에서만 불러와요.
+
+        return model_finder()
+    return find_fake_candidates
+
+
 def save_candidates(session: Session, job: Job, drafts: list[CandidateDraft]) -> None:
     """후보와 참여자별 답(처음엔 공개 pending, 확인 pending)을 저장해요."""
     member_ids = list(session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == job.room_id)))
@@ -173,6 +187,9 @@ def _finish_room(session: Session, job: Job, room_status: str) -> None:
     # 그사이 다시 고르기 등으로 방이 다른 작업을 보고 있으면 방 상태는 건드리지 않아요.
     if room is not None and room.job_id == job.id and room.status == "analyzing":
         room.status = room_status
+        # 커밋되면 방의 모든 사람에게 "분석이 끝났어요" 푸시(KAN-48). 워커에서 돌아도 똑같아요.
+        members = session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id))
+        notify_after_commit(session, members, analysis_finished(room.id, room_status))
 
 
 def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, queue_timeout_seconds: int) -> bool:
@@ -187,19 +204,26 @@ def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, qu
     if job is not None and job.status == "succeeded":
         return False
     if job is not None and job.status != "failed":  # 실패한 작업인데 방만 analyzing으로 남은 경우는 바로 맞춰요.
-        if job.status == "processing" and job.started_at is not None:
-            since, limit, what = as_utc(job.started_at), timeout_seconds, "분석이"
-        else:
-            since, limit, what = as_utc(job.created_at), queue_timeout_seconds, "줄에서"
-        if utc_now() - since < timedelta(seconds=limit):
+        now = utc_now()
+        if not job_expired(job, now, timeout_seconds, queue_timeout_seconds):
             return False
-        job.status = "failed"
-        job.error_code = "analysis_timeout"
-        job.error_retryable = True
-        job.finished_at = utc_now()
-        logger.warning("분석 작업 %s가 %s %d초 넘게 멈춰 실패로 바꿨어요", job.id, what, limit)
+        fail_job(job, "analysis_timeout", now)
+        logger.warning("분석 작업 %s가 시간 제한을 넘겨 실패로 바꿨어요", job.id)
     room.status = "analysis_failed"
     return True
+
+
+def job_expired(job: Job, now: datetime, timeout_seconds: int, queue_timeout_seconds: int) -> bool:
+    if job.status == "processing" and job.started_at is not None:
+        return now - as_utc(job.started_at) >= timedelta(seconds=timeout_seconds)
+    return now - as_utc(job.created_at) >= timedelta(seconds=queue_timeout_seconds)
+
+
+def fail_job(job: Job, error_code: str, now: datetime) -> None:
+    job.status = "failed"
+    job.error_code = error_code
+    job.error_retryable = True
+    job.finished_at = now
 
 
 def _still_mine(session: Session, job: Job) -> bool:
@@ -217,25 +241,58 @@ def claim_job(session: Session, job_id: str) -> bool:
         update(Job)
         .where(Job.id == job_id, Job.status == "queued")
         .values(status="processing", started_at=utc_now())
+        .returning(Job.shot_id)
         .execution_options(synchronize_session=False)
-    ).rowcount
+    ).one_or_none()
+    if claimed is not None and claimed.shot_id is not None:
+        session.execute(update(Shot).where(Shot.id == claimed.shot_id).values(status="analyzing"))
     session.commit()
-    return claimed == 1
+    return claimed is not None
+
+
+def _queued_jobs(kinds: tuple[str, ...]):
+    queued = select(Job.id).where(Job.status == "queued", Job.kind.in_(kinds))
+    if SHOT_JOB_KIND not in kinds:
+        return queued.order_by(Job.created_at, Job.id)
+
+    # 사용자마다 최신 캡처 하나를 먼저 내보내요. 다른 워커가 그 작업을 잡고 있으면 다른 사용자가 기회를 얻어요.
+    heads = (
+        select(
+            Job.id.label("job_id"),
+            Shot.user_id,
+            func.row_number().over(
+                partition_by=Shot.user_id, order_by=(Shot.saved_at.desc(), Shot.id.desc())
+            ).label("position"),
+            func.min(Job.created_at).over(partition_by=Shot.user_id).label("first_waiting_at"),
+        )
+        .join(Shot, Shot.id == Job.shot_id)
+        .where(Job.kind == SHOT_JOB_KIND, Job.status == "queued")
+        .subquery()
+    )
+    last_started_at = (
+        select(func.max(Job.started_at))
+        .join(Shot, Shot.id == Job.shot_id)
+        .where(Shot.user_id == heads.c.user_id)
+        .correlate(heads)
+        .scalar_subquery()
+    )
+    turn = case(
+        (Job.kind == SHOT_JOB_KIND, func.coalesce(last_started_at, heads.c.first_waiting_at)),
+        else_=Job.created_at,
+    )
+    return (
+        queued.outerjoin(heads, and_(heads.c.job_id == Job.id, heads.c.position == 1))
+        .where(or_(Job.kind != SHOT_JOB_KIND, heads.c.job_id.is_not(None)))
+        .order_by(turn, Job.created_at, Job.id)
+    )
 
 
 def claim_next_job(session: Session, kinds: tuple[str, ...] = ("linking",)) -> str | None:
-    """줄에서 가장 오래 기다린 작업 하나를 가져와요. 가져온 작업 ID, 없으면 None.
-
-    다른 워커가 고르는 중인 줄은 건너뛰어요(SKIP LOCKED, SQLite 테스트에서는 무시돼요).
-    실제로 하나만 가져가는 건 claim_job의 조건부 UPDATE가 보장해요.
-    """
-    waiting = session.scalars(
-        select(Job.id)
-        .where(Job.status == "queued", Job.kind.in_(kinds))
-        .order_by(Job.created_at, Job.id)
-        .limit(5)
-        .with_for_update(skip_locked=True)
-    ).all()
+    """다른 워커가 잠근 줄은 건너뛰고, 조건부 UPDATE에 성공한 작업만 가져와요."""
+    # PostgreSQL에서는 한 작업만 잠가 다른 워커가 나머지 작업을 바로 가져갈 수 있게 해요.
+    # SQLite에서는 행 잠금이 없으므로 먼저 읽은 작업을 놓쳐도 다음 후보를 시도해요.
+    limit = 1 if session.get_bind().dialect.name == "postgresql" else 5
+    waiting = session.scalars(_queued_jobs(kinds).limit(limit).with_for_update(of=Job, skip_locked=True)).all()
     for job_id in waiting:
         if claim_job(session, job_id):
             return job_id
@@ -257,17 +314,19 @@ def run_analysis(make_session: Callable[[], Session], job_id: str, target_year: 
 
         try:
             rows = session.execute(
-                select(SubmissionPhoto.photo_id, SubmissionPhoto.user_id, Photo.captured_at)
+                select(SubmissionPhoto.photo_id, SubmissionPhoto.user_id, Photo.captured_at, Photo.storage_path)
                 .join(Photo, Photo.id == SubmissionPhoto.photo_id)
                 .where(SubmissionPhoto.room_id == job.room_id)
             ).all()
             photos = [
-                SubmittedPhoto(photo_id, user_id, as_utc(captured_at) if captured_at is not None else None)
-                for photo_id, user_id, captured_at in rows
+                SubmittedPhoto(photo_id, user_id, as_utc(captured_at) if captured_at is not None else None, path)
+                for photo_id, user_id, captured_at, path in rows
             ]
+            # 모델 분석은 사진을 받고 계산하는 동안 DB 연결을 쥐고 있지 않게 여기서 트랜잭션을 끝내요.
+            session.commit()
 
             # 대상 기간(TARGET_YEAR) 밖에서 찍은 사진은 분석에서 빼요.
-            drafts = find_fake_candidates([p for p in photos if in_target_year(p, target_year)])
+            drafts = candidate_finder()([p for p in photos if in_target_year(p, target_year)])
             if not _still_mine(session, job):
                 # 너무 오래 걸려 이미 실패로 바뀐 작업이에요. 늦게 나온 결과는 버려요(사용자는 다시 시도로 새 작업을 만들어요).
                 session.rollback()
@@ -286,10 +345,7 @@ def run_analysis(make_session: Callable[[], Session], job_id: str, target_year: 
             job = session.get(Job, job_id, with_for_update=True)
             if job is None or job.status != "processing":  # 이미 시간 초과로 실패 처리된 작업
                 return
-            job.status = "failed"
-            job.error_code = "analysis_error"
-            job.error_retryable = True
-            job.finished_at = utc_now()
+            fail_job(job, "analysis_error", utc_now())
             _finish_room(session, job, "analysis_failed")
             session.commit()
 

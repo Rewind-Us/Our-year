@@ -4,6 +4,8 @@
 !.env.example
 *.pem
 *.key
+# 애플 키(Sign in with Apple, APNs) 파일 (KAN-48)
+*.p8
 
 # 개인 사진과 데이터 (공개 저장소라 절대 커밋하지 않아요)
 data/local/

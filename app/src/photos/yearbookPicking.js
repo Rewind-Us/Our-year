@@ -17,35 +17,60 @@ export function meanNimaRating(output) {
 
 function compareScores(left, right) {
   if (left.aesthetic !== right.aesthetic) return right.aesthetic - left.aesthetic;
-  if (left.technical !== right.technical) return right.technical - left.technical;
   return left.photo.id < right.photo.id ? -1 : left.photo.id === right.photo.id ? 0 : 1;
 }
 
-export async function pickYearbookPhoto(photos, score, isCancelled, onPhotoDone) {
+export async function pickYearbookPhoto(
+  photos, score, isCancelled, onPhotoDone, { detectPerson, peopleOnly = false } = {},
+) {
   const seen = new Set();
+  const deferred = [];
   let best = null;
   let evaluated = false;
+  let hasPerson = false;
+
+  async function consider(photo) {
+    const ratings = await score(photo).catch(() => null);
+    if (isCancelled() || !ratings) return;
+    evaluated = true;
+    if (ratings.technical < YEARBOOK_TECHNICAL_MIN) return;
+    const candidate = { photo, aesthetic: ratings.aesthetic };
+    if (!best || compareScores(candidate, best) < 0) best = candidate;
+  }
+
   for (const photo of photos) {
     if (isCancelled()) return null;
     if (seen.has(photo.id)) continue;
     seen.add(photo.id);
-    const ratings = await score(photo).catch(() => null);
+    const isPerson = detectPerson ? await detectPerson(photo).catch(() => false) : false;
+    if (isCancelled()) return null;
+    if (detectPerson && !isPerson) {
+      if (!peopleOnly) deferred.push(photo);
+    } else {
+      hasPerson ||= isPerson;
+      await consider(photo);
+    }
     if (isCancelled()) return null;
     onPhotoDone?.();
-    if (!ratings) continue;
-    evaluated = true;
-    if (ratings.technical < YEARBOOK_TECHNICAL_MIN) continue;
-    const candidate = { photo, ...ratings };
-    if (!best || compareScores(candidate, best) < 0) best = candidate;
   }
+
+  if (!best) {
+    for (const photo of deferred) {
+      if (isCancelled()) return null;
+      await consider(photo);
+    }
+  }
+  if (isCancelled()) return null;
   if (best) return { status: 'recommended', photo: best.photo };
+  if (detectPerson && peopleOnly && !hasPerson) return { status: 'no_people' };
   return { status: evaluated ? 'below_quality_threshold' : 'unavailable' };
 }
 
 export async function fillYearbookMonths({
-  confirmedMonths, loadMonth, loadScorer, pickFallback, onMonth, onPhotoDone, isCancelled,
+  confirmedMonths, loadMonth, loadScorer, loadPersonDetector, pickFallback, onMonth, onPhotoDone, isCancelled,
 }) {
   let score;
+  let detectPerson = null;
   for (let month = 1; month <= 12 && !isCancelled(); month += 1) {
     if (confirmedMonths.has(month)) continue;
     const photos = await loadMonth(month).catch(() => null);
@@ -54,10 +79,15 @@ export async function fillYearbookMonths({
       onMonth(month, { status: photos ? 'no_photos' : 'unavailable' });
       continue;
     }
-    if (score === undefined) score = await loadScorer().catch(() => null);
+    if (score === undefined) {
+      score = await loadScorer().catch(() => null);
+      if (score && loadPersonDetector && !isCancelled()) {
+        detectPerson = await loadPersonDetector().catch(() => null);
+      }
+    }
     if (isCancelled()) return;
     const result = score
-      ? await pickYearbookPhoto(photos, score, isCancelled, onPhotoDone)
+      ? await pickYearbookPhoto(photos, score, isCancelled, onPhotoDone, { detectPerson })
       : { status: 'fallback', photo: pickFallback(photos) };
     if (!isCancelled()) onMonth(month, result);
   }

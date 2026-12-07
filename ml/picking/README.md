@@ -10,7 +10,7 @@
 
 ## 이어북 월별 대표 사진
 
-잇기에서 확정한 사진이 있는 달은 그 사진을 그대로 써요. 빈 달에는 내 앨범에서 촬영 시각이 있는 사진을 골라요. NIMA 기술 점수 기준을 통과한 사진 중 미적 점수가 가장 높은 한 장을 추천해요. 미적 점수가 같으면 기술 점수가 높은 사진을 먼저 둬요. 촬영 시각이 60초 이내이고 pHash가 10자리 이하로 다른 비슷한 컷은 한 묶음으로 봐요. 교체 후보는 서로 다른 묶음에서 최대 두 장을 돌려줘요.
+잇기에서 확정한 사진이 있는 달은 그 사진을 그대로 써요. 빈 달에는 내 앨범에서 촬영 시각이 있는 사진을 골라요. NIMA 기술 점수는 화질 기준을 통과하는 데만 써요. 통과한 사진 중 미적 점수가 가장 높은 한 장을 추천하고, 동점이면 사진 ID 순서로 골라요. 촬영 시각이 60초 이내이고 pHash가 10자리 이하로 다른 비슷한 컷은 한 묶음으로 봐요. 교체 후보는 서로 다른 묶음에서 최대 두 장을 돌려줘요.
 
 **4.0점은 시연 기준**이에요. `--technical-min`으로 바꿀 수 있고, 출시 기준은 팀원 사진에서 흐린 컷과 야간 사진이 어떻게 분류되는지 검증한 뒤 정해요. 시간 범위와 해시 거리도 실행 옵션으로 조정할 수 있어요.
 
@@ -54,5 +54,5 @@ python -m unittest ml.picking.test_yearbook
 ### 모델과 현재 검증 범위
 
 - 기술·미적 점수는 [NIMA LiteRT MobileNet 체크포인트](https://huggingface.co/litert-community/NIMA-LiteRT) 두 개를 사용해요. [원본 모델 프로젝트](https://github.com/idealo/image-quality-assessment)와 변환본은 Apache 2.0으로 표시돼요. 모델을 앱에 배포할 때 라이선스 사본과 해당 고지를 포함해요.
-- 앱의 [이어북 화면](../../app/src/screens/YearbookScreen.jsx)은 [NIMA 네이티브 실행기](../../app/src/photos/nima.native.js)로 같은 가중치를 불러와요. 앱은 월마다 한 장을 보여주므로 화질 기준을 통과한 사진의 미적 점수 최고값을 고르고, pHash를 사용한 교체 후보는 이 폴더의 로컬 실행기에서 확인할 수 있어요.
-- 앱에서 확인하려면 [이어북 NIMA 확인하기](../../app/README.md#이어북-nima-확인하기)를 참고해요.
+- 앱의 [이어북 화면](../../app/src/screens/YearbookScreen.jsx)은 [EfficientDet-Lite0 INT8](https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0)으로 인물컷을 찾고 [NIMA 네이티브 실행기](../../app/src/photos/nima.native.js)로 점수를 매겨요. 화질 기준을 통과한 인물컷이 있으면 그중 미적 점수가 가장 높은 한 장을 골라요. 이 폴더의 Python 실행기는 NIMA 기준선과 pHash 교체 후보를 확인하는 데 사용해요.
+- 앱에서 확인하려면 [이어북 사진 추천 확인하기](../../app/README.md#이어북-사진-추천-확인하기)를 참고해요.

@@ -55,6 +55,7 @@ export default function RootNavigator() {
 
   return (
     <Stack.Navigator key={key} initialRouteName={entryRoute} screenOptions={{ headerShown: false }}>
+      {/* routes.js에 적힌 화면(HiddenShots 포함)을 모두 등록해요. */}
       {routes.map((route) => (
         <Stack.Screen
           key={route.name}

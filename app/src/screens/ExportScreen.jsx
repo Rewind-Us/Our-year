@@ -1,8 +1,8 @@
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useRef, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { captureRef } from 'react-native-view-shot';
+import { captureRef, releaseCapture } from 'react-native-view-shot';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import { friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
@@ -26,15 +26,44 @@ export default function ExportScreen({ navigation, route }) {
   const [format, setFormat] = useState(from === 'yearbook' ? 'video' : 'image');
   const [saved, setSaved] = useState('');
   const cardRef = useRef(null);
+  const exporting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [loadedPhotos, setLoadedPhotos] = useState({});
   const year = new Date().getFullYear();
 
   const moments = data ? recapItems(data, now) : [];
   const moment = moments.find((m) => m.candidate_id === momentId) || moments[0];
   const title = `${myName} & ${friendName}`;
+  const mySource = moment ? myPhoto(moment).preview_url : null;
+  const friendSource = moment ? friendPhoto(moment)?.preview_url : null;
+  const sourceKey = (source) => typeof source === 'string' ? source : source?.uri;
+  const cardReady = Boolean(moment) && [mySource, friendSource].every((source) => !source || loadedPhotos[sourceKey(source)]);
+  const markLoaded = (source) => setLoadedPhotos((prev) => ({ ...prev, [sourceKey(source)]: true }));
+
+  const exportImage = async (useFile, failure) => {
+    if (exporting.current || !cardReady || !cardRef.current) return;
+    exporting.current = true;
+    setBusy(true);
+    setSaved('');
+    let uri;
+    try {
+      uri = await captureRef(cardRef.current, { format: 'png', quality: 1 });
+      await useFile(uri);
+    } catch {
+      setSaved(failure);
+    } finally {
+      if (uri) releaseCapture(uri);
+      exporting.current = false;
+      setBusy(false);
+    }
+  };
 
   const share = async (key) => {
     if (key === 'insta') return comingSoon('인스타그램 스토리 공유는 다음 단계에서 붙여요.');
     if (key === 'link') return comingSoon('공유 링크는 웹 페이지가 생기면 붙여요.');
+    if (format === 'image' && Platform.OS === 'ios') {
+      return exportImage((url) => Share.share({ url }), '회고 카드를 공유하지 못했어요.');
+    }
     const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${year}, ${title}, ${moments.length}개의 순간`;
     return Share.share({ message: `올해 우리는\n${text}` }).catch(() => {});
   };
@@ -45,15 +74,12 @@ export default function ExportScreen({ navigation, route }) {
       comingSoon('이어북 영상 저장은 다음 단계에서 만들어요.');
       return;
     }
-    try {
+    return exportImage(async (uri) => {
       const perm = await MediaLibrary.requestPermissionsAsync(true);
-      if (!perm.granted) throw new Error('권한 없음');
-      const uri = await captureRef(cardRef, { format: 'png', quality: 1 });
+      if (!perm.granted) return setSaved('사진 저장 권한을 확인해 주세요.');
       await MediaLibrary.saveToLibraryAsync(uri);
       setSaved('사진 앱에 저장했어요');
-    } catch {
-      setSaved('저장하지 못했어요. 사진 저장 권한을 확인해 주세요.');
-    }
+    }, '회고 카드를 저장하지 못했어요.');
   };
 
   const close = () => navigation.goBack();
@@ -77,6 +103,7 @@ export default function ExportScreen({ navigation, route }) {
               accessibilityRole="tab"
               accessibilityState={{ selected: key === format }}
               onPress={() => {
+                if (busy) return;
                 setFormat(key);
                 setSaved('');
               }}
@@ -99,8 +126,8 @@ export default function ExportScreen({ navigation, route }) {
               <Text style={styles.cardEyebrow}>{year}, {moments.length}개의 순간</Text>
               <Text style={styles.cardTitle}>{title}</Text>
               <View style={styles.pair}>
-                <PhotoBox uri={moment ? myPhoto(moment).preview_url : null} radius={12} style={styles.pairPhoto} />
-                <PhotoBox uri={moment ? friendPhoto(moment)?.preview_url : null} radius={12} style={styles.pairPhoto} label={`${friendName}의 사진`} />
+                <PhotoBox uri={mySource} onLoad={() => markLoaded(mySource)} radius={12} style={styles.pairPhoto} />
+                <PhotoBox uri={friendSource} onLoad={() => markLoaded(friendSource)} radius={12} style={styles.pairPhoto} label={`${friendName}의 사진`} />
               </View>
             </View>
           )}
@@ -108,14 +135,14 @@ export default function ExportScreen({ navigation, route }) {
 
         <View style={styles.targets}>
           {TARGETS.map((t) => (
-            <Pressable key={t.key} accessibilityRole="button" onPress={() => share(t.key)} style={styles.target}>
+            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
               <View style={styles.targetIcon}><Text style={styles.targetIconText}>{t.icon}</Text></View>
               <Text style={styles.targetText}>{t.label}</Text>
             </Pressable>
           ))}
         </View>
 
-        <Button label={format === 'video' ? '영상 저장' : from === 'recap' ? '이 카드 저장' : '이미지 저장'} onPress={save} />
+        <Button label={format === 'video' ? '영상 저장' : from === 'recap' ? '이 카드 저장' : '이미지 저장'} disabled={busy || (format === 'image' && !cardReady)} onPress={save} />
         {saved ? <Text accessibilityRole="alert" style={styles.saved}>{saved}</Text> : null}
       </SafeAreaView>
     </View>

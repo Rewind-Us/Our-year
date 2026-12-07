@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -47,9 +47,36 @@ class Settings(BaseSettings):
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).
     photo_bucket: str = "photos"
 
+    # OCR에서 작은 글자가 뭉개지지 않도록 캡처는 사진보다 큰 해상도로 보관해요. 0이면 줄이지 않아요.
+    shot_max_edge: int = Field(default=2560, ge=0, le=10000)
+    # 한 사용자가 보관할 수 있는 캡처 수. 같은 캡처를 다시 보내는 요청은 세지 않아요.
+    shot_upload_limit: int = Field(default=2000, ge=1)
+    shot_analyzer: Literal["mock", "model"] = "mock"
+    # 모델이 캡처를 숨기는 기준. 점수가 기준과 같아도 숨겨요(KAN-57).
+    shot_hide_threshold: float = Field(default=0.38, ge=0, le=1)
+
     # 분석할 사진의 연도(한국 시각 기준 1월 1일~12월 31일). 이 해 밖에서 찍은 사진은 분석에서 빼요.
     # 올해 우리는 한 해 회고라서 2026년 베타는 2026으로 고정해요(KAN-42).
     target_year: int = Field(default=2026, ge=2000, le=2100)
+
+    # 잇기 분석 방법(KAN-44).
+    #   fake:  촬영 시각만 보는 가짜 분석. 모델 없이 돌아서 테스트, CI, 로컬 개발, inline 모드에서 써요.
+    #   model: 잇기 모델 v1(MegaLoc + LoRA). 분석 워커에서만 써요(ANALYSIS_RUNNER=worker 필요).
+    #          torch 등 server/requirements-model.txt가 필요하고, 처음 켤 때 Hugging Face에서 약 920MB를 받아요.
+    linking_engine: Literal["fake", "model"] = "fake"
+    # 모델을 돌릴 장치. 배포 서버는 cpu예요. 맥은 mps, NVIDIA GPU는 cuda도 돼요.
+    linking_device: str = "cpu"
+    # 모델이 쓸 CPU 스레드 수. 0이면 torch 기본값(코어 수)이에요.
+    linking_threads: int = Field(default=0, ge=0, le=256)
+    # Hugging Face 토큰. 모델 저장소가 공개라 지금은 비워 둬도 돼요.
+    hf_token: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _model_only_in_worker(self):
+        # 모델(메모리 약 1GB, 사진 120장에 수십 초)이 API 서버에 올라가면 다른 요청까지 느려져요.
+        if self.linking_engine == "model" and self.analysis_runner != "worker":
+            raise ValueError("LINKING_ENGINE=model은 ANALYSIS_RUNNER=worker일 때만 쓸 수 있어요.")
+        return self
 
     # 분석을 어디서 돌릴지(KAN-43).
     #   inline: API 서버가 응답을 보낸 뒤 같은 프로세스에서 바로 돌려요. 워커를 배포하기 전까지의 기본값이에요.
@@ -64,6 +91,21 @@ class Settings(BaseSettings):
     analysis_queue_timeout_seconds: int = Field(default=3600, ge=60, le=7 * 86400)
     # 워커가 할 일이 없을 때 다음 작업을 확인하기까지 쉬는 시간(초)
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=60)
+
+    # --- 푸시 알림 (KAN-48) ---
+    # expo: Expo 푸시 서비스로 보내요(앱이 expo-notifications로 받은 ExponentPushToken). off: 보내지 않고 로그만 남겨요.
+    push_provider: Literal["expo", "off"] = "expo"
+    # Expo 대시보드 > Access tokens에서 만든 토큰. "Enhanced push security"를 켰을 때만 필요해요. 비워 둬도 보내져요.
+    expo_access_token: SecretStr | None = None
+
+    # --- Apple 로그인 연결 끊기 (KAN-48, 계정 삭제 때) ---
+    # 넷 다 채워야 연결 끊기(토큰 취소)를 해요. 하나라도 비면 건너뛰고 로그만 남겨요(계정 삭제는 그대로 진행).
+    # APPLE_CLIENT_ID: 앱 번들 ID(예: com.rewindus.ouryear). APPLE_TEAM_ID: 애플 개발자 팀 ID(10자).
+    # APPLE_KEY_ID와 APPLE_PRIVATE_KEY: Sign in with Apple을 켠 키(.p8)의 ID와 파일 내용. 줄바꿈은 \n으로 적어도 돼요.
+    apple_client_id: str | None = None
+    apple_team_id: str | None = None
+    apple_key_id: str | None = None
+    apple_private_key: SecretStr | None = None
 
 
 @lru_cache

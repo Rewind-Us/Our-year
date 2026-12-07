@@ -19,7 +19,8 @@ class MonthlyRecommendationTest(unittest.TestCase):
         photos = [
             photo("better_local_june", "2026-06-03T12:00:00", 10, 10),
             photo("higher_quality", "2026-07-01T10:00:00", 7, 6),
-            photo("preferred", "2026-07-01T10:00:05", 4, 7),
+            photo("tied_but_sharper", "2026-07-01T10:00:05", 9, 7),
+            photo("preferred", "2026-07-01T10:00:10", 4, 7),
             photo("blurry", "2026-07-02T10:00:00", 3.99, 9.5),
             photo("low_quality_only", "2026-08-01T10:00:00", 3, 8),
             photo("last_year", "2025-08-01T10:00:00", 8, 9),
@@ -28,7 +29,7 @@ class MonthlyRecommendationTest(unittest.TestCase):
         self.assertEqual([slot["month"] for slot in months], [f"2026-{n:02d}" for n in range(1, 13)])
         self.assertEqual((months[5]["status"], months[5]["photo_id"]), ("confirmed", "shared_photo"))
         self.assertEqual((months[6]["status"], months[6]["photo_id"]), ("recommended", "preferred"))
-        self.assertEqual(months[6]["eligible_photo_count"], 2)
+        self.assertEqual(months[6]["eligible_photo_count"], 3)
         self.assertEqual(months[6]["other_photo_ids"], [])
         self.assertEqual(months[7]["status"], "below_quality_threshold")
         self.assertEqual(months[8]["status"], "no_photos")

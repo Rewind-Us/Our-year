@@ -20,29 +20,40 @@
 - candidate_photos: 후보에 들어간 사진 한 장당 한 줄. 두 사람의 사진이 섞여 있어요.
 - candidate_responses: 후보마다 참여자 한 명당 한 줄. 공개 여부(visibility)와 같은 순간 답(confirmation)을 적어요.
   후보 상태(candidate_status)는 따로 저장하지 않고 이 두 칸에서 계산해요(app/candidates.py).
+- push_tokens: 휴대폰 한 대의 푸시 토큰(Expo push token)당 한 줄(KAN-48). 한 사람이 휴대폰 여러 대를 쓰면 여러 줄이에요.
+- room_closures: 친구가 나가거나 계정을 지워 방이 닫혔을 때, 남은 사람 한 명당 한 줄(KAN-48).
+  방과 사진은 모두 지우고 "이 방은 친구가 떠나서 닫혔다"는 사실만 남겨요. 떠난 사람이 누군지는 적지 않아요.
+
+- shots: 내가 올린 캡처 한 장과 분석 상태, 모델 결과, 사용자 수정을 저장해요.
 
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
 """
 
 from datetime import UTC, date, datetime
+from typing import Literal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
+    false,
+    func,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.config import get_settings
 from app.db import Base
 
 NICKNAME_MAX_LENGTH = 20
@@ -88,7 +99,8 @@ ROOM_STATUSES = (
     "no_candidates",
     "analysis_failed",
 )
-JOB_KINDS = ("linking", "shots")
+SHOT_JOB_KIND = "shot_analysis"
+JOB_KINDS = ("linking", "shots", SHOT_JOB_KIND)
 JOB_STATUSES = ("queued", "processing", "succeeded", "failed")
 CLIENT_PHOTO_ID_MAX_LENGTH = 200
 VISIBILITY_VALUES = ("pending", "approved", "declined")
@@ -239,6 +251,17 @@ class Job(Base):
     __table_args__ = (
         CheckConstraint(_in("kind", JOB_KINDS), name="jobs_kind_check"),
         CheckConstraint(_in("status", JOB_STATUSES), name="jobs_status_check"),
+        CheckConstraint(
+            "(kind = 'shot_analysis' AND shot_id IS NOT NULL AND room_id IS NULL AND round IS NULL) OR "
+            "(kind <> 'shot_analysis' AND shot_id IS NULL AND room_id IS NOT NULL AND round IS NOT NULL)",
+            name="jobs_subject_check",
+        ),
+        Index("jobs_shot_idx", "shot_id"),
+        Index(
+            "jobs_active_shot_idx", "shot_id", unique=True,
+            postgresql_where=text("status IN ('queued', 'processing') AND shot_id IS NOT NULL"),
+            sqlite_where=text("status IN ('queued', 'processing') AND shot_id IS NOT NULL"),
+        ),
         Index("jobs_room_idx", "room_id"),
         # 분석 워커가 기다리는 작업을 찾을 때 써요(KAN-43, migrations/0006).
         Index(
@@ -251,8 +274,9 @@ class Job(Base):
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
-    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
-    round: Mapped[int] = mapped_column(Integer)
+    room_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
+    round: Mapped[int | None] = mapped_column(Integer)
+    shot_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("shots.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(20), default="linking")
     status: Mapped[str] = mapped_column(String(20), default="queued")
     progress_done: Mapped[int | None] = mapped_column(Integer)
@@ -315,3 +339,122 @@ class CandidateResponse(Base):
     # 같은 순간이 맞는지. pending, same_moment, different_moment
     confirmation: Mapped[str] = mapped_column(String(20), default="pending")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+# --- 푸시 알림과 방 닫힘 (KAN-48) ---
+
+PUSH_PLATFORMS = ("ios", "android")
+PUSH_TOKEN_MAX_LENGTH = 200
+# 방이 닫힌 까닭. left: 친구가 방 나가기, account_deleted: 친구가 계정 삭제
+CLOSURE_REASONS = ("left", "account_deleted")
+
+
+class PushToken(Base):
+    __tablename__ = "push_tokens"
+    __table_args__ = (
+        CheckConstraint(_in("platform", PUSH_PLATFORMS), name="push_tokens_platform_check"),
+        Index("push_tokens_user_idx", "user_id"),
+    )
+
+    # 휴대폰 한 대의 토큰. 같은 휴대폰에서 다른 계정으로 로그인하면 줄의 주인(user_id)만 바뀌어요.
+    token: Mapped[str] = mapped_column(String(PUSH_TOKEN_MAX_LENGTH), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    platform: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RoomClosure(Base):
+    __tablename__ = "room_closures"
+    __table_args__ = (
+        CheckConstraint(_in("reason", CLOSURE_REASONS), name="room_closures_reason_check"),
+        Index("room_closures_user_idx", "user_id"),
+    )
+
+    # 방 줄은 이미 지워져서 rooms를 가리키지 않아요(외래 키 없음).
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    # 남은 사람. 이 사람이 나중에 계정을 지우면 이 줄도 같이 지워져요.
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    reason: Mapped[str] = mapped_column(String(20))
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# --- 저장만 했던 올해 (KAN-57) ---
+
+ShotStatus = Literal["queued", "analyzing", "done", "failed"]
+ShotDecision = Literal["next_year", "done", "past"]
+ShotActionType = Literal[
+    "VISIT", "EAT", "EXPERIENCE", "TRAVEL", "STAY", "WATCH",
+    "BUY", "LEARN", "ACHIEVE", "APPLY", "DO", "OTHER",
+]
+SHOT_TEXT_MAX_LENGTH = 200
+
+
+class Shot(Base):
+    __tablename__ = "shots"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_shot_id", name="shots_user_client_key"),
+        CheckConstraint("status IN ('queued', 'analyzing', 'done', 'failed')", name="shots_status_check"),
+        CheckConstraint("decision IN ('next_year', 'done', 'past')", name="shots_decision_check"),
+        CheckConstraint(
+            "action_type IN ('VISIT', 'EAT', 'EXPERIENCE', 'TRAVEL', 'STAY', 'WATCH', "
+            "'BUY', 'LEARN', 'ACHIEVE', 'APPLY', 'DO', 'OTHER')",
+            name="shots_action_type_check",
+        ),
+        CheckConstraint("p_skip BETWEEN 0 AND 1", name="shots_p_skip_check"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    client_shot_id: Mapped[str] = mapped_column(String(CLIENT_PHOTO_ID_MAX_LENGTH))
+    storage_path: Mapped[str] = mapped_column(String(300))
+    content_type: Mapped[str] = mapped_column(String(40))
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[ShotStatus] = mapped_column(String(20), default="queued", server_default="queued")
+    error_code: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, server_default=func.now()
+    )
+
+    target: Mapped[str | None] = mapped_column(Text)
+    activity: Mapped[str | None] = mapped_column(Text)
+    action_type: Mapped[ShotActionType | None] = mapped_column(String(20))
+    category_id: Mapped[str | None] = mapped_column(String(40))
+    category_version: Mapped[int | None] = mapped_column(Integer)
+    p_skip: Mapped[float | None] = mapped_column(Float)
+    model_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    user_title: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
+    user_activity: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
+    user_restored: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    decision: Mapped[ShotDecision | None] = mapped_column(String(20))
+
+    def apply_analysis_result(
+        self,
+        *,
+        target: str | None,
+        activity: str | None,
+        action_type: ShotActionType | None,
+        category_id: str | None,
+        category_version: int | None,
+        p_skip: float,
+        hide_threshold: float | None = None,
+    ) -> None:
+        """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
+        self.target = (target or "").strip() or None
+        self.activity = (activity or "").strip() or None
+        self.action_type = action_type
+        self.category_id = category_id
+        self.category_version = category_version
+        self.p_skip = p_skip
+        if hide_threshold is None:
+            hide_threshold = get_settings().shot_hide_threshold
+        self.model_hidden = p_skip >= hide_threshold
+        self.status = "done"
+        self.error_code = None
+
+
+Index("shots_user_saved_idx", Shot.user_id, Shot.saved_at.desc(), Shot.id.desc())

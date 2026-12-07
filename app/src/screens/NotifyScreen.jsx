@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
+import SketchBorder from '../components/SketchBorder';
 import { color, space } from '../theme';
 
 // 04.5 알림 권한
@@ -50,13 +51,14 @@ export default function NotifyScreen({ navigation, route }) {
       footer={
         <>
           <Button label="알림 받기" onPress={allow} disabled={busy} />
-          <Button label="나중에 할게요" variant="text" onPress={next} />
+          <Button label="나중에 할게요" variant="text" onPress={next} style={styles.later} />
         </>
       }
     >
       <View style={styles.list}>
         {EXAMPLES.map((item, index) => (
           <View key={item.time} style={[styles.card, { opacity: 1 - index * 0.25 }]}>
+            <SketchBorder corner={22} />
             <View style={styles.icon} />
             <View style={styles.body}>
               <View style={styles.head}>
@@ -74,6 +76,7 @@ export default function NotifyScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   list: { marginTop: 26, gap: space.sm },
+  later: { minHeight: 48 },
   card: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: 22, backgroundColor: color.soft },
   icon: { width: 38, height: 38, borderRadius: 10, backgroundColor: color.text },
   body: { flex: 1, gap: 3 },

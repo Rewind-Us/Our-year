@@ -1,11 +1,11 @@
 import { toByteArray } from 'base64-js';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { decode } from 'jpeg-js';
 import { meanNimaRating, YEARBOOK_TECHNICAL_MIN } from './yearbookPicking';
+import { cachedModelUri } from './yearbookModelCache';
 import { yearbookPhotos } from './yearbookPhotos';
 
 // ml/picking/nima.py와 같은 체크포인트를 사용해요.
@@ -16,30 +16,6 @@ const WEIGHTS = [
   ['nima_aesthetic_fp16.tflite', 'a5051a0fcced735682735e3e0fd58ee54c83ed664282a003f52235b3dbcb9320'],
 ];
 const SIZE = 224;
-
-async function hasExpectedHash(file, expected) {
-  if (!file.exists) return false;
-  const checksum = new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256, await file.bytes()));
-  return Array.from(checksum, (value) => value.toString(16).padStart(2, '0')).join('') === expected;
-}
-
-async function modelUri(directory, filename, expected) {
-  const file = new File(directory, filename);
-  if (await hasExpectedHash(file, expected)) return file.uri;
-  // Android에서 다운로드가 중단되어도 검증된 파일 이름에는 부분 파일을 남기지 않아요.
-  const partial = new File(directory, `${filename}.part`);
-  try {
-    await File.downloadFileAsync(`${MODEL_URL}/${filename}`, partial, { idempotent: true });
-    if (!(await hasExpectedHash(partial, expected))) throw new Error('NIMA model checksum mismatch');
-    if (file.exists) file.delete();
-    partial.move(file);
-    return file.uri;
-  } finally {
-    // File.move는 partial의 URI도 바꾸므로 원래 임시 경로를 다시 확인해요.
-    const leftover = new File(directory, `${filename}.part`);
-    if (leftover.exists) leftover.delete();
-  }
-}
 
 export async function readNimaPreview(photo) {
   if (yearbookPhotos && photo.uri?.startsWith('ph://')) {
@@ -73,12 +49,17 @@ export async function readNimaPreview(photo) {
   }
 }
 
-async function photoTensor(photo) {
+export async function readNimaRgb(photo) {
   const preview = await readNimaPreview(photo);
   const { data, width, height } = decode(toByteArray(preview), {
     useTArray: true, formatAsRGBA: false, maxResolutionInMP: 1, maxMemoryUsageInMB: 16,
   });
   if (width !== SIZE || height !== SIZE) throw new Error('Invalid NIMA image size');
+  return { data, width };
+}
+
+async function photoTensor(photo) {
+  const { data } = await readNimaRgb(photo);
   const pixels = new Float32Array(data.length);
   for (let i = 0; i < data.length; i += 1) pixels[i] = data[i] / 127.5 - 1;
   return pixels.buffer;
@@ -90,7 +71,7 @@ async function createScorer() {
   directory.create({ idempotent: true, intermediates: true });
   const models = [];
   for (const [filename, expected] of WEIGHTS) {
-    const url = await modelUri(directory, filename, expected);
+    const url = await cachedModelUri(directory, `${MODEL_URL}/${filename}`, filename, expected);
     models.push(await loadTensorflowModel({ url }, []));
   }
   const [technicalModel, aestheticModel] = models;
