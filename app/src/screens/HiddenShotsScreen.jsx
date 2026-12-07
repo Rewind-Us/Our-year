@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getAuthorizationHeaders } from '../api/client';
 import { listHiddenShots, restoreShot } from '../api/shotsHidden';
+import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
-import Header from '../components/Header';
+import Screen from '../components/Screen';
+import SketchBorder from '../components/SketchBorder';
+import SketchCard, { SketchLine } from '../components/SketchCard';
 import { API_URL, DEMO_MODE } from '../config';
 import { color, font } from '../theme';
 
@@ -38,6 +40,7 @@ function ShotThumb({ source }) {
         <View style={[styles.bar, { width: '85%' }]} />
         <View style={[styles.bar, { width: '70%' }]} />
         <View style={styles.block} />
+        <SketchBorder corner={14} />
       </View>
     );
   }
@@ -48,10 +51,11 @@ function ShotThumb({ source }) {
         source={source}
         cachePolicy="none"
         onError={() => setFailed(true)}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, styles.thumbImage]}
         contentFit="cover"
         accessibilityLabel="캡처 미리보기"
       />
+      <SketchBorder corner={14} />
     </View>
   );
 }
@@ -126,79 +130,76 @@ export default function HiddenShotsScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <Header onBack={navigation.goBack} />
-      <View style={styles.head}>
-        <Text accessibilityRole="header" style={styles.title}>숨긴 캡처</Text>
-        <Text style={styles.description}>버킷리스트와 관련 없어 보여서 숨긴 캡처예요. 잘못 숨겨졌으면 되돌려 주세요.</Text>
-      </View>
-      <ScrollView contentContainerStyle={styles.list}>
-        <FormMessage>{message}</FormMessage>
-        <FormMessage>{restoreMessage}</FormMessage>
-        {!loaded ? (
-          <View style={styles.loading}>
-            <ActivityIndicator color={color.text} accessibilityLabel="숨긴 캡처를 불러오는 중" />
-          </View>
-        ) : items.length === 0 && !message ? (
-          <Text style={styles.empty}>숨긴 캡처가 없어요.</Text>
-        ) : (
-          <>
-            {items.map((shot) => {
-              const title = shot.display_title || '제목 없음';
-              return (
-                <View key={shot.shot_id} style={styles.row}>
-                  <ShotThumb source={previewSource(shot, headers)} />
-                  <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${title} 되돌리기`}
-                    onPress={() => restore(shot)}
-                    style={styles.restoreButton}
-                  >
-                    <Text style={styles.restoreText}>되돌리기</Text>
-                  </Pressable>
-                </View>
-              );
-            })}
-            {nextCursor ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="더 보기"
-                accessibilityState={{ disabled: loadingMore }}
-                disabled={loadingMore}
-                onPress={loadMore}
-                style={styles.moreButton}
-              >
-                {loadingMore ? (
-                  <ActivityIndicator color={color.text} accessibilityLabel="더 불러오는 중" />
-                ) : (
-                  <Text style={styles.moreText}>더 보기</Text>
-                )}
-              </Pressable>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+    <Screen
+      onBack={navigation.goBack}
+      eyebrow={loaded && items.length > 0 ? `${items.length}장을 숨겨 뒀어요.` : undefined}
+      title="숨긴 캡처"
+      titleStyle={styles.title}
+      description="버킷리스트와 관련 없어 보여서 숨긴 캡처예요. 잘못 숨겨졌으면 되돌려 주세요."
+    >
+      <FormMessage>{message}</FormMessage>
+      <FormMessage>{restoreMessage}</FormMessage>
+      {!loaded ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={color.text} accessibilityLabel="숨긴 캡처를 불러오는 중" />
+        </View>
+      ) : items.length === 0 && !message ? (
+        <Text style={styles.empty}>숨긴 캡처가 없어요.</Text>
+      ) : (
+        <>
+          {items.length > 0 ? (
+            <SketchCard corner={24} style={styles.card}>
+              {items.map((shot, index) => {
+                const title = shot.display_title || '제목 없음';
+                return (
+                  <View key={shot.shot_id}>
+                    <View style={styles.row}>
+                      <ShotThumb source={previewSource(shot, headers)} />
+                      <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
+                      <Button
+                        variant="outline"
+                        label="되돌리기"
+                        accessibilityLabel={`${title} 되돌리기`}
+                        onPress={() => restore(shot)}
+                        style={styles.restoreButton}
+                      />
+                    </View>
+                    {index < items.length - 1 ? <SketchLine /> : null}
+                  </View>
+                );
+              })}
+            </SketchCard>
+          ) : null}
+          {nextCursor ? (
+            <Button
+              variant="outline"
+              label="더 보기"
+              accessibilityLabel="더 보기"
+              disabled={loadingMore}
+              onPress={loadMore}
+              style={styles.moreButton}
+            >
+              {loadingMore ? <ActivityIndicator color={color.text} accessibilityLabel="더 불러오는 중" /> : null}
+            </Button>
+          ) : null}
+        </>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: color.background },
-  head: { paddingHorizontal: 24 },
-  title: { marginTop: 4, fontSize: 34, fontWeight: '800', letterSpacing: -1, color: color.text },
-  description: { ...font.body, color: color.muted, marginTop: 8 },
-  list: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 40 },
+  title: { fontSize: 34, marginTop: 4 },
   loading: { paddingVertical: 48, alignItems: 'center', justifyContent: 'center' },
   empty: { ...font.body, color: color.muted, textAlign: 'center', marginTop: 48 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line },
-  thumb: { width: 72, height: 72, borderRadius: 16, backgroundColor: '#F2F2F7', overflow: 'hidden' },
+  card: { paddingHorizontal: 16, paddingVertical: 4, marginTop: 20 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  thumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: color.soft },
+  thumbImage: { borderRadius: 14 },
   thumbPlaceholder: { padding: 12, gap: 6 },
-  bar: { height: 7, borderRadius: 4, backgroundColor: '#E2E2E6' },
-  block: { flex: 1, marginTop: 4, borderRadius: 10, backgroundColor: '#E8E8EC' },
+  bar: { height: 7, borderRadius: 4, backgroundColor: color.line },
+  block: { flex: 1, marginTop: 4, borderRadius: 10, backgroundColor: color.line },
   cardTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: color.text },
-  restoreButton: { height: 40, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1.5, borderColor: color.text, justifyContent: 'center' },
-  restoreText: { fontSize: 14, fontWeight: '700', color: color.text },
-  moreButton: { height: 48, marginTop: 20, borderRadius: 24, borderWidth: 1.5, borderColor: color.text, alignItems: 'center', justifyContent: 'center' },
-  moreText: { fontSize: 15, fontWeight: '700', color: color.text },
+  restoreButton: { minHeight: 40, paddingHorizontal: 16 },
+  moreButton: { marginTop: 20 },
 });
