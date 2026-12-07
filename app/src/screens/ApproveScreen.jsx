@@ -32,6 +32,8 @@ export default function ApproveScreen({ navigation, route }) {
     if (data) setPub(Object.fromEntries(candidateItems(data).map((c) => [c.candidate_id, c.viewer_visibility !== 'declined'])));
   }, [data]);
   const shown = photos.filter((p) => pub[p.id]).length;
+  // 후보가 많으면(최대 MAX_CANDIDATES) 4열 작은 칸으로 한 화면에 보이게 하고, 4장 이하면 2열 큰 칸이에요.
+  const small = photos.length > 4;
 
   const toggle = (id) => setPub((prev) => ({ ...prev, [id]: !prev[id] }));
   const allOn = () => setPub(Object.fromEntries(photos.map((p) => [p.id, true])));
@@ -74,15 +76,17 @@ export default function ApproveScreen({ navigation, route }) {
               accessibilityState={{ checked: on }}
               accessibilityLabel={`${formatWhen(p.time)} 사진 ${on ? '공개' : '비공개'}`}
               onPress={() => toggle(p.id)}
-              style={[styles.tile, !on && styles.tileOff]}
+              style={[small ? styles.tileSmall : styles.tile, !on && styles.tileOff]}
             >
-              <PhotoBox uri={p.uri} radius={14} style={StyleSheet.absoluteFill} />
-              <View style={styles.when}><Text style={styles.whenText}>{formatWhen(p.time).split(' 오')[0]}</Text></View>
+              <PhotoBox uri={p.uri} radius={small ? 10 : 14} style={StyleSheet.absoluteFill} />
+              <View style={[styles.when, small && styles.whenSmall]}>
+                <Text style={[styles.whenText, small && styles.whenTextSmall]}>{small ? `${new Date(p.time).getMonth() + 1}월` : formatWhen(p.time).split(' 오')[0]}</Text>
+              </View>
               {on ? (
-                <View style={styles.check}><Check on size={22} /></View>
+                <View style={[styles.check, small && styles.checkSmall]}><Check on size={small ? 18 : 22} /></View>
               ) : (
                 <View style={styles.hidden}>
-                  <Text style={styles.hiddenText}>🔒 비공개</Text>
+                  <Text style={[styles.hiddenText, small && styles.hiddenTextSmall]}>{small ? '🔒' : '🔒 비공개'}</Text>
                 </View>
               )}
             </Pressable>
@@ -95,13 +99,18 @@ export default function ApproveScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   allOn: { minHeight: 40, paddingHorizontal: 16 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 22 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 22 },
   tile: { width: '48.5%', height: 180, borderRadius: 16, overflow: 'hidden', borderWidth: 1.5, borderColor: 'transparent' },
+  tileSmall: { width: '23.4%', height: 76, borderRadius: 10, overflow: 'hidden', borderWidth: 1.5, borderColor: 'transparent' },
   tileOff: { borderColor: color.dashed, borderStyle: 'dashed' },
   when: { position: 'absolute', left: 8, bottom: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.9)' },
   whenText: { fontSize: 11, fontWeight: '700', color: color.text },
+  whenSmall: { left: 4, bottom: 4, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 7 },
+  whenTextSmall: { fontSize: 10 },
   check: { position: 'absolute', top: 8, right: 8 },
+  checkSmall: { top: 4, right: 4 },
   hidden: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(255,255,255,0.7)', alignItems: 'center', justifyContent: 'center' },
   hiddenText: { fontSize: 12, fontWeight: '700', color: color.text },
+  hiddenTextSmall: { fontSize: 16 },
   policy: { fontSize: 12, color: color.muted, textAlign: 'center', marginBottom: 6 },
 });
