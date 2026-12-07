@@ -11,7 +11,7 @@ import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
 import { POLICY_VERSION } from '../config';
 import { color, space } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
+import { openPolicy } from '../utils/policyLinks';
 
 // 01.2 개인정보 동의, 사진 접근 권한
 // 필수 동의를 서버에 저장하고(POST /me/consents), 아이폰 사진 접근 권한을 물어요.
@@ -109,7 +109,7 @@ export default function ConsentScreen({ navigation }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${item.label} 자세히`}
-              onPress={() => comingSoon('약관 문서가 정해지면 연결해요.')}
+              onPress={() => openPolicy(item.type).catch((error) => setMessage(error.message))}
               style={styles.more}
             >
               <Text style={styles.moreIcon}>›</Text>

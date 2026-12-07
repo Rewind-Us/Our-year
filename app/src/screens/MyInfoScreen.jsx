@@ -15,6 +15,7 @@ import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/l
 import { getRooms } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
+import { openPolicy } from '../utils/policyLinks';
 
 // 10 내정보
 // 프로필, 숫자(앨범, 같이 보낸 순간), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴.
@@ -120,8 +121,8 @@ export default function MyInfoScreen({ navigation }) {
         </Pressable>
 
         <View style={styles.links}>
-          <Text accessibilityRole="link" style={styles.link} onPress={() => comingSoon('약관 문서가 정해지면 연결해요.')}>이용약관</Text>
-          <Text accessibilityRole="link" style={styles.link} onPress={() => comingSoon('약관 문서가 정해지면 연결해요.')}>개인정보 처리방침</Text>
+          <Text accessibilityRole="link" style={styles.link} onPress={() => openPolicy('terms').catch((error) => comingSoon(error.message))}>이용약관</Text>
+          <Text accessibilityRole="link" style={styles.link} onPress={() => openPolicy('privacy').catch((error) => comingSoon(error.message))}>개인정보 처리방침</Text>
           <Text accessibilityRole="link" style={styles.link} onPress={signOut}>로그아웃</Text>
           <Text accessibilityRole="link" style={styles.link} onPress={() => setConfirm('withdraw')}>탈퇴하기</Text>
         </View>
