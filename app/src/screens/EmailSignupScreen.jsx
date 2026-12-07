@@ -6,6 +6,8 @@ import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
 import { PASSWORD_MIN_LENGTH } from '../config';
+import { SvgXml } from 'react-native-svg';
+import { SIGNUP_MAILBOX } from '../art/drawings';
 import { color, font, space } from '../theme';
 
 // 01.3 이메일 가입
@@ -61,6 +63,8 @@ export default function EmailSignupScreen({ navigation }) {
     <Screen
       onBack={navigation.canGoBack() ? navigation.goBack : undefined}
       eyebrow="처음 오셨네요."
+      art={<SvgXml xml={SIGNUP_MAILBOX} width={300} height={169} />}
+      artGap={91}
       title="이메일로 가입하기"
       footer={
         <>

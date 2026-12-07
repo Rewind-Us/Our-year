@@ -7,10 +7,12 @@ import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
+import SketchCard from '../components/SketchCard';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { DEMO_MODE } from '../config';
 import { inviteLink } from '../invite/pendingInvite';
 import { removeRoom } from '../rooms/roomStore';
-import { color, radius, space } from '../theme';
+import { color, space } from '../theme';
 
 // 03 방 대기
 // 방 정보를 GET /rooms/{id}로 불러오고, 친구가 들어올 때까지 3초마다 다시 확인해요.
@@ -104,7 +106,7 @@ export default function RoomScreen({ navigation, route }) {
         </View>
       }
     >
-      <View style={styles.card}>
+      <SketchCard style={styles.card}>
         <View style={styles.person}>
           <Avatar name={me?.nickname} size={72} />
           <Text style={styles.name}>{me?.nickname || '나'}</Text>
@@ -117,9 +119,9 @@ export default function RoomScreen({ navigation, route }) {
           {joined ? <Avatar name={friend.nickname} size={72} /> : <Avatar dashed size={72} label="＋" />}
           <Text style={[styles.name, !joined && styles.muted]}>{joined ? friend.nickname : '대기 중'}</Text>
         </View>
-      </View>
+      </SketchCard>
 
-      <View style={styles.codeBox}>
+      <SketchCard style={styles.codeBox}>
         <Text style={styles.codeLabel}>초대 코드</Text>
         <Text style={styles.code} adjustsFontSizeToFit numberOfLines={1}>{room.invite_code}</Text>
         <View style={styles.codeFoot}>
@@ -128,9 +130,13 @@ export default function RoomScreen({ navigation, route }) {
           </Text>
           <Pressable accessibilityRole="button" onPress={copy} style={styles.copy}>
             <Text style={styles.copyText}>{copied ? '복사됨' : '복사'}</Text>
+            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={color.text} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+              <Rect x={8} y={8} width={12} height={12} rx={2} />
+              <Path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+            </Svg>
           </Pressable>
         </View>
-      </View>
+      </SketchCard>
       <FormMessage>{message}</FormMessage>
     </Screen>
   );
@@ -144,9 +150,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 26,
     paddingHorizontal: 22,
-    borderRadius: radius.card,
-    borderWidth: 1.5,
-    borderColor: color.text,
   },
   person: { alignItems: 'center', gap: 10 },
   name: { fontSize: 14, fontWeight: '700', color: color.text },
@@ -159,17 +162,13 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingVertical: 20,
     paddingHorizontal: 22,
-    borderRadius: radius.card,
-    backgroundColor: color.soft,
-    borderWidth: 1.5,
-    borderColor: color.text,
     gap: 6,
   },
   codeLabel: { fontSize: 14, color: color.subtle },
-  code: { fontSize: 44, fontWeight: '900', letterSpacing: 4, lineHeight: 50, color: color.text },
+  code: { fontSize: 56, fontWeight: '900', letterSpacing: 6, lineHeight: 62, color: color.text },
   codeFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
   codeNote: { flex: 1, fontSize: 13, color: color.subtle },
-  copy: { height: 44, justifyContent: 'center', paddingLeft: space.md },
+  copy: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: space.md },
   copyText: { fontSize: 16, fontWeight: '700', color: color.text },
   footer: { flexDirection: 'row', gap: 10 },
   half: { flex: 1 },

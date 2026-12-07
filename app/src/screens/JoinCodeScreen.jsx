@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createRoom, extractInviteCode, joinRoomByCode } from '../api/endpoints';
 import Button from '../components/Button';
+import SketchBorder from '../components/SketchBorder';
 import { setActiveRoom } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
 import { joinError } from './joinErrors';
@@ -74,6 +75,7 @@ export default function JoinCodeScreen({ navigation, route }) {
           </View>
 
           <Pressable accessibilityRole="button" onPress={newRoom} disabled={busy} style={styles.create}>
+            <SketchBorder corner={20} />
             <View style={styles.createIcon}><Text style={styles.createPlus}>＋</Text></View>
             <View style={styles.createText}>
               <Text style={styles.createTitle}>새 방 만들기</Text>
@@ -96,7 +98,7 @@ export default function JoinCodeScreen({ navigation, route }) {
               setError(null);
               setCode(extractInviteCode(text));
             }}
-            placeholder="K7Q2-MX9P"
+            placeholder="받은 초대 코드"
             placeholderTextColor="#C7C7CC"
             autoCapitalize="characters"
             autoCorrect={false}
@@ -110,6 +112,7 @@ export default function JoinCodeScreen({ navigation, route }) {
           {error ? (
             <>
               <View accessibilityRole="alert" style={styles.error}>
+                <SketchBorder corner={14} />
                 <Text style={styles.errorIcon}>!</Text>
                 <View style={styles.errorText}>
                   <Text style={styles.errorTitle}>{error.title}</Text>
@@ -146,9 +149,9 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 18 },
   title: { fontSize: 22, fontWeight: '800', color: color.text },
-  close: { width: 32, height: 32, borderRadius: 16, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F2F2F7', alignItems: 'center', justifyContent: 'center' },
   closeText: { fontSize: 20, lineHeight: 22, color: color.muted },
-  create: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: space.md, borderRadius: 20, backgroundColor: color.soft },
+  create: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: space.md, borderRadius: 20, backgroundColor: '#F2F2F7' },
   createIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
   createPlus: { color: color.onPrimary, fontSize: 20, fontWeight: '700' },
   createText: { flex: 1, gap: 2 },
@@ -159,20 +162,21 @@ const styles = StyleSheet.create({
   dividerLine: { flex: 1, height: 1, backgroundColor: '#E5E5EA' },
   dividerText: { fontSize: 13, color: color.muted },
   codeInput: {
-    height: 68,
+    height: 62,
+    paddingHorizontal: 18,
     borderRadius: radius.tile,
-    backgroundColor: color.soft,
+    backgroundColor: '#F2F2F7',
     borderWidth: 1.5,
     borderColor: 'transparent',
     textAlign: 'center',
-    fontSize: 30,
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: 4,
+    letterSpacing: 2,
     color: color.text,
     outlineWidth: 0,
   },
   codeInputError: { borderColor: color.text },
-  error: { flexDirection: 'row', gap: 8, marginTop: 12, padding: 14, borderRadius: 14, backgroundColor: color.soft },
+  error: { flexDirection: 'row', gap: 8, marginTop: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: '#F2F2F7' },
   errorIcon: {
     width: 18,
     height: 18,

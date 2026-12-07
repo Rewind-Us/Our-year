@@ -6,6 +6,8 @@ import { submitPhotoIds } from '../api/linking';
 import { FormMessage } from '../components/FieldGroup';
 import Button from '../components/Button';
 import Check from '../components/Check';
+import SketchBorder from '../components/SketchBorder';
+import SketchCard from '../components/SketchCard';
 import Screen from '../components/Screen';
 import { DEMO_MODE, PHOTO_MAX_COUNT, TARGET_YEAR } from '../config';
 import { uploadLibraryPhoto } from '../photos/linkingUpload';
@@ -185,10 +187,11 @@ export default function SelectScreen({ navigation, route }) {
         <View key={month} style={styles.month}>
           <View style={styles.monthHead}>
             <Text style={styles.monthTitle}>
-              {month}월 <Text style={styles.monthCount}>{photos.length}장</Text>
+              {month}월  <Text style={styles.monthCount}>{photos.length}장</Text>
             </Text>
             {all || fitsLimit(ids.length) ? (
               <Pressable accessibilityRole="button" onPress={() => setMany(ids, !all)} style={styles.monthToggle}>
+                <SketchBorder corner={17} />
                 <Text style={styles.monthToggleText}>{all ? '선택 해제' : '전체 선택'}</Text>
               </Pressable>
             ) : null}
@@ -207,7 +210,7 @@ export default function SelectScreen({ navigation, route }) {
                 >
                   <Image source={{ uri: photo.uri }} style={styles.thumb} contentFit="cover" recyclingKey={photo.id} />
                   {on ? <View style={styles.tileShade} /> : null}
-                  <View style={styles.tileCheck}><Check on={on} size={22} /></View>
+                  <View style={styles.tileCheck}><Check on={on} size={24} /></View>
                 </Pressable>
               );
             })}
@@ -228,16 +231,17 @@ export default function SelectScreen({ navigation, route }) {
         ) : null
       }
       title="사진 고르기"
+      titleStyle={styles.title}
       description={`${year}년 사진에서 골라요. 달별로 한 번에 고를 수 있어요.`}
       footer={
-        <>
+        <SketchCard style={styles.footerCard}>
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: consent }}
             onPress={() => setConsent((v) => !v)}
             style={styles.consent}
           >
-            <Check on={consent} size={22} />
+            <Check on={consent} size={20} />
             <Text style={styles.consentText}>고른 사진을 서버에서 분석하는 데 동의해요</Text>
           </Pressable>
           {over ? <Text accessibilityRole="alert" style={styles.over}>{limit}장까지 고를 수 있어요. {count - limit}장을 빼 주세요.</Text> : null}
@@ -246,18 +250,21 @@ export default function SelectScreen({ navigation, route }) {
             label={busy ? `제출 중 (${uploadDone}/${count})` : over ? `${count} / ${limit}장 선택` : canSubmit ? `${count}장 제출하기` : `${count}장 선택, 동의하면 제출`}
             onPress={submit}
             disabled={!canSubmit}
+            style={styles.submit}
           />
-        </>
+        </SketchCard>
       }
     >
       {granted ? (
         <View style={styles.yearRow}>
-          <Text style={styles.yearText}>{year}년</Text>
           {yearIds.length > 0 && (yearAll || fitsLimit(yearIds.length)) ? (
-            <Pressable accessibilityRole="button" onPress={() => setMany(yearIds, !yearAll)}>
-              <Text style={styles.yearToggle}>{yearAll ? '올해 전체 해제' : '올해 전체 선택'}</Text>
+            <Pressable accessibilityRole="button" onPress={() => setMany(yearIds, !yearAll)} style={styles.yearChip}>
+              <SketchBorder corner={21} />
+              <Text style={styles.yearToggle}>{year}년 {yearAll ? '전체 해제' : '전체 선택'}</Text>
             </Pressable>
-          ) : null}
+          ) : (
+            <Text style={styles.yearText}>{year}년</Text>
+          )}
         </View>
       ) : null}
       {granted && limited && months && months.length > 0 ? (
@@ -280,22 +287,27 @@ const styles = StyleSheet.create({
   emptyHint: { textAlign: 'center', fontSize: 13, color: color.muted },
   limited: { paddingVertical: 8 },
   limitedText: { fontSize: 13, fontWeight: '600', color: color.text },
-  yearRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 20, marginBottom: 8 },
+  title: { fontSize: 34, marginTop: 4 },
+  yearRow: { flexDirection: 'row', alignItems: 'center', paddingTop: 18, paddingBottom: 6 },
+  yearChip: { height: 42, paddingHorizontal: 16, borderRadius: 21, justifyContent: 'center', backgroundColor: color.background },
   yearText: { fontSize: 15, fontWeight: '800', color: color.text },
-  yearToggle: { fontSize: 13, fontWeight: '700', color: color.text, textDecorationLine: 'underline' },
-  month: { marginTop: space.md },
-  monthHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  monthTitle: { fontSize: 17, fontWeight: '800', color: color.text },
-  monthCount: { fontSize: 14, fontWeight: '500', color: color.muted },
-  monthToggle: { height: 36, justifyContent: 'center' },
+  yearToggle: { fontSize: 14, fontWeight: '700', color: color.text },
+  month: {},
+  monthHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 22, paddingBottom: 10 },
+  monthTitle: { fontSize: 22, fontWeight: '800', color: color.text },
+  monthCount: { fontSize: 13, fontWeight: '400', color: color.muted },
+  monthToggle: { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.soft },
   monthToggleText: { fontSize: 13, fontWeight: '700', color: color.text },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  tile: { width: '23.9%', aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: color.soft },
+  // 사진은 화면 끝까지 붙여 4열로, 사이는 2px
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginHorizontal: -space.lg },
+  tile: { width: '24.6%', aspectRatio: 1, overflow: 'hidden', backgroundColor: color.soft },
   thumb: { width: '100%', height: '100%' },
-  tileShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(255,255,255,0.35)' },
+  tileShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.12)' },
   tileCheck: { position: 'absolute', top: 6, right: 6 },
-  consent: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  consentText: { flex: 1, fontSize: 14, fontWeight: '600', color: color.text },
+  footerCard: { marginHorizontal: -8, marginBottom: 8, padding: 16, gap: 12 },
+  consent: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 },
+  consentText: { flex: 1, fontSize: 14, lineHeight: 20, color: color.text },
+  submit: { minHeight: 54 },
   over: { fontSize: 13, fontWeight: '700', color: color.danger, textAlign: 'center' },
   countChip: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.soft, justifyContent: 'center', marginRight: 4 },
   countChipOver: { backgroundColor: color.dangerSoft },

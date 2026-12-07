@@ -31,7 +31,8 @@
         }
       ],
       "expo-notifications",
-      "expo-image"
+      "expo-image",
+      "expo-font"
     ],
     "extra": {
       "eas": {

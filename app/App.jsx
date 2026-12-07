@@ -1,3 +1,4 @@
+import { RubikScribble_400Regular, useFonts } from '@expo-google-fonts/rubik-scribble';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,6 +13,8 @@ const navigationTheme = {
 };
 
 export default function App() {
+  // 손글씨 제목 글꼴(Rubik Scribble). 불러오는 동안에는 기본 글꼴로 보여요.
+  useFonts({ RubikScribble_400Regular });
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />

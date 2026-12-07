@@ -8,7 +8,10 @@ import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import PhotoBox from '../components/PhotoBox';
+import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
+import Svg, { Path, SvgXml } from 'react-native-svg';
+import { HOME_ALLEY } from '../art/drawings';
 import { DEMO_MODE } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { albumStatus, getLinking } from '../rooms/linkingMock';
@@ -152,10 +155,14 @@ export default function HomeScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <Snow />
       <View style={styles.top}>
         {__DEV__ ? <Button label="화면 목록" variant="text" onPress={() => navigation.navigate('DevMenu')} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel="새 앨범" onPress={() => navigation.navigate('JoinCode')} style={styles.plus}>
-          <Text style={styles.plusText}>＋</Text>
+          <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={color.text} strokeWidth={2.4} strokeLinecap="round">
+            <Path d="M11.9 5.3 C11.9 5.7 11.8 7.1 11.8 7.9 C11.8 8.8 11.7 9.6 11.8 10.4 C11.8 11.3 12.3 12.3 12.3 13.2 C12.3 14.2 12.1 15.2 12.0 16.2 C12.0 17.1 11.9 18.5 11.9 19.0" />
+            <Path d="M5.0 11.8 C5.4 11.9 6.7 12.1 7.6 12.2 C8.5 12.2 9.3 12.1 10.3 12.0 C11.3 11.9 12.7 11.7 13.7 11.8 C14.6 11.8 15.4 12.1 16.2 12.1 C17.1 12.2 18.3 12.0 18.7 12.0" />
+          </Svg>
         </Pressable>
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
@@ -170,9 +177,7 @@ export default function HomeScreen({ navigation }) {
       ) : albums.length === 0 ? (
         <View style={styles.empty}>
           <View style={styles.illust} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <View style={styles.illustBack} />
-            <View style={styles.illustPhoto} />
-            <View style={styles.illustFolder} />
+            <SvgXml xml={HOME_ALLEY} width={326} height={183} />
           </View>
           <Text style={styles.emptyTitle}>아직 앨범이 없어요</Text>
           <Text style={styles.emptyBody}>친구와 방을 만들고 같이 보낸 날 사진을 고르면{'\n'}첫 앨범이 생겨요.</Text>
@@ -211,15 +216,11 @@ export default function HomeScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
   top: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10, paddingTop: space.md, paddingHorizontal: 20 },
-  plus: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
-  plusText: { fontSize: 20, fontWeight: '700', color: color.text },
+  plus: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#F2F2F7', alignItems: 'center', justifyContent: 'center' },
   title: { marginTop: 6, marginHorizontal: 20, fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
   loading: { marginTop: 80 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingBottom: 120 },
-  illust: { width: 150, height: 124 },
-  illustBack: { position: 'absolute', left: 10, right: 10, top: 16, height: 66, borderRadius: 12, backgroundColor: '#E9E9EE' },
-  illustPhoto: { position: 'absolute', left: 51, top: 2, width: 48, height: 58, borderRadius: 6, borderWidth: 2, borderStyle: 'dashed', borderColor: '#C7C7CC', backgroundColor: color.background },
-  illustFolder: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 76, borderRadius: 14, backgroundColor: '#F6F6F8' },
+  illust: { width: 326, height: 183, marginBottom: -12 },
   emptyTitle: { marginTop: space.lg, marginBottom: space.sm, fontSize: 22, fontWeight: '800', letterSpacing: -0.5, color: color.text },
   emptyBody: { ...font.body, lineHeight: 24, color: color.muted, textAlign: 'center' },
   actions: { alignSelf: 'stretch', gap: 10, marginTop: 28 },
