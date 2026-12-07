@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     photo_max_edge: int = Field(default=1280, ge=0, le=10000)
     # 사진 한 장(축소본)의 최대 크기. 앱이 줄여서 보내니 넉넉히 5MB예요.
     photo_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    # 사람 마스크(흑백 PNG, KAN-45) 한 장의 최대 크기. 흑백이라 보통 수십 KB예요.
+    person_mask_max_bytes: int = Field(default=1024 * 1024, ge=1024)
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).
     photo_bucket: str = "photos"
 

@@ -80,7 +80,7 @@
 | `GET /invites/{invite_code}` | 없음(로그인 전에도 가능) | `room_id`, `owner_nickname`, `member_count`, `capacity`, `is_full` |
 | `POST /rooms/{room_id}/join` | `invite_code` | 방 응답 |
 | `GET /rooms/{room_id}` | 없음 | 방 응답 |
-| `POST /rooms/{room_id}/photos` | 사진 한 장: `client_photo_id`, 축소본 파일, `captured_at` | `photo_id`, `client_photo_id` |
+| `POST /rooms/{room_id}/photos` | 사진 한 장: `client_photo_id`, 축소본 파일, `captured_at`, `person_mask`(선택, KAN-45) | `photo_id`, `client_photo_id`, `person_mask` |
 | `POST /rooms/{room_id}/submit` | `photo_ids`, `consent` | 방 응답(두 번째 제출 뒤에는 `job_id` 포함) |
 | `GET /jobs/{job_id}` | 없음 | 작업 응답 |
 | `GET /rooms/{room_id}/candidates` | 없음 | 후보 목록 |
@@ -130,6 +130,14 @@
 
 사진 크기: 서버는 받은 사진의 긴 변을 1280px까지 줄여 저장해요(`PHOTO_MAX_EDGE`, KAN-42). 잇기 모델 입력과 같은 크기예요. 앱은 계속 축소본(5MB 이하)을 보내면 돼요.
 
+사람 마스크(2026-12-07, KAN-45): **사진과 함께 `person_mask` 파일을 보내면, 분석할 때 사람 부분을 빼고 배경끼리만 비교해요.** 잇기 모델 v1의 기준값이 사람을 뺀 점수로 맞춰져 있어서, 마스크가 있어야 모델이 검증된 방식대로 동작해요. 예를 들어 같은 친구가 크게 나온 두 사진은 장소가 달라도 사람 부분이 닮아 점수가 오를 수 있는데, 마스크가 있으면 이걸 막아요. 보내지 않아도 올리기와 분석은 그대로 돼요.
+
+- 형식: 흑백 PNG, **사람은 흰색, 배경은 검은색**이에요. 회색은 절반(127)을 넘으면 사람으로 봐요. 아이폰은 Vision 사람 분할 결과를 그대로 저장하면 돼요(KAN-46).
+- 방향과 비율: **화면에 보이는(세운) 사진과 같은 방향, 같은 가로세로 비율**이어야 해요. 크기는 사진보다 작아도 돼요(예: 4032x3024 사진에 512x384 마스크). 비율이 2% 넘게 다르면 받지 않아요(예: 가로 사진에 세로 마스크).
+- 크기: 1MB까지(`PERSON_MASK_MAX_BYTES`). 서버는 긴 변 1280px, 1비트 PNG로 줄여 사진 옆(`{사진 ID}.mask.png`, 비공개 버킷)에 저장하고, 방을 나가거나 계정을 지우면 사진과 같이 지워요.
+- 응답의 `person_mask`는 마스크를 저장했는지(`true`/`false`)예요. 같은 `client_photo_id`로 다시 올리면 처음 올릴 때 결과를 그대로 돌려줘요. 처음에 마스크 없이 올렸다면 다시 보내도 `false`예요.
+- 마스크에 문제가 있으면 **사진도 저장하지 않아요.** 앱은 마스크를 빼고 다시 올리거나 고친 마스크로 다시 올리면 돼요.
+
 | 오류 | 응답 |
 | --- | --- |
 | 방 참여자가 아님 | 403 `not_room_member` |
@@ -139,6 +147,9 @@
 | 분석 동의(`consent: true`)가 없음 | 422 `analysis_consent_required` |
 | 사진이 아닌 파일(JPEG, PNG, WebP, HEIC만 받음) | 422 `unsupported_image` |
 | 사진 한 장이 너무 큼(기본 5MB) | 413 `photo_too_large` |
+| 사람 마스크가 PNG가 아니거나 읽을 수 없음 | 422 `invalid_person_mask` |
+| 사람 마스크와 사진의 가로세로 비율이 다름 | 422 `person_mask_ratio_mismatch` |
+| 사람 마스크가 너무 큼(1MB, 또는 4000만 화소 넘음) | 413 `person_mask_too_large` |
 | 이미 제출한 뒤 다른 목록 제출, 제출한 뒤 사진 올리기 | 409 `already_submitted` |
 | 지금 상태에서 할 수 없는 요청(예: 분석 중 제출) | 409 `invalid_room_state` |
 | 서버 사진 저장소 설정이 없거나 연결 실패 | 503 `storage_not_configured`, `storage_unavailable` |

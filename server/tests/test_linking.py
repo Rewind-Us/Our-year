@@ -53,7 +53,9 @@ class ColorEngine:
         self.prepared_counts: list[int] = []
 
     def prepare(self, images):
-        images = list(images)
+        pairs = list(images)
+        images = [image for image, _ in pairs]
+        self.masks = [mask for _, mask in pairs]
         names = {value: name for name, value in COLORS.items()}
         colors = []
         for image in images:

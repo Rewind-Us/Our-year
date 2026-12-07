@@ -122,3 +122,79 @@ def test_hf_linking_v1_reads_text_as_utf8(monkeypatch, tmp_path):
     v1 = model.load_linking_v1()
 
     assert v1.read(config) == {"note": "사건 간격"}
+
+
+# --- 사람 마스크(KAN-45) ---
+
+SIZE, PATCH, G = 322, 14, 23
+MEAN = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
+STD = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
+
+
+def hf_preprocess(path_or_image, person_mask=None):
+    """Hugging Face linking_v1.preprocess(커밋 a62f8b2) 그대로 옮겼어요. 서버가 넘긴 마스크가 어떻게 쓰이는지 확인해요."""
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    im = path_or_image if isinstance(path_or_image, Image.Image) else Image.open(path_or_image)
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    im.thumbnail((1280, 1280), Image.LANCZOS)
+    x = torch.from_numpy(np.asarray(im.resize((SIZE, SIZE), Image.BICUBIC), dtype=np.float32) / 255).permute(2, 0, 1)
+    if person_mask is None:
+        pm = np.zeros((G, G), bool)
+    else:
+        mk = (np.asarray(person_mask.convert("L").resize((SIZE, SIZE), Image.NEAREST)) > 127).astype(np.float32)
+        pm = mk.reshape(G, PATCH, G, PATCH).mean((1, 3)) > 0.5
+    return (x - MEAN) / STD, torch.from_numpy(pm).flatten()
+
+
+class ColorNet(torch.nn.Module):
+    """패치 특징 = 14x14 조각의 평균 색. 같은 색 조각끼리 점수가 1이에요."""
+
+    def __init__(self):
+        super().__init__()
+        self.w = torch.nn.Parameter(torch.ones(1))
+
+    def backbone(self, X):
+        pooled = torch.nn.functional.avg_pool2d(X, PATCH)  # (N, 3, 23, 23)
+        pf = torch.cat([pooled, torch.zeros(len(X), 765, G, G)], dim=1)
+        return pf, pf.mean((2, 3))
+
+    def aggregator(self, inputs):
+        pf, cls = inputs
+        return cls[:, :3]
+
+
+def test_person_patches_are_left_out_of_score():
+    """같은 친구(회색)가 왼쪽에 크게 나온 두 사진, 배경은 빨강과 파랑(다른 가게).
+
+    마스크가 없으면 회색 조각끼리 같아서 점수가 올라요. 마스크를 넘기면 사람 조각을 빼고 배경끼리만 비교해서 낮아요.
+    """
+    from PIL import Image, ImageDraw
+
+    from app.linking import TorchLinkingEngine
+
+    person = (0, 0, 11 * PATCH - 1, SIZE - 1)  # 왼쪽 11칸(23칸 중)
+
+    def photo(background):
+        image = Image.new("RGB", (SIZE, SIZE), background)
+        ImageDraw.Draw(image).rectangle(person, fill=(120, 120, 120))
+        return image
+
+    def mask():
+        image = Image.new("L", (SIZE, SIZE), 0)
+        ImageDraw.Draw(image).rectangle(person, fill=255)
+        return image
+
+    v1 = type("V1", (), {"preprocess": staticmethod(hf_preprocess)})
+    engine = TorchLinkingEngine.from_loaded(v1, ColorNet())
+
+    plain = engine.prepare([(photo((200, 30, 30)), None), (photo((40, 60, 200)), None)])
+    masked = engine.prepare([(photo((200, 30, 30)), mask()), (photo((40, 60, 200)), mask())])
+
+    assert plain.masks.sum().item() == 0
+    assert masked.masks.sum(dim=1).tolist() == [11 * G, 11 * G]  # 사람 조각 253개씩 빠져요.
+    without_mask = float(plain.score([(0, 1)])[0])
+    with_mask = float(masked.score([(0, 1)])[0])
+    assert without_mask > 0.5  # 마스크가 없으면 회색 조각끼리 같아서 점수가 높아요(약 0.55).
+    assert with_mask < 0  # 빨강과 파랑 배경만 남아 전혀 안 비슷해요(약 -0.44).

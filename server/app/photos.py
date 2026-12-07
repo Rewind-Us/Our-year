@@ -20,6 +20,8 @@
 - 제출할 때 사진 분석 동의(consent: true)를 받아 analysis_consents에 기록해요. 없거나 false면 422예요.
 - 위치 정보는 받지 않아요. 촬영 시각만 받고, 파일 안의 EXIF(GPS 등)는 저장 전에 지워요(app/image_meta.py).
 - 저장 전에 긴 변을 1280px(PHOTO_MAX_EDGE)까지 줄여요(app/image_resize.py, KAN-42).
+- 사람 마스크(person_mask, 흑백 PNG)를 같이 보낼 수 있어요(선택, KAN-45). 분석에서 사람 부분을 빼고 배경만 비교해요.
+  사진 옆 {사진 ID}.mask.png로 저장해요. 확인 규칙은 app/person_mask.py에 있어요.
 """
 
 import uuid
@@ -49,6 +51,7 @@ from app.models import (
     Submission,
     SubmissionPhoto,
 )
+from app.person_mask import PersonMaskError, image_size, mask_path, prepare_person_mask
 from app.push import friend_submitted, notify_after_commit
 from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
@@ -68,6 +71,14 @@ SessionMakerDep = Annotated[sessionmaker[Session], Depends(get_sessionmaker)]
 class PhotoUploaded(BaseModel):
     photo_id: str
     client_photo_id: str
+    # 사람 마스크를 저장했는지. 같은 client_photo_id로 다시 올린 경우 처음 올릴 때 기준이에요(KAN-45).
+    person_mask: bool = False
+
+
+def _uploaded(photo: Photo) -> PhotoUploaded:
+    return PhotoUploaded(
+        photo_id=photo.id, client_photo_id=photo.client_photo_id, person_mask=photo.person_mask_path is not None
+    )
 
 
 class SubmitRequest(BaseModel):
@@ -180,6 +191,23 @@ def prepare_photo(file: UploadFile, settings: Settings, *, max_edge: int) -> tup
     return data, content_type, _EXTENSIONS[content_type]
 
 
+def read_person_mask(file: UploadFile, photo_data: bytes, settings: Settings) -> bytes:
+    """사람 마스크를 확인해 저장할 PNG를 돌려줘요. 크기, 형식, 사진과 비율을 봐요(app/person_mask.py)."""
+    data = file.file.read(settings.person_mask_max_bytes + 1)
+    if len(data) > settings.person_mask_max_bytes:
+        raise _error(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "person_mask_too_large",
+            f"사람 마스크는 {settings.person_mask_max_bytes // 1024}KB까지 올릴 수 있어요.",
+        )
+    try:
+        return prepare_person_mask(data, image_size(photo_data), settings.photo_max_edge)
+    except PersonMaskError as exc:
+        too_large = exc.code == "person_mask_too_large"
+        code = status.HTTP_413_CONTENT_TOO_LARGE if too_large else status.HTTP_422_UNPROCESSABLE_CONTENT
+        raise _error(code, exc.code, exc.message) from exc
+
+
 # --- DB 읽기 ---
 
 
@@ -248,14 +276,21 @@ def upload_photo(
     client_photo_id: Annotated[str, Form(min_length=1, max_length=CLIENT_PHOTO_ID_MAX_LENGTH)],
     file: Annotated[UploadFile, File(description="사진 축소본(JPEG, PNG, WebP, HEIC)")],
     captured_at: Annotated[str | None, Form(description="촬영 시각. 시간대 포함 ISO 8601, 모르면 비워요")] = None,
+    person_mask: Annotated[
+        UploadFile | None,
+        File(description="선택. 사람 마스크 흑백 PNG(사람=흰색). 사진을 세운 방향 그대로, 같은 비율"),
+    ] = None,
 ) -> PhotoUploaded:
-    """사진 한 장(축소본)을 올려요. 같은 client_photo_id로 다시 올리면 처음 올린 사진을 돌려줘요."""
+    """사진 한 장(축소본)을 올려요. 같은 client_photo_id로 다시 올리면 처음 올린 사진을 돌려줘요.
+
+    person_mask를 같이 보내면 분석에서 사람 부분을 빼요(KAN-45). 안 보내면 마스크 없이 분석해요.
+    """
     room = _require_member_room(session, str(room_id), user.id)
 
     existing = _find_photo(session, room.id, user.id, client_photo_id)
     if existing is not None:
         response.status_code = status.HTTP_200_OK
-        return PhotoUploaded(photo_id=existing.id, client_photo_id=existing.client_photo_id)
+        return _uploaded(existing)
 
     if session.get(Submission, (room.id, user.id)) is not None:
         raise _already_submitted()
@@ -266,13 +301,22 @@ def upload_photo(
 
     captured = parse_captured_at(captured_at)
     data, content_type, extension = prepare_photo(file, settings, max_edge=settings.photo_max_edge)
+    # 마스크는 저장할 사진(줄이고 세운 뒤)과 비율을 비교해요. 문제가 있으면 사진도 저장하지 않아요.
+    mask = read_person_mask(person_mask, data, settings) if person_mask is not None else None
 
     photo_id = str(uuid.uuid4())
     path = f"{room.id}/{user.id}/{photo_id}.{extension}"
+    person_mask_path = mask_path(path) if mask is not None else None
     try:
         storage.upload(path, data, content_type)
     except StorageError as exc:
         raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
+    if mask is not None:
+        try:
+            storage.upload(person_mask_path, mask, "image/png")
+        except StorageError as exc:
+            _delete_quietly(storage, path)
+            raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
 
     session.add(
         Photo(
@@ -284,6 +328,7 @@ def upload_photo(
             content_type=content_type,
             size_bytes=len(data),
             captured_at=captured,
+            person_mask_path=person_mask_path,
         )
     )
     try:
@@ -292,12 +337,14 @@ def upload_photo(
         # 같은 사진을 거의 동시에 두 번 올린 경우. 먼저 들어간 줄을 돌려주고 방금 올린 파일은 지워요.
         session.rollback()
         _delete_quietly(storage, path)
+        if person_mask_path is not None:
+            _delete_quietly(storage, person_mask_path)
         existing = _find_photo(session, room.id, user.id, client_photo_id)
         if existing is None:
             raise
         response.status_code = status.HTTP_200_OK
-        return PhotoUploaded(photo_id=existing.id, client_photo_id=existing.client_photo_id)
-    return PhotoUploaded(photo_id=photo_id, client_photo_id=client_photo_id)
+        return _uploaded(existing)
+    return PhotoUploaded(photo_id=photo_id, client_photo_id=client_photo_id, person_mask=mask is not None)
 
 
 def _delete_quietly(storage: PhotoStorage, path: str) -> None:

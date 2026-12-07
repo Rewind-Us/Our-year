@@ -8,7 +8,7 @@
 
     1. 각자 사진을 촬영 시각으로 사건으로 나눠요(120분 넘게 비면 끊어요).
     2. 두 사람 사건이 앞뒤 30분 안에서 겹치는 곳만 비교 묶음으로 만들어요. 겹치지 않는 사진은 내려받지도 않아요.
-    3. 묶음 안 사진만 Storage에서 받아 특징을 뽑아요(322x322, 사람 마스크는 KAN-45 전까지 없음).
+    3. 묶음 안 사진만 Storage에서 받아 특징을 뽑아요(322x322). 사람 마스크가 있으면 같이 받아 사람 조각을 빼요(KAN-45).
     4. 사진마다 전역 벡터가 가장 비슷한 10장만 같은 환경 점수로 정밀 비교해요.
     5. 직접(0.611 초과), 다리(0.631 초과)로 이어진 묶음 중 두 사람 사진이 모두 있는 것 → 후보(same_scene)
        자동으로 안 이어졌지만 서로 1등인 쌍(확인 질문) → 남는 자리에 사진 2장 후보로
@@ -31,6 +31,7 @@ from PIL import Image
 
 from app.config import Settings, get_settings
 from app.linking_v1 import pipeline
+from app.person_mask import open_person_mask
 
 if TYPE_CHECKING:
     from app.analysis import CandidateDraft, SubmittedPhoto
@@ -46,9 +47,13 @@ class Prepared(Protocol):
     def score(self, pairs: list[tuple[int, int]]) -> np.ndarray: ...
 
 
+# 사진 한 장과 사람 마스크(흑백, 사람=흰색). 마스크가 없으면 None이에요(KAN-45).
+ImageWithMask = tuple[Image.Image, Image.Image | None]
+
+
 class LinkingEngine(Protocol):
-    def prepare(self, images: Iterable[Image.Image]) -> Prepared:
-        """사진을 하나씩 받아 특징을 뽑아요. 메모리를 아끼려고 다 쓴 사진은 바로 닫아요."""
+    def prepare(self, images: Iterable[ImageWithMask]) -> Prepared:
+        """(사진, 사람 마스크)를 하나씩 받아 특징을 뽑아요. 메모리를 아끼려고 다 쓴 사진은 바로 닫아요."""
         ...
 
 
@@ -92,14 +97,17 @@ class TorchLinkingEngine:
         engine._model, engine._torch, engine.v1, engine.net = model, torch, v1, net
         return engine
 
-    def preprocess(self, image: Image.Image):
-        return self.v1.preprocess(image, person_mask=None)  # 사람 마스크는 KAN-45, 46 뒤에 넘겨요.
+    def preprocess(self, image: Image.Image, person_mask: Image.Image | None = None):
+        """linking_v1.preprocess 그대로. 마스크 조각(14x14)의 절반 넘게 사람이면 그 조각을 점수에서 빼요."""
+        return self.v1.preprocess(image, person_mask=person_mask)
 
-    def prepare(self, images: Iterable[Image.Image]) -> Prepared:
+    def prepare(self, images: Iterable[ImageWithMask]) -> Prepared:
         items = []
-        for image in images:  # 1280px 사진 120장을 한꺼번에 들고 있지 않게 하나씩 줄여요(약 450MB 아낌).
-            items.append(self.preprocess(image))
+        for image, mask in images:  # 1280px 사진 120장을 한꺼번에 들고 있지 않게 하나씩 줄여요(약 450MB 아낌).
+            items.append(self.preprocess(image, mask))
             image.close()
+            if mask is not None:
+                mask.close()
         if not items:
             return _TorchPrepared(None, None, np.zeros((0, 1)))
         X = self._torch.stack([x for x, _ in items])
@@ -188,14 +196,26 @@ def find_model_candidates(
     by_id = {p.photo_id: p for p in timed}
     rows: dict[str, int] = {}
 
-    def images() -> Iterator[Image.Image]:
+    def images() -> Iterator[ImageWithMask]:
         for photo_id in needed:
             image = open_image(load(by_id[photo_id].storage_path))
             if image is None:
                 logger.warning("사진 %s를 열지 못해 분석에서 뺐어요.", photo_id)
                 continue
             rows[photo_id] = len(rows)
-            yield image
+            yield image, load_mask(photo_id)
+
+    def load_mask(photo_id: str) -> Image.Image | None:
+        path = by_id[photo_id].person_mask_path
+        if not path:
+            return None
+        try:
+            mask = open_person_mask(load(path))
+        except Exception:  # 마스크를 못 받아도 사진은 마스크 없이 분석해요.
+            mask = None
+        if mask is None:
+            logger.warning("사진 %s의 사람 마스크를 읽지 못해 마스크 없이 분석해요.", photo_id)
+        return mask
 
     prepared = engine.prepare(images())
     if not rows:

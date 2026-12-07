@@ -129,11 +129,11 @@ def main() -> None:
     S_demo = v1.same_env_scores(v1.patch_features(net, X), M)
 
     # B. 서버 경로, 같은 파일
-    S_server = engine.prepare(Image.open(p) for p in paths).score(pairs)
+    S_server = engine.prepare((Image.open(p), None) for p in paths).score(pairs)
 
     # C. 서버 저장본(1280px 축소본)
     stored = {p: shrink_image(p.read_bytes(), "image/jpeg", 1280) for p in paths}
-    S_stored = engine.prepare(Image.open(io.BytesIO(stored[p])) for p in paths).score(pairs)
+    S_stored = engine.prepare((Image.open(io.BytesIO(stored[p])), None) for p in paths).score(pairs)
 
     print()
     print(f"{'사진 쌍':<34} {'A 데모':>8} {'B 서버':>8} {'C 저장본':>8}" + (f" {'D 카드':>7}" if n == 5 else ""))
