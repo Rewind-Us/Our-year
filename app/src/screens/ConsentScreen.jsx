@@ -67,10 +67,7 @@ export default function ConsentScreen({ navigation }) {
       title="사진은 이렇게 다뤄요"
       footer={
         all ? (
-          <>
-            <Button label={busy ? '저장하는 중' : '동의하고 계속'} onPress={submit} disabled={busy} />
-            <Text style={styles.next}>다음에 아이폰 사진 접근 창이 떠요</Text>
-          </>
+          <Button label={busy ? '저장하는 중' : '동의하고 계속'} onPress={submit} disabled={busy} />
         ) : (
           <Button label="필수 항목에 동의해 주세요" disabled />
         )
@@ -136,5 +133,4 @@ const styles = StyleSheet.create({
   itemTag: { color: color.muted, fontWeight: '500' },
   more: { width: 32, height: 44, alignItems: 'center', justifyContent: 'center' },
   moreIcon: { fontSize: 22, color: color.muted },
-  next: { marginTop: 10, textAlign: 'center', fontSize: 12, color: color.muted },
 });
