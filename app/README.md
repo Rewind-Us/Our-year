@@ -87,7 +87,7 @@ npx eas-cli init           # Expo 프로젝트와 연결, app.json에 projectId�
 2. `npx eas-cli submit --platform ios` (App Store Connect에 앱이 없으면 이때 만들어져요)
 3. App Store Connect의 TestFlight 탭에서 팀원 이메일을 내부 테스터로 추가해요. 내부 테스터는 심사 없이 바로 설치해요.
 
-### 이어북 NIMA 확인하기
+### 이어북 사진 추천 확인하기
 
 NIMA 추론에는 TensorFlow Lite 네이티브 모듈이 필요해요. Mac에서 Xcode로 아이폰 개발 빌드를 실행해요.
 
@@ -98,12 +98,14 @@ npx expo run:ios --device
 ```
 
 1. 예시 모드의 첫 화면이나 테스트 방의 회고에서 「이어북 만들기」를 눌러요. 아이폰 사진 권한을 허용하면 올해 사진을 끝까지 읽어요. 제한된 접근을 선택하면 허용한 사진만 평가해요.
-2. 빈 달은 사진을 휴대폰에서만 평가해요. 화질이 4점 이상인 사진 중 미적 점수가 높은 한 장을 그달에 넣어요. 4점은 시연 기준이에요. 현재 기기에 없는 iCloud 사진은 건너뛰어요.
-3. 첫 실행에서는 고정된 [NIMA LiteRT 가중치 두 개](https://huggingface.co/litert-community/NIMA-LiteRT)를 내려받아 SHA-256을 확인하고 앱 캐시에 저장해요. 캐시가 유효하면 오프라인에서도 평가할 수 있어요.
+2. 잇기로 확정한 달을 건너뛰고, 빈 달의 사진을 휴대폰에서만 평가해요. 개발 빌드는 인물 검출 점수가 0.5 이상인 사진을 먼저 NIMA로 평가해요. 화질 4점은 통과 기준이에요. 통과한 인물컷은 미적 점수로 순위를 정하고 동점이면 사진 ID 순서로 골라요. 통과한 인물컷이 없으면 그 달의 나머지 사진에 같은 NIMA 기준을 적용해요. 현재 기기에 없는 iCloud 사진은 건너뛰어요.
+3. 첫 실행에서는 고정된 가중치를 내려받아 SHA-256을 확인하고 앱 캐시에 저장해요. 캐시가 유효하면 오프라인에서도 평가할 수 있어요. [NIMA LiteRT](https://huggingface.co/litert-community/NIMA-LiteRT), [EfficientDet-Lite0 INT8](https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0).
 
 아이폰 Expo Go의 예시 첫 화면에서 「이어북 만들기」를 누르면 앱 안에서 올해 사진을 골라요. 105장을 한 번에 선택하거나 「전체 선택」을 누른 뒤 「선택한 105장으로 이어북 만들기」를 눌러요. 허용된 사진의 ID와 촬영일로 선택을 끝내고, 평가할 때마다 224픽셀 미리보기를 요청해요. iCloud에 있는 사진은 미리보기를 가져오는 데 시간이 걸릴 수 있어요. 아이폰 개발 빌드의 「사진 보관함에서 고르기」는 iOS 시스템 선택창을 사용해요.
 
-예시 모드의 Expo Go에서는 기기 내 WebAssembly로 같은 NIMA 가중치를 사용해요. 모델 파일을 받으려면 인터넷 연결이 필요하고, 분석할 사진은 기기 밖으로 보내지 않아요. 모델을 불러오지 못하면 기존 촬영일 규칙을 사용하고 화면에 표시해요. 재현 테스트는 `node --test src/photos/yearbookPicking.test.mjs`로 실행해요.
+예시 모드의 Expo Go에서는 모델 파일을 받아 기기 내 WebAssembly로 EfficientDet과 NIMA를 실행해요. 사진 분석은 기기에서 끝나요. EfficientDet을 준비할 수 없으면 NIMA로 이어서 고르고, NIMA를 준비하지 못하면 촬영일 규칙을 사용하고 화면에 표시해요. 재현 테스트는 `node --test src/photos/yearbookPicking.test.mjs`로 실행해요.
+
+같은 달의 사진으로 기존 NIMA와 인물 우선을 비교할 때는 별도로 배포한 [아이폰 비교 시연](https://our-year-photo-picking.kwonyc5820.chatgpt.site/iphone)에서 「한 달 사진 비교」를 열어요. 두 방식이 고른 사진과 분석 시간을 나란히 보여 줘요. 시간 측정에는 모델 준비와 사진 미리보기 생성 시간이 빠져요.
 
 아이폰 Expo Go로 시연할 때는 PC의 Expo CLI와 아이폰의 Expo Go에 같은 Expo 계정으로 로그인해요. 같은 Wi-Fi에 연결하고, Windows PowerShell에서는 아래처럼 서버를 실행해요.
 

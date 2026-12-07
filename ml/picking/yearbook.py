@@ -44,8 +44,8 @@ def time_sort_key(photo: ScoredPhoto) -> tuple[int, datetime, str]:
     return (1, time, photo.photo_id)
 
 
-def quality_sort_key(photo: ScoredPhoto) -> tuple[float, float, str]:
-    return (-photo.aesthetic_score, -photo.technical_score, photo.photo_id)
+def quality_sort_key(photo: ScoredPhoto) -> tuple[float, str]:
+    return (-photo.aesthetic_score, photo.photo_id)
 
 
 def distinct_candidates(
