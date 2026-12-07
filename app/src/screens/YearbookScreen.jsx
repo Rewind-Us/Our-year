@@ -30,7 +30,7 @@ const emptyMessages = {
 export default function YearbookScreen({ navigation, route }) {
   const { roomId } = route.params ?? {};
   const { data, now, loaded, myName, friendName } = useLinking(roomId, { poll: true });
-  const { loadScorer, modelView } = useYearbookScorer();
+  const { loadScorer, loadPersonDetector, modelView } = useYearbookScorer();
   const year = new Date().getFullYear();
   const [album, setAlbum] = useState({});
   const [emptyStatus, setEmptyStatus] = useState('pending');
@@ -93,6 +93,7 @@ export default function YearbookScreen({ navigation, route }) {
           confirmedMonths,
           loadMonth: async (month) => photosByMonth.get(month) ?? [],
           loadScorer,
+          loadPersonDetector,
           pickFallback: pickForMonth,
           onMonth: (month, result) => setAlbum((previous) => ({ ...previous, [month]: result })),
           onPhotoDone: selection ? () => setPhotosDone((count) => count + 1) : undefined,
@@ -105,7 +106,7 @@ export default function YearbookScreen({ navigation, route }) {
     return () => {
       alive = false;
     };
-  }, [loaded, confirmedKey, roomId, scan, year, loadScorer, selection, picking]);
+  }, [loaded, confirmedKey, roomId, scan, year, loadScorer, loadPersonDetector, selection, picking]);
 
   useEffect(() => {
     if (emptyStatus !== 'no_permission' || canAskAgain || Platform.OS === 'web') return undefined;
@@ -233,7 +234,7 @@ export default function YearbookScreen({ navigation, route }) {
         <Text accessibilityLiveRegion="polite" style={styles.loading}>
           선택 {selection.selectedCount}장, 올해 사진 {selection.yearCount}장
           {selection.inaccessibleCount ? `, 확인할 수 없는 사진 ${selection.inaccessibleCount}장` : ''}
-          {photosDone > 0 ? `, 평가 시도 ${photosDone}장` : ''}
+          {photosDone > 0 ? `, 확인 ${photosDone}장` : ''}
         </Text>
       ) : null}
       {limited ? <Text style={styles.loading}>허용한 사진으로 골라요. 올해 사진 전체를 보려면 설정에서 전체 접근을 허용해 주세요.</Text> : null}
