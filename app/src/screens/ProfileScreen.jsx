@@ -130,7 +130,7 @@ export default function ProfileScreen({ navigation }) {
             accessibilityLabel="닉네임"
             value={nickname}
             onChangeText={(text) => setNickname(text.slice(0, NICKNAME_MAX_LENGTH))}
-            placeholder="친구가 알아볼 이름"
+            placeholder="친구에게 보일 이름"
             placeholderTextColor={color.muted}
             maxLength={NICKNAME_MAX_LENGTH}
             style={styles.input}
