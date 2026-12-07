@@ -80,6 +80,7 @@ class SubmittedPhoto:
     user_id: str
     captured_at: datetime | None
     storage_path: str | None = None  # 모델 분석이 Storage에서 사진을 받을 때 써요(KAN-44).
+    person_mask_path: str | None = None  # 사람 마스크(KAN-45). 없으면 마스크 없이 분석해요.
 
 
 @dataclass
@@ -314,13 +315,21 @@ def run_analysis(make_session: Callable[[], Session], job_id: str, target_year: 
 
         try:
             rows = session.execute(
-                select(SubmissionPhoto.photo_id, SubmissionPhoto.user_id, Photo.captured_at, Photo.storage_path)
+                select(
+                    SubmissionPhoto.photo_id,
+                    SubmissionPhoto.user_id,
+                    Photo.captured_at,
+                    Photo.storage_path,
+                    Photo.person_mask_path,
+                )
                 .join(Photo, Photo.id == SubmissionPhoto.photo_id)
                 .where(SubmissionPhoto.room_id == job.room_id)
             ).all()
             photos = [
-                SubmittedPhoto(photo_id, user_id, as_utc(captured_at) if captured_at is not None else None, path)
-                for photo_id, user_id, captured_at, path in rows
+                SubmittedPhoto(
+                    photo_id, user_id, as_utc(captured_at) if captured_at is not None else None, path, mask_path
+                )
+                for photo_id, user_id, captured_at, path, mask_path in rows
             ]
             # 모델 분석은 사진을 받고 계산하는 동안 DB 연결을 쥐고 있지 않게 여기서 트랜잭션을 끝내요.
             session.commit()

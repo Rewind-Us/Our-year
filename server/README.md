@@ -99,7 +99,7 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 - `app/linking_v1/pipeline.py`, `router.py`, `config.json`은 `ml/linking/v1/`과 같은 파일이에요. 배포 이미지에는 `server/`만 들어가서 복사해 뒀어요. 기준값을 바꾸면 두 곳을 같이 바꿔요(`tests/test_linking.py`가 바이트까지 같은지, `pipeline.link`의 판정이 `router.route`와 같은지 확인해요).
 - **점수 검증(진짜 가중치)**: `python -m pip install py7zr` 뒤 `python -m scripts.linking_verify_eth3d`. 모델 카드와 같은 ETH3D 공개 사진을 저장소 밖(`~/.cache/our-year-eth3d`)에 받아, 서버 경로 점수가 모델 카드 사용법 점수와 0.001 안으로 같은지 봐요.
 - 시간 재기: `python -m scripts.linking_benchmark`(가짜 무늬 사진 60장 x 2명). 4코어 CPU에서 약 33초, 메모리 최대 약 2.9GB였어요(무작위 가중치, 계산량은 같아요).
-- 사람 마스크는 아직 없어요(KAN-45, 46). 들어오면 `TorchLinkingEngine.preprocess`에서 `linking_v1.preprocess(image, person_mask)`로 넘겨요.
+- **사람 마스크(KAN-45)가 있는 사진은 워커가 마스크도 같이 받아 `linking_v1.preprocess(image, person_mask)`로 넘겨요.** 14x14 조각의 절반 넘게 사람이면 그 조각을 점수에서 빼요. 마스크가 없거나 깨졌으면 그 사진만 마스크 없이 분석해요. 앱이 마스크를 만드는 일은 KAN-46이에요.
 
 ## 로그인 확인 방식
 
@@ -231,8 +231,9 @@ GET /me
 | `client_photo_id` | 앱이 정한 이름표(기기 사진 ID 등, 1~200자). 같은 값으로 다시 올리면 새로 만들지 않아요 |
 | `file` | 축소본 파일. JPEG, PNG, WebP, HEIC. 파일 앞부분으로 종류를 확인해요 |
 | `captured_at` | 촬영 시각, 시간대가 들어간 ISO 8601(`2026-12-14T10:20:00+09:00`). 모르면 빼요 |
+| `person_mask` | 선택(KAN-45). 사람 마스크 흑백 PNG(사람=흰색). 세운 사진과 같은 비율, 1MB(`PERSON_MASK_MAX_BYTES`)까지 |
 
-응답: `{"photo_id": "...", "client_photo_id": "IMG_0001"}`. 서버는 위치 정보를 저장하지 않아요. 파일 안의 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)는 서버가 Storage에 넣기 전에 지워요(`app/image_meta.py`, KAN-41). **저장 전에 긴 변을 1280px(`PHOTO_MAX_EDGE`)까지 줄이고, EXIF의 회전 표시대로 사진을 돌려 저장해요(`app/image_resize.py`, Pillow, KAN-42).** 이미 작은 사진은 다시 압축하지 않아요. HEIC와 Pillow가 읽지 못하는 파일은 줄이지 않고 그대로 저장해요. 구조를 읽지 못하는 파일은 지웠다고 장담할 수 없어 422 `unsupported_image`로 받지 않아요.
+응답: `{"photo_id": "...", "client_photo_id": "IMG_0001", "person_mask": true}`. **사람 마스크는 긴 변 1280px, 1비트 PNG로 사진 옆 `{사진 ID}.mask.png`에 저장하고 `photos.person_mask_path`에 적어요(`app/person_mask.py`, 0010 마이그레이션).** 마스크가 잘못되면 사진도 저장하지 않아요. 서버는 위치 정보를 저장하지 않아요. 파일 안의 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)는 서버가 Storage에 넣기 전에 지워요(`app/image_meta.py`, KAN-41). **저장 전에 긴 변을 1280px(`PHOTO_MAX_EDGE`)까지 줄이고, EXIF의 회전 표시대로 사진을 돌려 저장해요(`app/image_resize.py`, Pillow, KAN-42).** 이미 작은 사진은 다시 압축하지 않아요. HEIC와 Pillow가 읽지 못하는 파일은 줄이지 않고 그대로 저장해요. 구조를 읽지 못하는 파일은 지웠다고 장담할 수 없어 422 `unsupported_image`로 받지 않아요.
 
 **제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."], "consent": true}` → 방 응답
 
@@ -257,6 +258,7 @@ GET /me
 | 분석 동의 없음 | 422 `analysis_consent_required` |
 | 내 사진이 아니거나 이 방 사진이 아님, 같은 사진 두 번 | 422 `invalid_photo` |
 | 사진이 아닌 파일 / 너무 큰 파일(`PHOTO_MAX_BYTES`, 기본 5MB) | 422 `unsupported_image` / 413 `photo_too_large` |
+| 사람 마스크가 PNG 아님 / 사진과 비율 다름 / 너무 큼 | 422 `invalid_person_mask` / 422 `person_mask_ratio_mismatch` / 413 `person_mask_too_large` |
 | 이미 낸 뒤 다른 목록 제출, 낸 뒤 사진 올리기 | 409 `already_submitted` |
 | 지금 상태에서 할 수 없음(예: 분석 중) | 409 `invalid_room_state` |
 | Storage 설정 없음 / 연결 실패 | 503 `storage_not_configured` / `storage_unavailable` |
@@ -373,7 +375,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |

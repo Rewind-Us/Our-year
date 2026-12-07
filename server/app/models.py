@@ -185,6 +185,8 @@ class Photo(Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
     # 촬영 시각(UTC로 바꿔 저장). 모르면 비어 있어요. 위치 정보는 받지 않아요.
     captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 사람 마스크(흑백 PNG) Storage 경로. 앱이 안 보냈으면 비어 있어요(KAN-45, app/person_mask.py).
+    person_mask_path: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 

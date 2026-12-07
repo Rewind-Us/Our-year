@@ -104,7 +104,11 @@ def _storage_unavailable() -> HTTPException:
 
 
 def room_photo_paths(session: Session, room_id: str) -> list[str]:
-    return list(session.scalars(select(Photo.storage_path).where(Photo.room_id == room_id).order_by(Photo.id)))
+    """방의 사진 파일과 사람 마스크 파일(KAN-45) 경로."""
+    rows = session.execute(
+        select(Photo.storage_path, Photo.person_mask_path).where(Photo.room_id == room_id).order_by(Photo.id)
+    )
+    return [path for row in rows for path in row if path]
 
 
 def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: ClosureReason) -> list[str]:
