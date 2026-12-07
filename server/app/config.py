@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -58,6 +58,25 @@ class Settings(BaseSettings):
     # 분석할 사진의 연도(한국 시각 기준 1월 1일~12월 31일). 이 해 밖에서 찍은 사진은 분석에서 빼요.
     # 올해 우리는 한 해 회고라서 2026년 베타는 2026으로 고정해요(KAN-42).
     target_year: int = Field(default=2026, ge=2000, le=2100)
+
+    # 잇기 분석 방법(KAN-44).
+    #   fake:  촬영 시각만 보는 가짜 분석. 모델 없이 돌아서 테스트, CI, 로컬 개발, inline 모드에서 써요.
+    #   model: 잇기 모델 v1(MegaLoc + LoRA). 분석 워커에서만 써요(ANALYSIS_RUNNER=worker 필요).
+    #          torch 등 server/requirements-model.txt가 필요하고, 처음 켤 때 Hugging Face에서 약 920MB를 받아요.
+    linking_engine: Literal["fake", "model"] = "fake"
+    # 모델을 돌릴 장치. 배포 서버는 cpu예요. 맥은 mps, NVIDIA GPU는 cuda도 돼요.
+    linking_device: str = "cpu"
+    # 모델이 쓸 CPU 스레드 수. 0이면 torch 기본값(코어 수)이에요.
+    linking_threads: int = Field(default=0, ge=0, le=256)
+    # Hugging Face 토큰. 모델 저장소가 공개라 지금은 비워 둬도 돼요.
+    hf_token: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _model_only_in_worker(self):
+        # 모델(메모리 약 1GB, 사진 120장에 수십 초)이 API 서버에 올라가면 다른 요청까지 느려져요.
+        if self.linking_engine == "model" and self.analysis_runner != "worker":
+            raise ValueError("LINKING_ENGINE=model은 ANALYSIS_RUNNER=worker일 때만 쓸 수 있어요.")
+        return self
 
     # 분석을 어디서 돌릴지(KAN-43).
     #   inline: API 서버가 응답을 보낸 뒤 같은 프로세스에서 바로 돌려요. 워커를 배포하기 전까지의 기본값이에요.

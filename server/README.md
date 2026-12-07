@@ -82,6 +82,25 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 - 캡처 분석(`shots`) 작업은 아직 가져가지 않아요. 붙일 때 `worker.py`의 `KINDS`에 더해요.
 - 기다리는 작업을 찾는 인덱스는 `migrations/0006_jobs_queue.sql`이에요. Supabase SQL Editor에서 한 번 실행해요.
 
+### 잇기 모델 분석 (`app/linking.py`, KAN-44)
+
+**`LINKING_ENGINE=model`이면 워커가 촬영 시각만 보던 가짜 분석 대신 잇기 모델 v1(MegaLoc + LoRA)로 같은 공간 사진을 찾아요.** 기본값 `fake`는 모델 없이 도는 가짜 분석이라 테스트, CI, 로컬 개발은 그대로예요.
+
+```
+제출 사진 → TARGET_YEAR 거르기 → 사건 나누기(120분) → 두 사람 사건이 ±30분 겹치는 묶음만
+→ 그 사진만 Storage에서 받기 → 특징 뽑기(322x322) → 비슷한 10장만 정밀 비교
+→ 직접 0.611, 다리 0.631로 잇기 → 두 사람 사진이 다 있는 묶음 = 후보 → pick_by_month(최대 24)
+```
+
+- 설치: `python -m pip install -r requirements.txt -r requirements-model.txt`. CPU 서버는 `--index-url https://download.pytorch.org/whl/cpu`로 CPU용 torch를 받으면 훨씬 작아요.
+- 켜기: `.env`에 `ANALYSIS_RUNNER=worker`, `LINKING_ENGINE=model`. **API 서버(inline)에서 model을 켜면 설정 오류로 멈춰요.** 모델이 메모리 약 1GB를 써서 다른 요청까지 느려지기 때문이에요.
+- **불러오기와 전처리는 Hugging Face `Damisoda/our-year-linking-v1`의 `linking_v1.py`를 그대로 받아 써요**(`load_model`이 sha256 대조). 받는 곳은 커밋 해시로 고정했고(약 920MB, 캐시 `HF_HOME`), 받은 `config.json`이 서버 복사본과 다르면 작업을 가져가기 전에 멈춰요. 가중치는 저장소에 넣지 않아요.
+- `app/linking_v1/model.py`에는 서버용 계산 두 가지만 있어요. 백본을 한 번 돌려 패치 특징과 전역 벡터를 같이 얻기(`features`), 고른 쌍만 점수 내기(`pair_scores`, `same_env_scores`와 같은 값).
+- `app/linking_v1/pipeline.py`, `router.py`, `config.json`은 `ml/linking/v1/`과 같은 파일이에요. 배포 이미지에는 `server/`만 들어가서 복사해 뒀어요. 기준값을 바꾸면 두 곳을 같이 바꿔요(`tests/test_linking.py`가 바이트까지 같은지, `pipeline.link`의 판정이 `router.route`와 같은지 확인해요).
+- **점수 검증(진짜 가중치)**: `python -m pip install py7zr` 뒤 `python -m scripts.linking_verify_eth3d`. 모델 카드와 같은 ETH3D 공개 사진을 저장소 밖(`~/.cache/our-year-eth3d`)에 받아, 서버 경로 점수가 모델 카드 사용법 점수와 0.001 안으로 같은지 봐요.
+- 시간 재기: `python -m scripts.linking_benchmark`(가짜 무늬 사진 60장 x 2명). 4코어 CPU에서 약 33초, 메모리 최대 약 2.9GB였어요(무작위 가중치, 계산량은 같아요).
+- 사람 마스크는 아직 없어요(KAN-45, 46). 들어오면 `TorchLinkingEngine.preprocess`에서 `linking_v1.preprocess(image, person_mask)`로 넘겨요.
+
 ## 로그인 확인 방식
 
 로그인과 회원가입은 앱이 Supabase Auth로 직접 해요. 서버는 비밀번호를 받지 않아요.
