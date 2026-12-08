@@ -99,7 +99,7 @@ export default function JoinCodeScreen({ navigation, route }) {
               setCode(extractInviteCode(text));
             }}
             placeholder="받은 초대 코드"
-            placeholderTextColor="#C7C7CC"
+            placeholderTextColor="#878792"
             autoCapitalize="characters"
             autoCorrect={false}
             spellCheck={false}
