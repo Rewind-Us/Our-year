@@ -85,9 +85,9 @@ export const SAMPLE_GROUPS = 48;
 
 // 내 버킷리스트 첫 예시(와이어프레임 12). 캡처에서 「내년에 해 볼래요」를 누르면 여기에 더해져요.
 const FIRST_BUCKET = [
-  { id: 'b-jazz', title: '재즈 페스티벌 가기', meta: '문화생활, 지수도 저장했어요' },
+  { id: 'b-jazz', title: '재즈 페스티벌 가기', meta: '문화생활, 5월에 2번 저장' },
   { id: 'b-climb', title: '클라이밍 원데이 클래스', meta: '취미, 9월에 저장' },
-  { id: 'b-bread', title: '성수동 빵집 투어', meta: '음식, 지수도 저장했어요' },
+  { id: 'b-bread', title: '성수동 빵집 투어', meta: '음식, 4월에 4번 저장' },
   { id: 'b-toeic', title: '토익 900 넘기기', meta: '공부, 2월에 저장' },
   { id: 'b-jeju', title: '제주 한 달 살기', meta: '여행, 7월에 3번 저장' },
 ];
@@ -106,7 +106,7 @@ export const FRIENDS = [
       { title: '성수동 빵집 투어', meta: '{name} 4번, 지수 2번 저장' },
     ],
     waiting: ['클라이밍 원데이 클래스'],
-    proposal: { title: '연말 재즈바 가기', why: '지수 리스트에만 있던 거예요' },
+    proposal: { title: '연말 재즈바 가기' },
   },
   {
     name: '민호',
@@ -124,7 +124,7 @@ export const FRIENDS = [
       { title: '제주 한 달 살기', meta: '{name} 3번, 서연 1번 저장' },
     ],
     waiting: [],
-    proposal: { title: '한강 러닝 같이 하기', why: '서연이 리스트에만 있던 거예요' },
+    proposal: { title: '한강 러닝 같이 하기' },
   },
 ];
 
@@ -192,7 +192,7 @@ export const decide = (shot, decision) =>
 export const toggleDone = (id) =>
   update((st) => ({ ...st, done: st.done.includes(id) ? st.done.filter((x) => x !== id) : [...st.done, id] }));
 
-// 12.5 같이 하자고 보내기. 보낸 것은 친구 답을 기다리는 상태가 돼요.
+// 12.5 친구에게 제안하기. 보낸 것은 친구 답을 기다리는 상태가 돼요.
 export const sendToFriend = (name, titles) =>
   update((st) => ({ ...st, sent: { ...st.sent, [name]: [...new Set([...(st.sent[name] || []), ...titles])] } }));
 

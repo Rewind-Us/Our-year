@@ -11,7 +11,7 @@ import { SketchLine } from '../components/SketchCard';
 import { bucketItems, friendByName, getBucket, sendToFriend, toName } from '../shots/shotsMock';
 import { color, radius, space } from '../theme';
 
-// 12.5 같이 하자고 보내기 (12 위에 뜨는 시트)
+// 12.5 친구에게 제안하기 (12 위에 뜨는 시트)
 // 내 리스트에만 있는 것 중에서 같이 하고 싶은 걸 골라 한마디와 함께 제안해요.
 // 둘 다 저장한 건 이미 우리 버킷리스트에 들어가 있어서 목록에서 빼고 아래에 알려 줘요.
 // 같은 앱을 쓰는 친구에게만 보내요. 지금은 친구 답을 기다리는 상태로 휴대폰에 기억하고(예시),
@@ -52,7 +52,10 @@ export default function BucketInviteScreen({ navigation, route }) {
       <SafeAreaView edges={['bottom']} style={styles.sheet}>
         <View style={styles.grabber} />
         <View style={styles.titleRow}>
-          <Text accessibilityRole="header" style={styles.title}>같이 하자고 보내기</Text>
+          <View style={styles.titleLeft}>
+            <Avatar name={friend.name} size={34} />
+            <Text accessibilityRole="header" style={styles.title}>{toName(friend.name)} 제안하기</Text>
+          </View>
           <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
             <Icon paths={CLOSE} size={14} stroke={color.muted} strokeWidth={2.4} />
           </Pressable>
@@ -60,13 +63,7 @@ export default function BucketInviteScreen({ navigation, route }) {
 
         {/* 고를 게 많으면 이 부분만 스크롤하고, 아래 보내기 버튼은 늘 보이게 둬요. */}
         <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={styles.to}>
-            <Avatar name={friend.name} size={40} />
-            <View style={styles.toText}>
-              <Text style={styles.toTitle}>{toName(friend.name)} 보내요</Text>
-              <Text style={styles.toSub}>내 리스트에만 있는 것 중에서 골라 주세요</Text>
-            </View>
-          </View>
+          <Text style={styles.hint}>내 리스트에만 있는 것 중에서 골라요</Text>
 
           <View style={styles.list}>
             <SketchBorder corner={20} />
@@ -129,10 +126,8 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 14 },
   title: { fontSize: 22, fontWeight: '800', color: color.text },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
-  to: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 2 },
-  toText: { gap: 2 },
-  toTitle: { fontSize: 16, fontWeight: '700', color: color.text },
-  toSub: { fontSize: 13, color: color.muted },
+  titleLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  hint: { fontSize: 14, color: color.muted },
   list: { marginTop: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#F2F2F7' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   itemTitle: { flex: 1, fontSize: 15, fontWeight: '600', color: color.text },

@@ -59,17 +59,15 @@ export default function BucketScreen({ navigation }) {
         ))}
       </SketchCard>
 
-      <View style={styles.friendCard}>
+      <Pressable accessibilityRole="button" onPress={() => navigation.navigate('BucketInvite', { friend: friend.name })} style={styles.friendCard}>
         <SketchBorder corner={28} />
-        <View style={styles.friendHead}>
-          <Avatar name={friend.name} size={30} />
-          <Text style={styles.friendTitle}>{toName(friend.name)} 제안해요</Text>
+        <Avatar name={friend.name} size={30} />
+        <View style={styles.friendText}>
+          <Text style={styles.friendTitle}>{toName(friend.name)} 제안하기</Text>
+          <Text style={styles.friendSub}>내 버킷리스트를 제안할 수 있어요</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={() => navigation.navigate('BucketInvite', { friend: friend.name })} style={styles.friendAction}>
-          <Text style={styles.friendActionText}>내 버킷리스트 {toName(friend.name)} 제안하기</Text>
-          <Icon paths={ARROW} size={22} strokeWidth={2.4} />
-        </Pressable>
-      </View>
+        <Icon paths={ARROW} size={22} strokeWidth={2.4} />
+      </Pressable>
 
       <Text style={styles.section}>우리 버킷리스트</Text>
       <SketchCard style={styles.box}>
@@ -104,11 +102,10 @@ const styles = StyleSheet.create({
   itemTitle: { fontSize: 16, fontWeight: '700', color: color.text },
   struck: { textDecorationLine: 'line-through' },
   itemMeta: { fontSize: 12, color: color.muted },
-  friendCard: { marginTop: 12, paddingVertical: 18, paddingHorizontal: 20, borderRadius: 28, backgroundColor: color.soft, gap: 14 },
-  friendHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  friendCard: { marginTop: 12, paddingVertical: 18, paddingHorizontal: 20, borderRadius: 28, backgroundColor: color.soft, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  friendText: { flex: 1, gap: 2 },
   friendTitle: { fontSize: 16, fontWeight: '800', color: color.text },
-  friendAction: { marginTop: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  friendActionText: { fontSize: 16, fontWeight: '800', color: color.text },
+  friendSub: { fontSize: 13, color: color.muted },
   section: { marginTop: 26, marginBottom: 10, fontSize: 18, fontWeight: '800', color: color.text },
   friendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
   friendMeta: { fontSize: 13, color: color.muted },

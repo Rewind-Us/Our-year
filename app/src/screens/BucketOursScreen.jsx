@@ -84,7 +84,6 @@ export default function BucketOursScreen({ navigation, route }) {
             <Text style={styles.proposalWho}>{subject(friend.name)} 하나 더 제안했어요</Text>
           </View>
           <Text style={styles.proposalTitle}>{proposal.title}</Text>
-          {proposal.why ? <Text style={styles.proposalWhy}>{proposal.why}</Text> : null}
           <View style={styles.row}>
             <Button label="다음에" variant="outline" onPress={() => answer('skipped')} style={styles.half} />
             <Button label="좋아요" onPress={() => answer('accepted')} style={styles.half} />
@@ -127,7 +126,6 @@ const styles = StyleSheet.create({
   proposalHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
   proposalWho: { fontSize: 14, fontWeight: '700', color: color.text },
   proposalTitle: { fontSize: 18, fontWeight: '800', color: color.text },
-  proposalWhy: { fontSize: 13, lineHeight: 19, color: color.subtle },
   row: { flexDirection: 'row', gap: 10, marginTop: 10 },
   half: { flex: 1, minHeight: 48 },
   waiting: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 18, borderRadius: 22, backgroundColor: color.soft },
