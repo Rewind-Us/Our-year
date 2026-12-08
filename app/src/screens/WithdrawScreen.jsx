@@ -33,11 +33,17 @@ export default function WithdrawScreen({ navigation }) {
     setError(null);
     try {
       await withdraw();
-      // 서버에 계정이 없어졌으니 이 휴대폰의 로그인만 지우고 13.1로 가요.
-      await signOut({ next: 'WithdrawDone', scope: 'local' });
     } catch (e) {
       setBusy(false);
       setError(e && e.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요' : '지금은 탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요');
+      return;
+    }
+    // 서버에서는 이미 지워졌어요. 이 휴대폰의 로그인만 지우고 13.1로 가요.
+    // 여기서 실패해도 탈퇴 실패 문구를 띄우지 않고 완료 화면으로 보내요.
+    try {
+      await signOut({ next: 'WithdrawDone', scope: 'local' });
+    } catch {
+      navigation.reset({ index: 0, routes: [{ name: 'WithdrawDone' }] });
     }
   };
 

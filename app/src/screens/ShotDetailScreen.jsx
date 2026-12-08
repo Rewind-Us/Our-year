@@ -240,11 +240,13 @@ export default function ShotDetailScreen({ navigation, route }) {
   const save = async (patch) => apply(await (DEMO_MODE ? editMockShot(shot.shot_id, patch) : updateShot(shot.shot_id, patch)));
   const retry = async () => apply(await retryShot(shot.shot_id));
   const choose = async (choice) => {
-    // 고르면 저장하고 바로 다음 캡처로 넘어가요. 마지막 캡처면 버킷리스트로 가요.
+    // 고르면 저장하고 바로 다음 캡처로 넘어가요.
+    // 마지막 캡처면 예시 모드는 버킷리스트로, 실제 모드는 관심사 목록으로 돌아가요(버킷리스트 서버가 아직 없어요).
     if (DEMO_MODE) await decide(shot, choice);
     else await save({ decision: choice });
     if (goNext) goNext();
-    else navigation.replace('Bucket');
+    else if (DEMO_MODE) navigation.replace('Bucket');
+    else navigation.goBack();
   };
 
   return (
