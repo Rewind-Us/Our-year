@@ -52,7 +52,9 @@ async function loadAlbums() {
         // 표지는 둘 다 「맞아요」 한 순간만 써요. 아직 확정 전이면 빈 자리로 둬요.
         const linked = data || (room.status === 'recap_ready' ? await readLinking(room).catch(() => null) : null);
         const moments = linked ? recapItems(linked, now) : [];
-        return { id, room, status, names, covers: moments.map((m) => myPhoto(m).preview_url) };
+        // 서버 모드도 회고가 완성된 앨범은 순간 수를 보여 줘요.
+        const meta = status.done && linked ? `${moments.length}개의 순간` : status.meta;
+        return { id, room, status: { ...status, meta }, names, covers: moments.map((m) => myPhoto(m).preview_url) };
       } catch (error) {
         // 서버에서 없어진 방은 목록에서 지워요.
         if (error.code === 'room_not_found' || error.code === 'not_room_member') await removeRoom(id);
@@ -106,7 +108,7 @@ function AlbumCover({ covers, icon }) {
     const slot = SLOTS[e.fill];
     const uri = slot ? covers[slot.cover] : null;
     // 가운데 사진 칸 위의 산과 해는 빈 칸일 때만 그려요.
-    if (covers[1] && (e.tag === 'circle' || (e.fill === 'none' && i < 6))) return;
+    if (covers[1] && (e.name === 'mountain' || e.name === 'sun')) return;
     if (uri) {
       if (run.length) layers.push(<BoxLayer key={`l${i}`} items={run} />);
       run = [];
