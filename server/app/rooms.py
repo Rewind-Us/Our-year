@@ -20,18 +20,19 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.analysis import expire_stale_analysis
+from app.analysis import as_utc, expire_stale_analysis, utc_now
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.me import onboarding_state
-from app.models import INVITE_CODE_LENGTH, Profile, Room, RoomClosure, RoomMember, Submission
+from app.models import INVITE_CODE_LENGTH, Job, Profile, Room, RoomClosure, RoomMember, Submission
+from app.worker_wake import wake_worker
 
 # 헷갈리는 글자(0과 O, 1과 I와 L)를 뺀 31글자. 8자리면 경우의 수가 약 8,500억 개라 맞혀서 들어오기 어려워요.
 INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -330,7 +331,13 @@ def join_room(room_id: uuid.UUID, body: JoinRequest, user: CurrentUserDep, sessi
 
 
 @router.get("/rooms/{room_id}", response_model=RoomResponse)
-def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, settings: SettingsDep) -> RoomResponse:
+def read_room(
+    room_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    user: CurrentUserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> RoomResponse:
     """방 정보. 방에 들어간 두 사람만 볼 수 있어요. 분석이 너무 오래 멈춰 있으면 여기서 analysis_failed로 바꿔요."""
     room = session.get(Room, str(room_id))
     if room is None:
@@ -338,7 +345,23 @@ def read_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, set
     if not _is_member(session, room.id, user.id):
         raise _not_room_member()
     expire_if_stale(session, room, settings)
+    if waiting_too_long(session, room, settings):
+        background_tasks.add_task(wake_worker)
     return _build_room(session, room, user.id)
+
+
+# 작업이 이만큼(초) 넘게 줄에서 기다리면 워커가 꺼져 있다고 보고 다시 켜요(KAN-47).
+WAKE_AGAIN_AFTER_SECONDS = 30
+
+
+def waiting_too_long(session: Session, room: Room, settings: Settings) -> bool:
+    """워커가 막 끝나는 순간에 작업이 들어오면 켜기를 놓칠 수 있어요. 방을 볼 때 한 번 더 켜요."""
+    if settings.analysis_runner != "worker" or room.status != "analyzing" or room.job_id is None:
+        return False
+    job = session.get(Job, room.job_id)
+    if job is None or job.status != "queued":
+        return False
+    return (utc_now() - as_utc(job.created_at)).total_seconds() >= WAKE_AGAIN_AFTER_SECONDS
 
 
 def expire_if_stale(session: Session, room: Room, settings: Settings) -> None:

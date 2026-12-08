@@ -93,6 +93,12 @@ class Settings(BaseSettings):
     analysis_queue_timeout_seconds: int = Field(default=3600, ge=60, le=7 * 86400)
     # 워커가 할 일이 없을 때 다음 작업을 확인하기까지 쉬는 시간(초)
     worker_poll_seconds: float = Field(default=2.0, gt=0, le=60)
+    # 줄이 이 시간(초) 동안 비어 있으면 워커가 스스로 끝나요. 0이면 끝나지 않아요(기본, 항상 켜 두기).
+    # 운영(Fly.io, KAN-47)은 300으로 두고, API 서버가 작업을 넣을 때 워커를 다시 켜요(app/worker_wake.py).
+    worker_idle_exit_seconds: int = Field(default=0, ge=0, le=86400)
+    # 꺼진 워커를 켤 Fly 앱 이름과 토큰(fly tokens create deploy -a 워커앱). 둘 다 있어야 켜요. API 서버에만 넣어요.
+    fly_worker_app: str | None = None
+    fly_api_token: SecretStr | None = None
 
     # --- 푸시 알림 (KAN-48) ---
     # expo: Expo 푸시 서비스로 보내요(앱이 expo-notifications로 받은 ExponentPushToken). off: 보내지 않고 로그만 남겨요.

@@ -32,6 +32,7 @@ from app.rooms import _error
 from app.shot_analysis import enqueue_shot_analysis, expire_stale_shot_jobs, run_inline
 from app.shot_categories import CATALOG
 from app.storage import PhotoStorage, StorageError, get_photo_storage
+from app.worker_wake import wake_worker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/shots", tags=["shots"])
@@ -206,6 +207,8 @@ def upload_shot(
         raise
     if settings.analysis_runner == "inline":
         background_tasks.add_task(run_inline, make_session, job.id, settings, storage)
+    else:
+        background_tasks.add_task(wake_worker)  # 꺼져 있는 워커 켜기(KAN-47)
     return _shot_response(shot)
 
 
@@ -320,4 +323,6 @@ def retry_shot(
     session.commit()
     if settings.analysis_runner == "inline":
         background_tasks.add_task(run_inline, make_session, job.id, settings)
+    else:
+        background_tasks.add_task(wake_worker)  # 꺼져 있는 워커 켜기(KAN-47)
     return _shot_response(queued)

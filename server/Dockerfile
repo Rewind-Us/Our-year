@@ -24,5 +24,6 @@ USER api
 
 EXPOSE 8000
 # 호스팅이 앞에서 HTTPS를 처리하고 http로 넘겨줘요. --proxy-headers로 원래 주소(https)를 알아요.
-# 응답 뒤 가짜 분석(inline)과 푸시 보내기가 같은 프로세스에서 돌아서 워커는 1개로 둬요.
+# 응답 뒤 푸시 보내기(그리고 ANALYSIS_RUNNER=inline일 때 가짜 분석)가 같은 프로세스에서 돌아서 uvicorn 프로세스는 1개로 둬요.
+# 분석 워커는 Dockerfile.worker로 따로 올려요(KAN-47).
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

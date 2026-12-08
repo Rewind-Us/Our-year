@@ -6,7 +6,11 @@
 
 import pytest
 
-torch = pytest.importorskip("torch")
+try:
+    import torch
+except (ImportError, OSError) as exc:
+    # torch가 없거나(ImportError), Windows 스마트 앱 컨트롤이 torch DLL을 막으면(OSError, WinError 4551) 건너뛰어요.
+    pytest.skip(f"torch를 불러올 수 없어요: {exc}", allow_module_level=True)
 
 from app.linking_v1 import model  # noqa: E402
 

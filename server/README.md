@@ -25,6 +25,7 @@ server/
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
 │   ├── analysis.py  # 작업 가져가기, 가짜 분석과 후보 저장 (MegaLoc 연결 전 자리표시)
 │   ├── worker.py    # 잇기와 캡처 분석 워커 (python -m app.worker)
+│   ├── worker_wake.py # 꺼진 분석 워커를 Fly Machines API로 켜기 (KAN-47)
 │   ├── shot_analysis.py # 캡처 분석기 인터페이스, 모의 분석과 결과 저장 (KAN-58)
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
@@ -41,6 +42,9 @@ server/
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
 ├── .env.example     # 필요한 환경 변수 목록 (값은 비워 둠)
 ├── Dockerfile       # 배포용 이미지 (KAN-48, 안내는 docs/deploy.md)
+├── Dockerfile.worker # 분석 워커 배포용 이미지, 모델 포함 (KAN-47)
+├── fly.toml         # Fly.io API 서버 설정 (KAN-47)
+├── fly.worker.toml  # Fly.io 분석 워커 설정 (KAN-47)
 ├── requirements.txt
 └── pytest.ini
 ```
@@ -69,7 +73,7 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 - 상태 확인: http://127.0.0.1:8000/health → `{"status": "ok"}`
 - API 문서: http://127.0.0.1:8000/docs
 - **`ANALYSIS_RUNNER=worker`면 분석은 API 서버가 아니라 분석 워커가 해요(KAN-43).** API 서버는 잇기 방에서 두 사람이 모두 제출하거나 캡처를 올리거나 다시 분석할 때 `jobs`에 작업을 넣어요. 워커가 실행 중이면 이 작업을 가져가요.
-- 기본값은 `ANALYSIS_RUNNER=inline`이에요. 워커를 배포하기 전(KAN-47)까지는 API 서버가 응답 뒤 같은 프로세스에서 바로 분석해요. 테스트도 이 방식이에요(`tests/conftest.py`). 워커를 배포하면 운영 `.env`를 `worker`로 바꾸고, MegaLoc(KAN-44)을 붙인 뒤에는 `worker`로만 운영해요.
+- 기본값은 `ANALYSIS_RUNNER=inline`이에요. 로컬 개발과 테스트(`tests/conftest.py`)는 API 서버가 응답 뒤 같은 프로세스에서 바로 분석해요. **운영(Fly.io, KAN-47)은 `fly.toml`과 `fly.worker.toml`이 둘 다 `worker`로 정해 두고, 워커가 잇기 모델로 분석해요.** 배포 순서는 [docs/deploy.md](../docs/deploy.md)예요.
 - `python -m app.worker --once`는 줄에서 작업 하나만 처리하고 끝나요. 워커는 Ctrl+C나 SIGTERM을 받으면 하던 작업을 끝낸 뒤 멈춰요.
 
 ### 분석 워커 (`app/worker.py`, KAN-43, KAN-58)
@@ -79,6 +83,8 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 - 워커는 `server/.env`를 API 서버와 같이 읽어요(`DATABASE_URL`, `TARGET_YEAR`). 바깥에서 워커로 들어오는 포트는 없고, 워커가 DB에서 작업을 가져가요.
 - 잇기(`linking`) 작업은 만든 시각을 기준으로 골라요. 캡처(`shot_analysis`)는 사용자별 최신 캡처를 후보로 두고, 사용자가 마지막으로 작업을 시작한 시각이나 처음 대기한 시각을 기준으로 골라요. 다른 워커가 고르는 중인 줄은 건너뛰고(`SELECT ... FOR UPDATE SKIP LOCKED`), `queued → processing`으로 바꾸는 UPDATE가 성공한 워커만 돌려요. 그래서 워커를 여러 개 띄워도 작업 하나는 한 번만 처리돼요.
 - 할 일이 없으면 `WORKER_POLL_SECONDS`(기본 2초)만큼 쉬고 다시 봐요. DB 연결이 잠깐 끊겨도 워커는 멈추지 않고 다시 해요.
+- **`WORKER_IDLE_EXIT_SECONDS`가 0보다 크면 줄이 그만큼 비었을 때 워커가 스스로 끝나요(운영 300초, KAN-47).** API 서버는 작업을 넣을 때 `FLY_WORKER_APP`, `FLY_API_TOKEN`으로 꺼진 워커 기계를 켜요(`app/worker_wake.py`). 둘이 비어 있으면(로컬, 테스트) 켜지 않아요.
+- 작업이 끝날 때마다 로그에 처리 시간과 최대 메모리를 남겨요. 예: `분석 작업 <id> 끝(linking, 48.3초, 최대 메모리 2650MB)`.
 - 캡처 분석(`shots`) 작업은 아직 가져가지 않아요. 붙일 때 `worker.py`의 `KINDS`에 더해요.
 - 기다리는 작업을 찾는 인덱스는 `migrations/0006_jobs_queue.sql`이에요. Supabase SQL Editor에서 한 번 실행해요.
 

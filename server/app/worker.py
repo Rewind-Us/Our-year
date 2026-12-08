@@ -17,7 +17,9 @@ API 서버도 ANALYSIS_RUNNER=worker로 둬요(기본값은 워커 배포 전이
 import argparse
 import logging
 import signal
+import sys
 import threading
+import time
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
@@ -29,6 +31,54 @@ from app.shot_analysis import expire_stale_shot_jobs, run_shot_analysis
 from app.storage import PhotoStorage
 
 logger = logging.getLogger(__name__)
+
+
+def peak_memory_mb() -> float | None:
+    """이 프로세스가 지금까지 쓴 최대 메모리(MB). 배포 기록(KAN-47)용이에요. 못 재면 None이에요."""
+    if sys.platform == "win32":
+        return _windows_peak_mb()
+    try:
+        import resource
+    except ImportError:
+        return None
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # 리눅스는 KB, 맥은 바이트로 알려 줘요.
+    return peak / (1024 * 1024) if sys.platform == "darwin" else peak / 1024
+
+
+def _windows_peak_mb() -> float | None:
+    """Windows에는 resource 모듈이 없어서 GetProcessMemoryInfo의 최대 작업 집합(PeakWorkingSetSize)을 읽어요."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        counters = Counters()
+        counters.cb = ctypes.sizeof(Counters)
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        get_info = kernel32.K32GetProcessMemoryInfo
+        get_info.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+        get_info.restype = wintypes.BOOL
+        if not get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+            return None
+        return counters.PeakWorkingSetSize / (1024 * 1024)
+    except Exception:  # 측정은 기록용이라 실패해도 분석은 그대로 해요.
+        return None
+
 
 KINDS = ("linking", SHOT_JOB_KIND)
 
@@ -46,17 +96,27 @@ def run_once(
         if job is None:
             return False
         kind = job.kind
-    logger.info("분석 작업 %s 시작", job_id)
+    logger.info("분석 작업 %s 시작(%s)", job_id, kind)
+    started = time.monotonic()
     if kind == SHOT_JOB_KIND:
         run_shot_analysis(make_session, job_id, settings, storage)
     else:
         run_analysis(make_session, job_id, settings.target_year)
-    logger.info("분석 작업 %s 끝", job_id)
+    # 처리 시간과 최대 메모리를 남겨요. 배포 뒤 방 하나 처리 기록(KAN-47 완료 기준)에 써요.
+    peak = peak_memory_mb()
+    logger.info(
+        "분석 작업 %s 끝(%s, %.1f초, 최대 메모리 %s)",
+        job_id,
+        kind,
+        time.monotonic() - started,
+        f"{peak:.0f}MB" if peak is not None else "알 수 없음",
+    )
     return True
 
 
 def run_forever(make_session: Callable[[], Session], settings: Settings, stop: threading.Event) -> None:
     """stop이 켜질 때까지 작업을 처리해요. 줄이 비면 WORKER_POLL_SECONDS만큼 쉬어요."""
+    last_work = time.monotonic()
     while not stop.is_set():
         try:
             worked = run_once(make_session, settings)
@@ -64,8 +124,15 @@ def run_forever(make_session: Callable[[], Session], settings: Settings, stop: t
             # DB 연결이 잠깐 끊기는 등 작업 바깥의 오류. 워커는 멈추지 않고 잠시 뒤 다시 해요.
             logger.exception("작업을 가져오지 못했어요. 잠시 뒤 다시 해요.")
             worked = False
-        if not worked:
-            stop.wait(settings.worker_poll_seconds)
+        if worked:
+            last_work = time.monotonic()
+            continue
+        # 필요할 때만 켜는 운영(KAN-47): 줄이 오래 비면 끝나요. API 서버가 다음 작업 때 다시 켜요.
+        idle_exit = settings.worker_idle_exit_seconds
+        if idle_exit and time.monotonic() - last_work >= idle_exit:
+            logger.info("줄이 %d초 동안 비어 있어서 워커를 끝내요.", idle_exit)
+            return
+        stop.wait(settings.worker_poll_seconds)
 
 
 def main(argv: list[str] | None = None) -> None:

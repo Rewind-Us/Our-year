@@ -3,6 +3,8 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+import re
+import sys
 from threading import Barrier
 
 import pytest
@@ -206,3 +208,25 @@ def test_worker_handles_linking_and_capture_from_same_queue(
     assert client.get(f"/jobs/{linking_id}", headers=wookyung).json()["status"] == "succeeded"
     assert read_room(client, minji, full_room)["status"] == "reviewing"
     assert capture(client, wookyung, shot_id)["status"] == "done"
+
+
+
+def test_worker_logs_time_and_peak_memory(client, wookyung, storage, worker_settings, db_sessionmaker, caplog):
+    # 배포 뒤 "방 하나 처리 시간, 최대 메모리"를 로그에서 읽어요(KAN-47 완료 기준).
+    import logging
+
+    upload_id(client, wookyung)
+    with caplog.at_level(logging.INFO, logger="app.worker"):
+        assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
+    finished = [r.getMessage() for r in caplog.records if "끝(" in r.getMessage()]
+    assert len(finished) == 1
+    # 운영(리눅스)과 Windows는 MB로 재요. 잴 수 없는 곳이면 "알 수 없음"이에요.
+    assert re.search(r"끝\(shot_analysis, \d+\.\d초, 최대 메모리 (\d+MB|알 수 없음)\)$", finished[0])
+
+
+def test_peak_memory_is_measured_on_linux_and_windows():
+    peak = worker.peak_memory_mb()
+    if sys.platform.startswith("linux"):  # 운영(Fly.io)은 리눅스라 꼭 재요.
+        assert peak is not None and peak > 1
+    else:
+        assert peak is None or peak > 0
