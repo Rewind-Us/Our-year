@@ -3,10 +3,13 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { updateProfile } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
+import Svg, { Circle, Path } from 'react-native-svg';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
+import SketchBorder from '../components/SketchBorder';
+import SketchPill from '../components/SketchPill';
 import { NICKNAME_MAX_LENGTH } from '../config';
 import { getProfilePhoto, pickProfilePhoto, setProfilePhoto } from '../profile/profilePhoto';
 import { color, font, radius } from '../theme';
@@ -62,10 +65,16 @@ export default function ProfileEditScreen({ navigation }) {
       <View style={styles.photoArea}>
         <View style={styles.photoWrap}>
           <Pressable accessibilityRole="button" accessibilityLabel="프로필 사진 바꾸기" onPress={pick} style={styles.photo}>
-            {photo ? <Image source={{ uri: photo }} style={styles.photoImage} contentFit="cover" /> : <Avatar name={trimmed || me?.nickname} size={120} />}
+            {photo ? <Image source={{ uri: photo }} style={styles.photoImage} contentFit="cover" /> : <Avatar name={trimmed || me?.nickname} size={132} />}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="프로필 사진 바꾸기" onPress={pick} style={styles.camera}>
-            <Text style={styles.cameraIcon}>＋</Text>
+            <SketchPill round fill={color.primary} />
+            <View>
+              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={color.onPrimary} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                <Path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                <Circle cx={12} cy={13} r={3.5} />
+              </Svg>
+            </View>
           </Pressable>
         </View>
         {photo ? (
@@ -76,6 +85,7 @@ export default function ProfileEditScreen({ navigation }) {
       </View>
 
       <View style={styles.field}>
+        <SketchBorder corner={24} />
         <Text style={styles.label}>닉네임</Text>
         <View style={styles.inputRow}>
           <TextInput
@@ -97,18 +107,17 @@ export default function ProfileEditScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  photoArea: { alignItems: 'center', marginTop: 24, marginBottom: 28, gap: 10 },
-  photoWrap: { width: 120, height: 120 },
-  photo: { width: 120, height: 120, borderRadius: 60, overflow: 'hidden' },
-  photoImage: { width: 120, height: 120 },
-  camera: { position: 'absolute', right: -2, bottom: 0, width: 40, height: 40, borderRadius: 20, borderWidth: 3, borderColor: color.background, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
-  cameraIcon: { color: color.onPrimary, fontSize: 18, fontWeight: '700' },
-  remove: { paddingVertical: 6 },
-  removeText: { fontSize: 13, color: color.muted, textDecorationLine: 'underline' },
-  field: { paddingVertical: 18, paddingHorizontal: 22, borderRadius: radius.field, borderWidth: 1.5, borderColor: color.text, gap: 6 },
+  photoArea: { alignItems: 'center', marginTop: 36, marginBottom: 32, gap: 12 },
+  photoWrap: { width: 132, height: 132 },
+  photo: { width: 132, height: 132, borderRadius: 66, overflow: 'hidden' },
+  photoImage: { width: 132, height: 132 },
+  camera: { position: 'absolute', right: 0, bottom: 2, width: 44, height: 44, borderRadius: 22, borderWidth: 3, borderColor: color.background, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
+  remove: { height: 36, paddingHorizontal: 14, justifyContent: 'center' },
+  removeText: { fontSize: 14, color: color.muted },
+  field: { paddingVertical: 18, paddingHorizontal: 22, borderRadius: radius.field, backgroundColor: color.background, gap: 6 },
   label: { ...font.label, color: color.muted },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, fontSize: 22, fontWeight: '700', color: color.text, padding: 0, outlineWidth: 0 },
+  input: { flex: 1, minWidth: 0, fontSize: 22, fontWeight: '700', color: color.text, padding: 0, outlineWidth: 0 },
   count: { fontSize: 13, color: color.muted },
-  note: { marginTop: 10, fontSize: 13, color: color.muted },
+  note: { marginTop: 10, marginHorizontal: 4, fontSize: 13, lineHeight: 20, color: color.muted },
 });

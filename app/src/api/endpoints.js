@@ -6,6 +6,8 @@ import { api } from './client';
 export const getMe = () => api.get('/me');
 export const saveConsents = (items) => api.post('/me/consents', { items });
 export const updateProfile = (fields) => api.patch('/me', fields);
+// 회원 탈퇴. 내가 들어간 방(두 사람 사진 포함)과 내 정보, 로그인 계정을 모두 지워요(KAN-48).
+export const deleteMe = () => api.delete('/me', {});
 
 // 방과 초대
 export const createRoom = () => api.post('/rooms', {});

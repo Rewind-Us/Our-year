@@ -6,6 +6,8 @@ import { getShot, getShots, retryShot, updateShot } from '../api/shots';
 import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
+import SketchBorder from '../components/SketchBorder';
+import Svg, { Path } from 'react-native-svg';
 import { API_URL, DEMO_MODE } from '../config';
 import { savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
 import { categoryOf, decide, editMockShot, getMockShot, getMockShots } from '../shots/shotsMock';
@@ -18,7 +20,7 @@ const DECISIONS = {
   past: '지난 관심',
 };
 
-function Preview({ source, demo }) {
+function Preview({ source, demo, label }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [objectUrl, setObjectUrl] = useState(null);
@@ -53,6 +55,7 @@ function Preview({ source, demo }) {
   const image = web ? objectUrl : source;
   return (
     <View style={styles.frame}>
+      <SketchBorder corner={28} />
       {image && !failed ? (
         <Image
           key={attempt}
@@ -66,8 +69,9 @@ function Preview({ source, demo }) {
         />
       ) : demo ? (
         <View style={styles.mockImage} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <View style={[styles.bar, { width: '65%' }]} />
+          <View style={[styles.bar, styles.barTop]} />
           <View style={[styles.bar, { width: '85%' }]} />
+          <View style={[styles.bar, { width: '75%' }]} />
           <View style={styles.block} />
         </View>
       ) : source && !failed ? (
@@ -81,11 +85,31 @@ function Preview({ source, demo }) {
           }} /> : null}
         </>
       )}
+      {label ? (
+        <View style={styles.tag}>
+          <SketchBorder corner={14} />
+          <Text style={styles.tagText}>{label}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
-function ShotCard({ shot, authorization, position, total, onBack, onNext, onSave, onRetry, onDecision, error }) {
+// 잇기 앨범에서 관련 사진을 찾았을 때 보여 주는 줄이에요.
+const CHECK = 'M4.8 12.3 C5.3 12.7 6.5 14.0 7.4 14.7 C8.3 15.4 9.3 16.7 10.1 16.7 C10.8 16.7 11.2 15.5 11.9 14.7 C12.6 13.9 13.5 12.7 14.3 11.8 C15.2 11.0 16.3 10.3 17.1 9.5 C17.9 8.7 18.9 7.4 19.2 7.0';
+function Linked({ text }) {
+  return (
+    <View style={styles.linked}>
+      <SketchBorder corner={18} />
+      <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={color.text} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+        <Path d={CHECK} />
+      </Svg>
+      <Text style={styles.linkedText}>{text}</Text>
+    </View>
+  );
+}
+
+function ShotCard({ shot, label, authorization, position, total, onBack, onNext, onSave, onRetry, onDecision, error }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -136,11 +160,11 @@ function ShotCard({ shot, authorization, position, total, onBack, onNext, onSave
     <Screen
       onBack={onBack}
       headerRight={position > 0 ? <Text style={styles.position}>{position} / {total}</Text> : null}
-      eyebrow={`${savedMonth(shot)}월에 저장했어요`}
+      eyebrow={`${savedMonth(shot)}월에 저장했어요${shot.saved_count > 1 ? `, ${shot.saved_count}번` : ''}`}
       title={shotTitle(shot)}
     >
-      <Preview source={source} demo={DEMO_MODE} />
-      {DEMO_MODE && shot.linked ? <Text style={styles.note}>{shot.linked}</Text> : null}
+      <Preview source={source} demo={DEMO_MODE} label={label} />
+      {DEMO_MODE && shot.linked ? <Linked text={shot.linked} /> : null}
       {pending || failed ? (
         <View style={styles.status} accessibilityLiveRegion="polite">
           {pending ? <ActivityIndicator color={color.text} /> : null}
@@ -216,8 +240,9 @@ export default function ShotDetailScreen({ navigation, route }) {
   const save = async (patch) => apply(await (DEMO_MODE ? editMockShot(shot.shot_id, patch) : updateShot(shot.shot_id, patch)));
   const retry = async () => apply(await retryShot(shot.shot_id));
   const choose = async (choice) => {
-    if (!DEMO_MODE) return save({ decision: choice });
-    await decide(shot, choice);
+    // 고르면 저장하고 바로 다음 캡처로 넘어가요. 마지막 캡처면 버킷리스트로 가요.
+    if (DEMO_MODE) await decide(shot, choice);
+    else await save({ decision: choice });
     if (goNext) goNext();
     else navigation.replace('Bucket');
   };
@@ -226,6 +251,7 @@ export default function ShotDetailScreen({ navigation, route }) {
     <ShotCard
       key={shot.shot_id}
       shot={shot}
+      label={DEMO_MODE ? categoryOf(shot.category_id)?.label : null}
       authorization={data.authorization}
       position={index + 1}
       total={data.sequence.length}
@@ -241,11 +267,16 @@ export default function ShotDetailScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   position: { fontSize: 14, fontWeight: '700', color: color.text },
-  frame: { marginTop: 18, padding: 12, borderRadius: radius.card, borderWidth: 1.5, borderColor: color.text },
-  image: { height: 320, borderRadius: 16, backgroundColor: color.soft },
-  mockImage: { height: 240, backgroundColor: color.soft, borderRadius: 16, padding: 20, gap: 10 },
-  bar: { height: 10, borderRadius: 5, backgroundColor: '#E2E2E6' },
-  block: { flex: 1, borderRadius: 12, backgroundColor: '#E8E8EC' },
+  frame: { marginTop: 18, padding: 12, borderRadius: radius.card, backgroundColor: color.background },
+  image: { height: 300, borderRadius: 18, backgroundColor: color.soft },
+  mockImage: { height: 300, backgroundColor: color.soft, borderRadius: 18, padding: 22, gap: 10 },
+  bar: { height: 10, borderRadius: 5, backgroundColor: '#E8E8E8' },
+  barTop: { width: '60%', height: 14, borderRadius: 7, backgroundColor: '#E2E2E2' },
+  block: { flex: 1, marginTop: 6, borderRadius: 12, backgroundColor: '#EAEAEA' },
+  tag: { position: 'absolute', left: 24, top: 24, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: color.background, justifyContent: 'center' },
+  tagText: { fontSize: 12, fontWeight: '800', color: color.text },
+  linked: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 18, backgroundColor: color.soft },
+  linkedText: { flex: 1, fontSize: 14, fontWeight: '600', color: color.text },
   section: { gap: 8, marginTop: 16 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   note: { fontSize: 15, lineHeight: 22, color: color.subtle },

@@ -5,11 +5,16 @@ import { getAllShots, getShotCategories } from '../api/shots';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Header from '../components/Header';
+import SketchBorder from '../components/SketchBorder';
+import Snow from '../components/Snow';
 import { DEMO_MODE } from '../config';
 import { categoryOfShot, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
 import { CATEGORY_RESPONSE, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
+
+const TONES = ['#F2F2F7', '#EFEFF4', '#F4F4F8', '#EDEDF2'];
+const HEIGHTS = [72, 96, 60, 84];
 
 async function loadCategoryView(options) {
   if (DEMO_MODE) return { catalog: CATEGORY_RESPONSE, shots: await getMockShots() };
@@ -31,13 +36,18 @@ export default function ShotCategoryScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <Snow />
       <Header
         onBack={navigation.goBack}
-        right={ids.length ? <Button label="하나씩 보기" variant="text" onPress={() => open(ids[0])} /> : null}
+        right={ids.length ? (
+          <Pressable accessibilityRole="button" onPress={() => open(ids[0])} style={styles.one}>
+            <Text style={styles.oneText}>하나씩 보기</Text>
+          </Pressable>
+        ) : null}
       />
       <View style={styles.head}>
+        <Text style={styles.eyebrow}>{data ? `${current ? '관심사, ' : ''}${shots.length}장` : ' '}</Text>
         <Text accessibilityRole="header" style={styles.title}>{current?.label ?? '전체 캡처'}</Text>
-        {data ? <Text style={styles.eyebrow}>{shots.length}장</Text> : null}
         <FormMessage>{error?.message}</FormMessage>
         {error ? <Button label="다시 불러오기" variant="text" onPress={reload} /> : null}
       </View>
@@ -46,6 +56,7 @@ export default function ShotCategoryScreen({ navigation, route }) {
           const selected = category.category_id === (current?.category_id ?? null);
           return (
             <Pressable key={category.category_id ?? 'all'} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setCat(category.category_id)} style={[styles.tab, selected && styles.tabOn]}>
+              <SketchBorder corner={16} />
               <Text style={[styles.tabText, selected && styles.tabTextOn]}>{category.label}</Text>
             </Pressable>
           );
@@ -54,19 +65,23 @@ export default function ShotCategoryScreen({ navigation, route }) {
       <FlatList
         data={shots}
         keyExtractor={(shot) => shot.shot_id}
-        numColumns={2}
+        numColumns={3}
         contentContainerStyle={styles.list}
         columnWrapperStyle={styles.row}
         ListEmptyComponent={!error ? <Text style={styles.eyebrow}>{data ? '아직 캡처가 없어요.' : '캡처를 불러오는 중이에요.'}</Text> : null}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button" onPress={() => open(item.shot_id)} style={styles.card}>
-            <View style={styles.thumb} accessible={false}>
-              <View style={[styles.bar, { width: '60%', height: 10 }]} />
-              <View style={[styles.bar, { width: '85%' }]} />
-              <View style={styles.block} />
+        renderItem={({ item, index }) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${shotTitle(item)} 캡처`} onPress={() => open(item.shot_id)} style={styles.card}>
+            {/* 캡처 모양 자리표시: 윗줄, 그림, 글줄 두 개 */}
+            <View style={[styles.thumb, { backgroundColor: TONES[index % 4] }]} accessible={false}>
+              <View style={[styles.bar, { width: '40%', height: 4 }]} />
+              <View style={[styles.block, { height: HEIGHTS[index % 4] }]}><SketchBorder corner={9} /></View>
+              <View style={[styles.bar, { width: '86%' }]} />
+              <View style={[styles.bar, { width: '62%' }]} />
             </View>
-            <Text style={styles.cardTitle} numberOfLines={2}>{shotTitle(item)}</Text>
-            <Text style={styles.cardWhen}>{shotStatusText(item) || `${savedMonth(item)}월에 저장`}</Text>
+            <View style={styles.cardText}>
+              <Text style={styles.cardTitle} numberOfLines={2}>{shotTitle(item)}</Text>
+              <Text style={styles.cardWhen}>{shotStatusText(item) || `${savedMonth(item)}월에 저장`}</Text>
+            </View>
           </Pressable>
         )}
       />
@@ -76,21 +91,24 @@ export default function ShotCategoryScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  head: { paddingHorizontal: 24 },
-  eyebrow: { marginTop: 4, fontSize: 15, color: color.muted },
-  title: { marginTop: 4, fontSize: 34, fontWeight: '800', letterSpacing: -1, color: color.text },
+  one: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.soft, justifyContent: 'center' },
+  oneText: { fontSize: 14, fontWeight: '700', color: color.text },
+  head: { paddingHorizontal: 20 },
+  eyebrow: { marginTop: 8, marginBottom: 4, fontSize: 15, color: color.muted },
+  title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
   tabsWrap: { flexGrow: 0 },
-  tabs: { gap: 8, paddingHorizontal: 24, paddingVertical: 16 },
-  tab: { height: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: color.soft, justifyContent: 'center' },
+  tabs: { gap: 6, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 4 },
+  tab: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
   tabOn: { backgroundColor: color.text },
   tabText: { fontSize: 14, fontWeight: '700', color: color.text },
   tabTextOn: { color: color.onPrimary },
-  list: { paddingHorizontal: 24, paddingBottom: 40 },
-  row: { gap: 10, marginBottom: 14 },
-  card: { flex: 1, maxWidth: '50%', gap: 4, borderRadius: 16, padding: 10, borderWidth: 1, borderColor: color.line },
-  thumb: { height: 80, borderRadius: 12, backgroundColor: color.soft, padding: 12, gap: 6 },
-  bar: { height: 7, borderRadius: 4, backgroundColor: '#E2E2E6' },
-  block: { flex: 1, borderRadius: 6, backgroundColor: '#E8E8EC' },
-  cardTitle: { fontSize: 14, fontWeight: '700', color: color.text },
-  cardWhen: { fontSize: 12, color: color.muted },
+  list: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 40 },
+  row: { gap: 8, marginBottom: 14 },
+  card: { flex: 1, maxWidth: '33.3%', gap: 6 },
+  thumb: { height: 196, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 6 },
+  bar: { height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },
+  block: { borderRadius: 8, backgroundColor: '#E0E0E5' },
+  cardText: { gap: 1 },
+  cardTitle: { fontSize: 12, fontWeight: '600', lineHeight: 16, color: color.text },
+  cardWhen: { fontSize: 11, color: color.muted },
 });

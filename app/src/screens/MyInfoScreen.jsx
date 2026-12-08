@@ -6,19 +6,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { listRooms } from '../api/roomList';
 import { useAuth } from '../auth/AuthProvider';
 import { DEMO_MODE } from '../config';
+import { CHEVRON } from '../art/icons';
 import Avatar from '../components/Avatar';
+import Button from '../components/Button';
 import ConfirmDialog from '../components/ConfirmDialog';
+import Icon from '../components/Icon';
+import SketchBorder from '../components/SketchBorder';
+import SketchCard, { SketchLine } from '../components/SketchCard';
+import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { getProfilePhoto } from '../profile/profilePhoto';
 import { clearLinking } from '../rooms/linkingMock';
 import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/linkingView';
 import { getRooms } from '../rooms/roomStore';
-import { color, radius, space } from '../theme';
+import { color } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
 import { openPolicy } from '../utils/policyLinks';
 
-// 10 내정보
-// 프로필, 숫자(앨범, 같이 보낸 순간), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴.
+// 10 내 정보
+// 프로필, 숫자(앨범, 같이 보낸 순간), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴(13 회원 탈퇴 화면으로).
 // 올린 사진 수와 「올린 사진 관리」는 뺐어요. 친구에게 보이지 않고, 앨범에서 보면 돼요.
 // 숫자는 이 휴대폰에 기억한 앨범 기준이에요(서버 API 없음).
 async function loadStats() {
@@ -76,35 +82,42 @@ export default function MyInfoScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <Snow />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text accessibilityRole="header" style={styles.title}>내정보</Text>
+        <Text accessibilityRole="header" style={styles.title}>내 정보</Text>
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('ProfileEdit')} style={styles.profile}>
+          <SketchBorder corner={24} />
           {photo ? <Image source={{ uri: photo }} style={styles.photo} contentFit="cover" /> : <Avatar name={name} size={56} />}
           <View style={styles.profileText}>
             <Text style={styles.name}>{name}</Text>
             <Text style={styles.sub}>프로필 사진, 닉네임 수정</Text>
           </View>
-          <Text style={styles.chevron}>›</Text>
+          <Icon paths={CHEVRON} size={18} strokeWidth={2.4} />
         </Pressable>
 
         <View style={styles.stats}>
-          {[['앨범', stats.albums], ['같이 보낸 순간', stats.moments]].map(([label, value], i) => (
-            <View key={label} style={[styles.stat, i > 0 && styles.statLine]}>
+          {[['앨범', stats.albums], ['같이 보낸 순간', stats.moments]].map(([label, value]) => (
+            <SketchCard key={label} corner={24} style={styles.stat}>
               <Text style={styles.statLabel}>{label}</Text>
               <Text style={styles.statValue}>{value}</Text>
-            </View>
+            </SketchCard>
           ))}
         </View>
 
         <Text style={styles.section}>내 사진과 데이터</Text>
-        <View style={styles.box}>
+        <View>
+          <View style={styles.topLine} pointerEvents="none"><SketchLine /></View>
           {rows.map((r) => (
-            <Pressable key={r.label} accessibilityRole="button" onPress={r.onPress} style={[styles.row, styles.rowLine]}>
+            <Pressable key={r.label} accessibilityRole="button" onPress={r.onPress} style={styles.row}>
               <View style={styles.rowText}>
                 <Text style={styles.rowLabel}>{r.label}</Text>
                 {r.sub ? <Text style={styles.rowSub}>{r.sub}</Text> : null}
               </View>
-              <Text style={styles.rowValue}>{r.value} ›</Text>
+              <View style={styles.rowRight}>
+                <Text style={styles.rowValue}>{r.value}</Text>
+                <Icon paths={CHEVRON} size={14} stroke={color.muted} strokeWidth={2.4} />
+              </View>
+              <SketchLine />
             </Pressable>
           ))}
           <View style={styles.row}>
@@ -116,31 +129,22 @@ export default function MyInfoScreen({ navigation }) {
           </View>
         </View>
 
-        <Pressable accessibilityRole="button" onPress={() => setConfirm('delete')} style={styles.danger}>
-          <Text style={styles.dangerText}>올린 사진 모두 삭제</Text>
-        </Pressable>
+        <Button variant="outline" label="올린 사진 모두 삭제" onPress={() => setConfirm('delete')} style={styles.danger} />
 
         <View style={styles.links}>
-          <Text accessibilityRole="link" style={styles.link} onPress={() => openPolicy('terms').catch((error) => comingSoon(error.message))}>이용약관</Text>
-          <Text accessibilityRole="link" style={styles.link} onPress={() => openPolicy('privacy').catch((error) => comingSoon(error.message))}>개인정보 처리방침</Text>
-          <Text accessibilityRole="link" style={styles.link} onPress={signOut}>로그아웃</Text>
-          <Text accessibilityRole="link" style={styles.link} onPress={() => setConfirm('withdraw')}>탈퇴하기</Text>
+          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('terms').catch((error) => comingSoon(error.message))}>이용약관</Text>
+          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('privacy').catch((error) => comingSoon(error.message))}>개인정보 처리방침</Text>
+          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => signOut()}>로그아웃</Text>
+          <Text accessibilityRole="button" style={styles.link} onPress={() => navigation.navigate('Withdraw')}>탈퇴하기</Text>
         </View>
       </ScrollView>
       <TabBar navigation={navigation} current="MyInfo" />
       <ConfirmDialog
         visible={confirm !== null}
-        title={confirm === 'withdraw' ? '탈퇴할까요?' : '올린 사진을 모두 삭제할까요?'}
+        title="올린 사진을 모두 삭제할까요?"
         body="[지워지는 범위, 보관 정책 합의 후]"
-        okLabel={confirm === 'withdraw' ? '탈퇴' : '모두 삭제'}
-        onOk={() => {
-          if (confirm === 'withdraw') {
-            setConfirm(null);
-            comingSoon('탈퇴는 서버 API가 생기면 붙여요.');
-          } else {
-            deleteAll();
-          }
-        }}
+        okLabel="모두 삭제"
+        onOk={deleteAll}
         onCancel={() => setConfirm(null)}
       />
     </SafeAreaView>
@@ -149,29 +153,27 @@ export default function MyInfoScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  content: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: 140 },
+  content: { paddingHorizontal: 20, paddingTop: 40, paddingBottom: 140 },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
-  profile: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: radius.card, borderWidth: 1.5, borderColor: color.text },
+  profile: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16, paddingHorizontal: 18, borderRadius: 24, backgroundColor: color.background },
   photo: { width: 56, height: 56, borderRadius: 28 },
   profileText: { flex: 1, gap: 2 },
   name: { fontSize: 18, fontWeight: '800', color: color.text },
   sub: { fontSize: 13, color: color.muted },
-  chevron: { fontSize: 22, color: '#AEAEB2' },
-  stats: { marginTop: 12, flexDirection: 'row', borderRadius: radius.card, backgroundColor: color.soft, paddingVertical: 16 },
-  stat: { flex: 1, alignItems: 'center', gap: 4 },
-  statLine: { borderLeftWidth: 1, borderLeftColor: '#D0D0D0' },
-  statLabel: { fontSize: 12, color: color.muted },
-  statValue: { fontSize: 20, fontWeight: '800', color: color.text },
-  section: { marginTop: 26, marginBottom: 10, fontSize: 16, fontWeight: '800', color: color.text },
-  box: { borderRadius: radius.card, borderWidth: 1.5, borderColor: color.text, paddingHorizontal: 18 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14 },
-  rowLine: { borderBottomWidth: 1, borderBottomColor: color.line },
+  stats: { marginTop: 12, flexDirection: 'row', gap: 10 },
+  stat: { flex: 1, gap: 4, paddingVertical: 16, paddingHorizontal: 18 },
+  statLabel: { fontSize: 12, color: color.subtle },
+  statValue: { fontSize: 22, fontWeight: '800', color: color.text },
+  section: { marginTop: 24, marginBottom: 10, fontSize: 18, fontWeight: '800', color: color.text },
+  topLine: { position: 'absolute', left: 0, right: 0, top: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 15 },
   rowText: { flex: 1, gap: 2 },
   rowLabel: { fontSize: 15, fontWeight: '600', color: color.text },
   rowSub: { fontSize: 12, color: color.muted },
+  rowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowValue: { fontSize: 14, color: color.muted },
-  danger: { marginTop: 14, height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: color.text, alignItems: 'center', justifyContent: 'center' },
-  dangerText: { fontSize: 15, fontWeight: '700', color: color.text },
-  links: { marginTop: 22, flexDirection: 'row', flexWrap: 'wrap', gap: 16, justifyContent: 'center' },
-  link: { fontSize: 13, color: color.muted, textDecorationLine: 'underline', paddingVertical: 6 },
+  danger: { marginTop: 12, minHeight: 54 },
+  links: { marginTop: 20, flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, justifyContent: 'center' },
+  link: { fontSize: 13, color: color.muted, paddingVertical: 8 },
+  underline: { textDecorationLine: 'underline' },
 });
