@@ -102,6 +102,7 @@ export default function ShotCategoryScreen({ navigation, route }) {
         onBack={navigation.goBack}
         right={ids.length ? (
           <Pressable accessibilityRole="button" onPress={() => open(ids[0])} style={styles.one}>
+            <SketchBorder corner={20} />
             <Text style={styles.oneText}>하나씩 보기</Text>
           </Pressable>
         ) : null}
@@ -154,7 +155,7 @@ export default function ShotCategoryScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  one: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.soft, justifyContent: 'center' },
+  one: { height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.soft, justifyContent: 'center' },
   oneText: { fontSize: 14, fontWeight: '700', color: color.text },
   head: { paddingHorizontal: 20 },
   eyebrow: { marginTop: 8, marginBottom: 4, fontSize: 15, color: color.muted },

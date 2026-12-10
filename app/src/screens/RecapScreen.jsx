@@ -39,6 +39,7 @@ export default function RecapScreen({ navigation, route }) {
         onBack={navigation.canGoBack() ? navigation.goBack : undefined}
         right={
           <Pressable accessibilityRole="button" onPress={done} style={styles.done}>
+            <SketchBorder corner={20} />
             <Text style={styles.doneText}>완료</Text>
           </Pressable>
         }
