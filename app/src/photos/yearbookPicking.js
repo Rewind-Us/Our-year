@@ -1,4 +1,5 @@
 export const YEARBOOK_TECHNICAL_MIN = 4;
+export const YEARBOOK_RECOMMENDATION_COUNT = 3;
 
 // NIMA는 1~10점에 해당하는 확률을 그대로 반환해요.
 export function meanNimaRating(output) {
@@ -21,11 +22,12 @@ function compareScores(left, right) {
 }
 
 export async function pickYearbookPhoto(
-  photos, score, isCancelled, onPhotoDone, { detectPerson, peopleOnly = false } = {},
+  photos, score, isCancelled, onPhotoDone, { detectPerson, peopleOnly = false, rankLimit = 0 } = {},
 ) {
   const seen = new Set();
   const deferred = [];
   let best = null;
+  const ranked = [];
   let evaluated = false;
   let hasPerson = false;
 
@@ -36,6 +38,11 @@ export async function pickYearbookPhoto(
     if (ratings.technical < YEARBOOK_TECHNICAL_MIN) return;
     const candidate = { photo, aesthetic: ratings.aesthetic };
     if (!best || compareScores(candidate, best) < 0) best = candidate;
+    if (rankLimit > 0) {
+      ranked.push(candidate);
+      ranked.sort(compareScores);
+      if (ranked.length > rankLimit) ranked.pop();
+    }
   }
 
   for (const photo of photos) {
@@ -61,13 +68,19 @@ export async function pickYearbookPhoto(
     }
   }
   if (isCancelled()) return null;
-  if (best) return { status: 'recommended', photo: best.photo };
+  if (best) {
+    return {
+      status: 'recommended',
+      photo: best.photo,
+      ...(rankLimit > 0 ? { candidates: ranked.map(({ photo }) => photo) } : {}),
+    };
+  }
   if (detectPerson && peopleOnly && !hasPerson) return { status: 'no_people' };
   return { status: evaluated ? 'below_quality_threshold' : 'unavailable' };
 }
 
 export async function fillYearbookMonths({
-  confirmedMonths, loadMonth, loadScorer, loadPersonDetector, pickFallback, onMonth, onPhotoDone, isCancelled,
+  confirmedMonths, loadMonth, loadScorer, loadPersonDetector, pickFallback, onMonth, onPhotoDone, isCancelled, rankLimit = 0,
 }) {
   let score;
   let detectPerson = null;
@@ -87,7 +100,7 @@ export async function fillYearbookMonths({
     }
     if (isCancelled()) return;
     const result = score
-      ? await pickYearbookPhoto(photos, score, isCancelled, onPhotoDone, { detectPerson })
+      ? await pickYearbookPhoto(photos, score, isCancelled, onPhotoDone, { detectPerson, rankLimit })
       : { status: 'fallback', photo: pickFallback(photos) };
     if (!isCancelled()) onMonth(month, result);
   }

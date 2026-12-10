@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, yearbookProposals } from './yearbookBook.js';
 import { createYearbookPersistence, yearbookKey } from './yearbookPersistence.js';
+import { fillYearbookMonths } from './yearbookPicking.js';
 import { seedYearbookTestBook, YEARBOOK_TEST_ROOM, yearbookTestRoom } from '../dev/yearbookTestRoom.js';
 
 const year = 2026;
@@ -168,4 +169,34 @@ test('공개 철회가 저장된 11월을 복원하고 12월을 유지한다', a
   assert.equal(resolveYearbookPage(11, after.months[11], reduced, fixture.sources).uri, 'my-nov');
   assert.deepEqual(after.months[12], fixture.original[12]);
   assert.deepEqual(yearbookProposals(after, reduced), []);
+});
+
+test('삭제된 원본이 있던 달만 다시 추천하고 나머지 사진은 저장 그대로 유지한다', async () => {
+  const yearPhotos = Array.from({ length: 12 }, (_, index) => ({
+    id: `original-${index + 1}`, creationTime: new Date(year, index, 5).getTime(),
+  }));
+  const replacement = { id: 'may-replacement', creationTime: date };
+  const current = {
+    ...blankYearbook(),
+    months: Object.fromEntries(yearPhotos.map((photo, index) => [index + 1, albumPage(photo, 'manual')])),
+  };
+  const available = new Map([...yearPhotos.filter((photo) => photo.id !== 'original-5'), replacement]
+    .map((photo) => [photo.id, photo]));
+  const saved = reconcileYearbook(current, available, noLinks, { fullAccess: true, linksKnown: true });
+  const loaded = [];
+  const newPages = {};
+  await fillYearbookMonths({
+    confirmedMonths: new Set(Object.keys(saved.months).map(Number)),
+    loadMonth: async (month) => { loaded.push(month); return [replacement]; },
+    loadScorer: async () => async () => ({ technical: 5, aesthetic: 9 }),
+    rankLimit: 3,
+    onMonth: (month, result) => { newPages[month] = albumPage(result.photo, 'auto', result.candidates); },
+    isCancelled: () => false,
+  });
+  const updated = mergeYearbookRecommendations(saved, saved, newPages, false);
+  assert.deepEqual(loaded, [5]);
+  assert.deepEqual(updated.months[5].candidates, ['may-replacement']);
+  for (const month of Object.keys(saved.months)) {
+    assert.deepEqual(updated.months[month], current.months[month]);
+  }
 });

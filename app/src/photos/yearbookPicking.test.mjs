@@ -158,3 +158,23 @@ test('모델이 없으면 기존 규칙을 쓰고 화면이 닫히면 다음 달
   assert.deepEqual(calls, [1]);
   assert.deepEqual(result, { status: 'fallback', photo: { id: 'legacy-choice' } });
 });
+
+test('화질을 통과한 인물컷을 미적 점수 순으로 최대 세 장 추천한다', async () => {
+  const ratings = {
+    blurred: { technical: 3, aesthetic: 10 },
+    scenery: { technical: 8, aesthetic: 10 },
+    c: { technical: 7, aesthetic: 8 },
+    a: { technical: 4, aesthetic: 8 },
+    b: { technical: 5, aesthetic: 9 },
+    d: { technical: 9, aesthetic: 6 },
+  };
+  const photos = Object.keys(ratings).map((id) => ({ id }));
+  const evaluated = [];
+  const result = await pickYearbookPhoto(photos, async ({ id }) => {
+    evaluated.push(id);
+    return ratings[id];
+  }, () => false, undefined, { detectPerson: async ({ id }) => id !== 'scenery', rankLimit: 3 });
+  assert.equal(result.photo.id, 'b');
+  assert.deepEqual(result.candidates.map(({ id }) => id), ['b', 'a', 'c']);
+  assert.ok(!evaluated.includes('scenery'));
+});
