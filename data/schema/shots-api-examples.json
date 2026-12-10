@@ -1,7 +1,7 @@
 {
   "_comment": "docs/shots-api.md 계약의 가상 응답이에요. 버킷 예시는 구현 예정인 계약을 보여 줘요.",
   "categories": {
-    "category_version": 1,
+    "category_version": 2,
     "items": [
       {
         "category_id": "food",
@@ -34,6 +34,12 @@
         "order": 5
       },
       {
+        "category_id": "shopping",
+        "label": "쇼핑",
+        "icon_key": "shopping",
+        "order": 6
+      },
+      {
         "category_id": "other",
         "label": "기타",
         "icon_key": "other",
@@ -57,6 +63,7 @@
     "category_version": 1,
     "p_skip": null,
     "model_hidden": false,
+    "title_candidates": [],
     "user_title": null,
     "user_activity": null,
     "user_restored": false,
@@ -83,6 +90,11 @@
         "category_version": 1,
         "p_skip": 0.38,
         "model_hidden": true,
+        "title_candidates": [
+          "별빛 빵집",
+          "소금빵",
+          "성수동 빵집 지도"
+        ],
         "user_title": null,
         "user_activity": null,
         "user_restored": false,
@@ -109,6 +121,9 @@
     "category_version": 1,
     "p_skip": 0.38,
     "model_hidden": true,
+    "title_candidates": [
+      "별빛 빵집"
+    ],
     "user_title": "주말 빵집 나들이",
     "user_activity": "신메뉴 먹어 보기",
     "user_restored": true,
@@ -132,6 +147,9 @@
     "category_version": 1,
     "p_skip": 0.38,
     "model_hidden": true,
+    "title_candidates": [
+      "별빛 빵집"
+    ],
     "user_title": "주말 빵집 나들이",
     "user_activity": "신메뉴 먹어 보기",
     "user_restored": true,

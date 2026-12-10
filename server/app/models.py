@@ -25,6 +25,8 @@
   방과 사진은 모두 지우고 "이 방은 친구가 떠나서 닫혔다"는 사실만 남겨요. 떠난 사람이 누군지는 적지 않아요.
 
 - shots: 내가 올린 캡처 한 장과 분석 상태, 모델 결과, 사용자 수정을 저장해요.
+- bucket_items, bucket_item_shots, bucket_proposals, bucket_proposal_items, shared_bucket_items: 내년 버킷리스트와
+  친구 제안, 우리 버킷리스트(KAN-53). 자세한 설명은 아래 버킷리스트 칸에 있어요.
 
 user_id는 Supabase Auth가 정한 사용자 ID(토큰의 sub)예요.
 """
@@ -33,6 +35,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Date,
@@ -51,6 +54,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.config import get_settings
@@ -392,6 +396,8 @@ ShotActionType = Literal[
     "BUY", "LEARN", "ACHIEVE", "APPLY", "DO", "OTHER",
 ]
 SHOT_TEXT_MAX_LENGTH = 200
+# 앱이 고르게 보여 주는 제목 후보 수(KAN-59). 모델이 점수 높은 순으로 줘요.
+SHOT_TITLE_CANDIDATES = 3
 
 
 class Shot(Base):
@@ -428,6 +434,10 @@ class Shot(Base):
     category_version: Mapped[int | None] = mapped_column(Integer)
     p_skip: Mapped[float | None] = mapped_column(Float)
     model_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # 모델이 고른 제목 후보(최대 3개, 점수순). 첫 값은 보통 target과 같아요(0012).
+    title_candidates: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=list, server_default=text("'[]'")
+    )
 
     user_title: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
     user_activity: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
@@ -444,9 +454,16 @@ class Shot(Base):
         category_version: int | None,
         p_skip: float,
         hide_threshold: float | None = None,
+        title_candidates: tuple[str, ...] | list[str] = (),
     ) -> None:
         """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
         self.target = (target or "").strip() or None
+        candidates: list[str] = []
+        for value in ([self.target] if self.target else []) + list(title_candidates):
+            value = (value or "").strip()[:SHOT_TEXT_MAX_LENGTH]
+            if value and value not in candidates:
+                candidates.append(value)
+        self.title_candidates = candidates[:SHOT_TITLE_CANDIDATES]
         self.activity = (activity or "").strip() or None
         self.action_type = action_type
         self.category_id = category_id
@@ -460,3 +477,90 @@ class Shot(Base):
 
 
 Index("shots_user_saved_idx", Shot.user_id, Shot.saved_at.desc(), Shot.id.desc())
+
+
+# --- 내년 버킷리스트 (KAN-53) ---
+# - bucket_items: 내 버킷 항목 하나당 한 줄. 캡처에서 만들었으면 bucket_item_shots에 캡처가 붙어요.
+# - bucket_item_shots: 항목에 붙은 캡처 한 장당 한 줄. 캡처 한 장은 항목 하나에만 붙어요.
+# - bucket_proposals: 친구에게 "같이 하자"고 보낸 제안 하나당 한 줄. 상태는 pending, accepted, later.
+# - bucket_proposal_items: 제안에 담은 내 항목 하나당 한 줄.
+# - shared_bucket_items: 두 사람의 우리 버킷리스트 항목. (user_a, user_b)는 ID가 작은 사람이 a예요.
+#   제목과 분류는 들어갈 때 복사해 둬서, 원래 항목을 지워도 우리 버킷리스트에는 남아요.
+
+BucketProposalStatus = Literal["pending", "accepted", "later"]
+SharedBucketReason = Literal["both_saved", "proposed"]
+BUCKET_TITLE_MAX_LENGTH = 200
+BUCKET_MESSAGE_MAX_LENGTH = 200
+
+
+class BucketItem(Base):
+    __tablename__ = "bucket_items"
+    __table_args__ = (Index("bucket_items_user_idx", "user_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(BUCKET_TITLE_MAX_LENGTH))
+    done: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, server_default=func.now()
+    )
+
+
+class BucketItemShot(Base):
+    __tablename__ = "bucket_item_shots"
+    __table_args__ = (UniqueConstraint("shot_id", name="bucket_item_shots_shot_key"),)
+
+    item_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("bucket_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    shot_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("shots.id", ondelete="CASCADE"), primary_key=True)
+
+
+class BucketProposal(Base):
+    __tablename__ = "bucket_proposals"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'accepted', 'later')", name="bucket_proposals_status_check"),
+        Index("bucket_proposals_from_idx", "from_user_id", "to_user_id"),
+        Index("bucket_proposals_to_idx", "to_user_id", "from_user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    from_user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    to_user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    message: Mapped[str | None] = mapped_column(String(BUCKET_MESSAGE_MAX_LENGTH))
+    status: Mapped[BucketProposalStatus] = mapped_column(String(20), default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BucketProposalItem(Base):
+    __tablename__ = "bucket_proposal_items"
+
+    proposal_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("bucket_proposals.id", ondelete="CASCADE"), primary_key=True
+    )
+    item_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("bucket_items.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class SharedBucketItem(Base):
+    __tablename__ = "shared_bucket_items"
+    __table_args__ = (
+        CheckConstraint("user_a < user_b", name="shared_bucket_items_pair_check"),
+        CheckConstraint("reason IN ('both_saved', 'proposed')", name="shared_bucket_items_reason_check"),
+        # 같은 항목이 두 번 들어가지 않게 막아요. proposed는 "item:<항목 ID>", both_saved는 "title:<맞춘 제목>"이에요.
+        UniqueConstraint("user_a", "user_b", "source_key", name="shared_bucket_items_source_key"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_a: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    user_b: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    source_key: Mapped[str] = mapped_column(String(260))
+    title: Mapped[str] = mapped_column(String(BUCKET_TITLE_MAX_LENGTH))
+    category_id: Mapped[str | None] = mapped_column(String(40))
+    reason: Mapped[SharedBucketReason] = mapped_column(String(20))
+    done_by_a: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    done_by_b: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
