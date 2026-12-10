@@ -30,7 +30,7 @@ server/
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
-│   ├── closing.py   # 방 나가기(POST /rooms/{id}/leave), 계정 삭제(DELETE /me) (KAN-48)
+│   ├── closing.py   # 방 나가기(POST /rooms/{id}/leave), 계정 삭제(DELETE /me) (KAN-48), 올린 사진 모두 삭제(DELETE /me/photos) (KAN-52)
 │   ├── push.py      # 푸시 토큰 등록(/me/push-tokens)과 Expo로 알림 보내기 (KAN-48)
 │   ├── account_services.py # Supabase 로그인 계정 지우기, Apple 로그인 연결 끊기 (KAN-48)
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
@@ -354,6 +354,8 @@ GET /me
 우경  POST /rooms/{id}/leave   200 {"room_id": "...", "closed": true}    → 방 삭제
 민지  DELETE /me               200 {"deleted": true, "closed_rooms": 1, "apple_revoke": "not_apple_user"}
 ```
+
+**올린 사진 모두 삭제(`DELETE /me/photos`, KAN-52)** 는 나가기와 달리 앨범에 남아요. 내 사진, 제출, 분석 동의만 지우고, 두 사람이 맞다고 한 카드는 친구 사진만으로 남겨요(`recap_ready`). 남는 카드가 없으면 방은 사진 고르기(`awaiting_submission`, 분석 뒤였으면 `round` +1)로 돌아가요. 푸시는 없어요. 순서는 나가기와 같아요(방 잠금 → Storage 먼저 → DB). 규칙은 `delete_member_photos`.
 
 | 순서 | 하는 일 | 실패하면 |
 | --- | --- | --- |
