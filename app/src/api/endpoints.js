@@ -14,6 +14,8 @@ export const createRoom = () => api.post('/rooms', {});
 export const getRoom = (roomId, options) => api.get(`/rooms/${roomId}`, options);
 export const previewInvite = (code) => api.get(`/invites/${encodeURIComponent(code)}`, { auth: false });
 export const joinRoom = (roomId, inviteCode) => api.post(`/rooms/${roomId}/join`, { invite_code: inviteCode });
+// 앨범 나가기. 2명 앨범은 누가 나가든 방과 두 사람 사진이 모두 지워져요(KAN-48, 12/5 결정).
+export const leaveRoom = (roomId) => api.post(`/rooms/${roomId}/leave`, {});
 
 // 초대 코드만 알 때 방에 들어가요. 미리보기로 방 ID를 찾은 뒤 참여해요.
 export async function joinRoomByCode(code) {

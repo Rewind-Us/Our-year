@@ -3,25 +3,37 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { SketchLine } from '../components/SketchCard';
+import { leaveRoom } from '../api/endpoints';
 import { DEMO_MODE } from '../config';
 import { clearLinking } from '../rooms/linkingMock';
 import { removeRoom } from '../rooms/roomStore';
 import { color, space } from '../theme';
+import { comingSoon } from '../utils/comingSoon';
 
 // 08.6 앨범 옵션 (앨범 상세에서 ··· 눌렀을 때)
-// 서버에 나가기, 삭제 API가 아직 없어서 이 휴대폰의 앨범 목록에서만 지워요.
-// 나가거나 지우면 친구 화면에서 어떻게 되는지는 정책 합의 후 정해요.
+// 앨범에서 나가면 서버(POST /rooms/{id}/leave)가 방과 두 사람 사진을 모두 지워요(KAN-48, 12/5 결정).
+// 2명 앨범이라 나가기와 삭제가 같은 일이어서 「앨범에서 나가기」 하나만 둬요.
+// 친구에게 알림은 가지 않고, 친구가 앨범을 열면 "이 방은 더 이상 볼 수 없어요"가 보여요.
 export default function AlbumMenuScreen({ navigation, route }) {
   const { roomId } = route.params;
-  const [confirm, setConfirm] = useState(null);
-
-  const remove = async () => {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const leave = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!DEMO_MODE) await leaveRoom(roomId);
+    } catch (error) {
+      setBusy(false);
+      setConfirm(false);
+      comingSoon(error.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요.' : '지금은 앨범에서 나가지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
     await removeRoom(roomId);
     await clearLinking(roomId);
-    setConfirm(null);
+    setConfirm(false);
     navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   };
-
   const item = (label, onPress, { line = true, strong = false } = {}) => (
     <Pressable accessibilityRole="menuitem" onPress={onPress} style={styles.item}>
       <Text style={[styles.itemText, strong && styles.itemStrong]}>{label}</Text>
@@ -34,21 +46,21 @@ export default function AlbumMenuScreen({ navigation, route }) {
       <Pressable accessibilityRole="button" accessibilityLabel="옵션 닫기" onPress={navigation.goBack} style={styles.backdrop} />
       <SafeAreaView edges={['bottom']} style={styles.wrap}>
         <View accessibilityRole="menu" style={styles.menu}>
-          {item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true }), { line: DEMO_MODE })}
-          {DEMO_MODE ? item('앨범에서 나가기', () => setConfirm('leave')) : null}
-          {DEMO_MODE ? item('앨범 삭제', () => setConfirm('delete'), { line: false, strong: true }) : null}
+          {item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true }))}
+          {item('앨범에서 나가기', () => setConfirm(true), { line: false, strong: true })}
         </View>
         <Pressable accessibilityRole="button" onPress={navigation.goBack} style={styles.cancel}>
           <Text style={styles.cancelText}>취소</Text>
         </Pressable>
       </SafeAreaView>
       <ConfirmDialog
-        visible={confirm !== null}
-        title={confirm === 'delete' ? '앨범을 삭제할까요?' : '앨범에서 나갈까요?'}
-        body={confirm === 'delete' ? '[삭제하면 지워지는 범위, 보관 정책 합의 후]' : '[나가면 친구 화면에서 어떻게 되는지, 정책 합의 후]'}
-        okLabel={confirm === 'delete' ? '삭제' : '나가기'}
-        onOk={remove}
-        onCancel={() => setConfirm(null)}
+        visible={confirm}
+        title="앨범에서 나갈까요?"
+        body={'나가면 이 앨범과 두 사람의 사진, 회고 카드가 모두 지워져요. 친구도 더는 볼 수 없고, 되돌릴 수 없어요.'}
+        okLabel={busy ? '나가는 중' : '나가기'}
+        danger
+        onOk={leave}
+        onCancel={() => { if (!busy) setConfirm(false); }}
       />
     </View>
   );
