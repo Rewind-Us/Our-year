@@ -10,7 +10,7 @@
 보내는 알림(data.type)
 
     friend_submitted   친구가 사진을 골라 냈어요          → 방의 다른 사람
-    analysis_finished  분석이 끝났어요(후보 있음/없음/실패) → 방의 모든 사람
+    analysis_finished  분석이 끝났어요(후보 있음/없음/실패, 시간 초과 실패 포함) → 방의 모든 사람
     friend_reviewed    친구가 공개 여부와 같은 순간 확인을 마쳤어요 → 방의 다른 사람
     recap_ready        회고 카드가 준비됐어요              → 방의 다른 사람(마지막으로 답한 사람은 화면을 보고 있어요)
 
