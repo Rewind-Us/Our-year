@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { getAuthorizationHeaders } from '../api/client';
+import { createBucketItem } from '../api/bucket';
 import { getShot, getShots, retryShot, updateShot } from '../api/shots';
 import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
@@ -240,13 +241,20 @@ export default function ShotDetailScreen({ navigation, route }) {
   const save = async (patch) => apply(await (DEMO_MODE ? editMockShot(shot.shot_id, patch) : updateShot(shot.shot_id, patch)));
   const retry = async () => apply(await retryShot(shot.shot_id));
   const choose = async (choice) => {
-    // 고르면 저장하고 바로 다음 캡처로 넘어가요.
-    // 마지막 캡처면 예시 모드는 버킷리스트로, 실제 모드는 관심사 목록으로 돌아가요(버킷리스트 서버가 아직 없어요).
+    // 고르면 저장하고 바로 다음 캡처로 넘어가요. 마지막 캡처면 버킷리스트로 가요.
+    // 실제 모드에서 「내년에 해 볼래요」는 버킷 항목을 만들고, 서버가 캡처 결정도 next_year로 바꿔요(KAN-53).
     if (DEMO_MODE) await decide(shot, choice);
-    else await save({ decision: choice });
+    else if (choice === 'next_year' && shot.decision !== 'next_year') {
+      try {
+        await createBucketItem({ title: shotTitle(shot), shot_ids: [shot.shot_id] });
+      } catch (err) {
+        // 이미 버킷에 넣은 캡처면 결정만 저장해요.
+        if (err.code !== 'shot_in_bucket') throw err;
+        await save({ decision: choice });
+      }
+    } else await save({ decision: choice });
     if (goNext) goNext();
-    else if (DEMO_MODE) navigation.replace('Bucket');
-    else navigation.goBack();
+    else navigation.replace('Bucket');
   };
 
   return (

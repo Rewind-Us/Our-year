@@ -8,30 +8,52 @@ import { CLOSE } from '../art/icons';
 import Icon from '../components/Icon';
 import SketchBorder from '../components/SketchBorder';
 import { SketchLine } from '../components/SketchCard';
+import { getBucket as getServerBucket, getSharedBucket, proposeBucket } from '../api/bucket';
+import { FormMessage } from '../components/FieldGroup';
+import { DEMO_MODE } from '../config';
+import { proposableItems } from '../shots/bucketView';
 import { bucketItems, friendByName, getBucket, sendToFriend, toName } from '../shots/shotsMock';
 import { color, radius, space } from '../theme';
 
 // 12.5 친구에게 제안하기 (12 위에 뜨는 시트)
 // 내 리스트에만 있는 것 중에서 같이 하고 싶은 걸 골라 한마디와 함께 제안해요.
 // 둘 다 저장한 건 이미 우리 버킷리스트에 들어가 있어서 목록에서 빼고 아래에 알려 줘요.
-// 같은 앱을 쓰는 친구에게만 보내요. 지금은 친구 답을 기다리는 상태로 휴대폰에 기억하고(예시),
-// 서버가 생기면 친구에게 알림이 가고 친구가 항목마다 「좋아요」를 누르면 우리 버킷리스트에 들어가요.
+// 같은 앱을 쓰는 친구에게만 보내요. 예시 모드는 친구 답을 기다리는 상태로 휴대폰에 기억하고,
+// 실제 모드는 POST /bucket/proposals로 보내요. 친구가 받아 주면 우리 버킷리스트에 들어가요.
 export default function BucketInviteScreen({ navigation, route }) {
-  const friend = friendByName(route.params?.friend);
+  const friendId = route.params?.friendId;
+  const name = route.params?.friend;
+  const friend = DEMO_MODE ? friendByName(name) : { name: name || '친구', message: '' };
   const [items, setItems] = useState([]);
   const [on, setOn] = useState([]);
   const [msg, setMsg] = useState('');
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
+    if (!DEMO_MODE) {
+      Promise.all([getServerBucket(), getSharedBucket(friendId)])
+        .then(([bucket, shared]) => {
+          if (!active) return;
+          setItems(proposableItems(bucket.items, shared).map((it) => ({ id: it.item_id, title: it.title })));
+        })
+        .catch((err) => { if (active) setError(err.message || '버킷리스트를 불러오지 못했어요.'); });
+      return () => { active = false; };
+    }
     getBucket().then((st) => {
+      if (!active) return;
       const mine = bucketItems(st).filter((it) => !it.done && !friend.saved.includes(it.title));
       setItems(mine);
       // 예시 한마디가 있는 친구는 첫 항목을 미리 골라 둬요.
       setOn(friend.message && mine.length ? [mine[0].id] : []);
       setMsg(friend.message || '');
     });
-  }, [friend]);
+    return () => { active = false; };
+    // 예시 친구는 이름으로 정해져요. 실제 친구는 ID로 정해져요.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [friendId, name]);
 
   const toggle = (id) => {
     setSent(false);
@@ -40,9 +62,22 @@ export default function BucketInviteScreen({ navigation, route }) {
   const chosen = items.filter((it) => on.includes(it.id));
 
   const send = async () => {
-    if (!chosen.length) return;
-    await sendToFriend(friend.name, chosen.map((it) => it.title));
-    setSent(true);
+    if (!chosen.length || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (DEMO_MODE) await sendToFriend(friend.name, chosen.map((it) => it.title));
+      else {
+        await proposeBucket({ friend_id: friendId, item_ids: chosen.map((it) => it.id), message: msg.trim() || null });
+        setItems((cur) => cur.filter((it) => !on.includes(it.id)));
+        setOn([]);
+      }
+      setSent(true);
+    } catch (err) {
+      setError(err.message || '보내지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
   };
   const close = () => navigation.goBack();
 
@@ -86,6 +121,7 @@ export default function BucketInviteScreen({ navigation, route }) {
           </View>
 
           {!items.length ? <Text style={styles.empty}>제안할 수 있는 게 없어요.</Text> : null}
+          <FormMessage>{error}</FormMessage>
           <Text style={styles.label} nativeID="bucketMsg">한마디</Text>
           <TextInput
             accessibilityLabelledBy="bucketMsg"
@@ -100,13 +136,13 @@ export default function BucketInviteScreen({ navigation, route }) {
           />
         </ScrollView>
 
-        <Button label={chosen.length ? `${chosen.length}개 보내기` : '하나 이상 골라 주세요'} onPress={send} disabled={!chosen.length} style={styles.send} />
+        <Button label={chosen.length ? `${chosen.length}개 보내기` : '하나 이상 골라 주세요'} onPress={send} disabled={!chosen.length || busy} style={styles.send} />
         {sent ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${toName(friend.name)} 보냈어요. 우리 버킷리스트 보기`}
             accessibilityLiveRegion="polite"
-            onPress={() => navigation.replace('BucketOurs', { friend: friend.name })}
+            onPress={() => navigation.replace('BucketOurs', { friend: friend.name, friendId })}
             style={styles.toast}
           >
             <Text style={styles.toastText}>✓ {toName(friend.name)} 보냈어요</Text>
