@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getAuthorizationHeaders } from '../api/client';
@@ -69,28 +69,33 @@ export default function HiddenShotsScreen({ navigation }) {
   const [message, setMessage] = useState('');
   const [restoreMessage, setRestoreMessage] = useState('');
 
+  // 처음 목록을 불러와요. 실패하면 '다시 불러오기'로 다시 불러요.
+  const load = useCallback(async (isAlive = () => true) => {
+    setLoaded(false);
+    setMessage('');
+    try {
+      const [result, authHeaders] = await Promise.all([
+        listHiddenShots({}),
+        DEMO_MODE ? Promise.resolve({}) : getAuthorizationHeaders().catch(() => ({})),
+      ]);
+      if (!isAlive()) return;
+      setHeaders(authHeaders || {});
+      setItems(result.items || []);
+      setNextCursor(result.next_cursor || null);
+    } catch (error) {
+      if (isAlive()) setMessage(error.message || '숨긴 캡처를 불러오지 못했어요.');
+    } finally {
+      if (isAlive()) setLoaded(true);
+    }
+  }, []);
+
   useEffect(() => {
     let alive = true;
-    (async () => {
-      try {
-        const [result, authHeaders] = await Promise.all([
-          listHiddenShots({}),
-          DEMO_MODE ? Promise.resolve({}) : getAuthorizationHeaders().catch(() => ({})),
-        ]);
-        if (!alive) return;
-        setHeaders(authHeaders || {});
-        setItems(result.items || []);
-        setNextCursor(result.next_cursor || null);
-      } catch (error) {
-        if (alive) setMessage(error.message || '숨긴 캡처를 불러오지 못했어요.');
-      } finally {
-        if (alive) setLoaded(true);
-      }
-    })();
+    load(() => alive);
     return () => {
       alive = false;
     };
-  }, []);
+  }, [load]);
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -143,7 +148,9 @@ export default function HiddenShotsScreen({ navigation }) {
         <View style={styles.loading}>
           <ActivityIndicator color={color.text} accessibilityLabel="숨긴 캡처를 불러오는 중" />
         </View>
-      ) : items.length === 0 && !message ? (
+      ) : items.length === 0 && message ? (
+        <Button label="다시 불러오기" variant="outline" onPress={() => load()} style={styles.moreButton} />
+      ) : items.length === 0 ? (
         <Text style={styles.empty}>숨긴 캡처가 없어요.</Text>
       ) : (
         <>
