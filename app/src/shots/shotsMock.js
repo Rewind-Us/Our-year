@@ -15,6 +15,7 @@ export const CATEGORY_RESPONSE = {
     { category_id: 'study', label: '공부', icon_key: 'study', order: 3 },
     { category_id: 'culture', label: '문화생활', icon_key: 'culture', order: 4 },
     { category_id: 'hobby', label: '취미', icon_key: 'hobby', order: 5 },
+    { category_id: 'shopping', label: '쇼핑', icon_key: 'shopping', order: 6 },
     { category_id: 'other', label: '기타', icon_key: 'other', order: 99 },
   ],
   retired: [],
@@ -22,7 +23,7 @@ export const CATEGORY_RESPONSE = {
 export const CATEGORIES = [...CATEGORY_RESPONSE.items].sort((a, b) => a.order - b.order);
 
 // icon_key를 아이콘으로 바꿔요. 모르는 키는 기본 아이콘이에요.
-const ICONS = { food: '🍽', travel: '📍', study: '📖', culture: '♪', hobby: '✦' };
+const ICONS = { food: '🍽', travel: '📍', study: '📖', culture: '♪', hobby: '✦', shopping: '🛍' };
 export const categoryIcon = (iconKey) => ICONS[iconKey] || '•';
 
 // 없어진 키는 retired의 merged_into로, 모르는 키는 other로 봐요.
