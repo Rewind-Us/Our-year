@@ -37,6 +37,7 @@ from app.account_services import (
 )
 from app.auth import CurrentUser, get_current_user
 from app.db import get_session
+from app.bucket import delete_user_bucket_rows
 from app.models import (
     AnalysisConsent,
     Candidate,
@@ -180,7 +181,7 @@ def delete_me(
 ) -> DeleteMeResponse:
     """계정을 지워요(애플 심사 필수). 되돌릴 수 없어요.
 
-    지우는 것: 내가 들어간 방 모두(친구 사진 포함, 친구에게 푸시는 안 보냄), 내 캡처와 이미지, 닉네임, 약관 동의 기록,
+    지우는 것: 내가 들어간 방 모두(친구 사진 포함, 친구에게 푸시는 안 보냄), 내 캡처와 이미지, 버킷리스트와 제안, 우리 버킷리스트, 닉네임, 약관 동의 기록,
     푸시 토큰, 방 닫힘 기록, Supabase 로그인 계정. Apple로 가입했으면 Apple 로그인 연결도 끊어요.
     """
     # 1. Apple 연결 끊기. 코드가 5분만 유효해서 맨 먼저 해요. 실패해도 삭제는 계속해요.
@@ -213,6 +214,7 @@ def delete_me(
         delete_room_rows(session, room, user.id, "account_deleted")
 
     # 3. 내 정보
+    delete_user_bucket_rows(session, user.id)
     shot_ids = select(Shot.id).where(Shot.user_id == user.id)
     session.execute(delete(Job).where(Job.shot_id.in_(shot_ids)))
     session.execute(delete(Shot).where(Shot.user_id == user.id))
