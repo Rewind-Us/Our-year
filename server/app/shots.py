@@ -62,6 +62,7 @@ class ShotResponse(BaseModel):
     category_version: int
     p_skip: float | None
     model_hidden: bool
+    title_candidates: list[str]
     user_title: str | None
     user_activity: str | None
     user_restored: bool
@@ -102,6 +103,7 @@ def _shot_response(shot: Shot) -> ShotResponse:
         category_version=shot.category_version if shot.category_version is not None else CATALOG.category_version,
         p_skip=shot.p_skip,
         model_hidden=shot.model_hidden,
+        title_candidates=list(shot.title_candidates or []),
         user_title=shot.user_title,
         user_activity=shot.user_activity,
         user_restored=shot.user_restored,

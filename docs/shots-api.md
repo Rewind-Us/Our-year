@@ -63,6 +63,7 @@
 - `status`는 `queued`(대기), `analyzing`(분석 중), `done`(완료), `failed`(실패)예요. 분석 실패 코드는 `error_code`에 담아요. 그 외에는 `null`이에요.
 - 모델 결과는 `target`, `activity`, `action_type`, `category_id`, `p_skip`, `model_hidden`이에요. 결과가 아직 없거나 모델이 판별하지 못한 값은 `null`이에요. 미분석 캡처의 `model_hidden`은 `false`예요. `category_version`에는 분류에 쓴 목록의 버전이 들어가고, 미분석 캡처는 현재 목록의 버전을 써요.
 - `action_type`은 `VISIT`, `EAT`, `EXPERIENCE`, `TRAVEL`, `STAY`, `WATCH`, `BUY`, `LEARN`, `ACHIEVE`, `APPLY`, `DO`, `OTHER` 또는 `null`이에요.
+- `title_candidates`는 모델이 고른 제목 후보예요. 점수순으로 최대 3개이고, `target`이 있으면 맨 앞이에요. 미분석이거나 후보가 없으면 빈 목록이에요. 앱은 후보를 보여 주고, 사용자가 고르면 `PATCH`의 `user_title`로 저장해요(KAN-59). 다시 분석해도 고른 제목은 유지돼요.
 - `display_title`은 `user_title`, `target`, `activity` 순으로 비어 있지 않은 첫 값이에요. 모두 비었으면 `null`이고 앱이 직접 입력을 안내해요. 사용자 활동은 `user_activity`로 따로 내려요.
 - 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 0.38이고, 점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
 - `preview_url`은 서버 경로예요. 소유자가 인증 토큰을 넣어 호출하면 이미지를 받아요. 이미지 응답의 캐시 정책은 `private, no-store`예요.
