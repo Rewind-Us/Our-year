@@ -21,7 +21,9 @@ const CARD = 300;
 const GAP = 24;
 export default function RecapScreen({ navigation, route }) {
   const { roomId } = route.params;
-  const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
+  const { room, data, now, myName, friendName } = useLinking(roomId, { poll: true });
+  // 친구가 앨범을 나갔으면 친구 사진 자리에 그 사실을 적어요(12/10 결정).
+  const friendLabel = room?.partner_left ? '친구가 나갔어요' : `${friendName}의 사진`;
   const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
   // 첫 카드가 어느 폭의 화면에서든 가운데에 오도록 좌우 여백을 계산해요.
@@ -67,7 +69,7 @@ export default function RecapScreen({ navigation, route }) {
               <SketchCard style={styles.card}>
                 <View style={styles.pair}>
                   <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
-                  <PhotoBox uri={friendPhoto(m)?.preview_url} label={`${friendName}의 사진`} style={styles.photo} />
+                  <PhotoBox uri={friendPhoto(m)?.preview_url} label={friendLabel} style={styles.photo} />
                 </View>
                 <View style={styles.pair}>
                   <Text style={styles.caption}>{myName}의 시선</Text>
