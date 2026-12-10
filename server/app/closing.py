@@ -36,16 +36,17 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.account_services import (
-    AppleRevokeResult,
     AppleRevoker,
+    AppleRevokeResult,
     AuthAdmin,
     AuthAdminError,
     get_apple_revoker,
     get_auth_admin,
 )
 from app.auth import CurrentUser, get_current_user
-from app.db import get_session
 from app.bucket import delete_user_bucket_rows
+from app.candidates import _load_states
+from app.db import get_session
 from app.models import (
     AnalysisConsent,
     Candidate,
@@ -63,7 +64,6 @@ from app.models import (
     Submission,
     SubmissionPhoto,
 )
-from app.candidates import _load_states
 from app.push import friend_left, notify_after_commit
 from app.rooms import _error, _is_member, _not_room_member, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
@@ -87,6 +87,11 @@ ClosureReason = Literal["left", "account_deleted"]
 class LeaveResponse(BaseModel):
     room_id: str
     closed: bool = Field(description="마지막 사람이 나가 방과 사진이 모두 지워졌으면 true. 친구가 남아 있으면 false")
+
+
+class DeleteMyPhotosResponse(BaseModel):
+    deleted_photos: int = Field(description="지운 사진 수(모든 앨범 합)")
+    rooms: int = Field(description="사진을 지운 앨범 수")
 
 
 class DeleteMeRequest(BaseModel):
@@ -244,6 +249,70 @@ def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: Closu
     return others
 
 
+def delete_member_photos(session: Session, room: Room, user_id: str) -> int:
+    """방에서 한 사람이 올린 사진만 지우고, 그 사람은 방에 그대로 남겨요. 지운 사진 수를 돌려줘요.
+
+    - 내 사진, 제출, 분석 동의를 지워요. 친구의 사진과 제출은 그대로예요.
+    - 두 사람이 모두 「맞아요」한 이번 회차 카드는 남겨요(친구 사진만 남음). 사진이 하나도 안 남는 카드와
+      끝나지 않은 후보, 지난 회차 후보, 분석 작업은 지워요.
+    - 남은 카드가 있으면 방은 recap_ready예요. 없으면 다시 고를 수 있게 awaiting_submission으로 돌아가요.
+      분석이 시작된 뒤였으면 회차(round)를 1 올려요(다시 고르기와 같아요). 친구가 나간 방은 보기만 할 수 있어서
+      awaiting_submission 대신 no_candidates가 돼요.
+    커밋은 부른 쪽에서 해요. Storage 파일은 부르기 전에 지워 둬야 해요(member_photo_paths).
+    """
+    room_id = room.id
+    my_photo_ids = list(session.scalars(select(Photo.id).where(Photo.room_id == room_id, Photo.user_id == user_id)))
+    before_analysis = room.status == "awaiting_submission"
+    alone = not _other_member_ids(session, room_id, user_id)
+
+    keep: set[str] = set()
+    if room.status in ("reviewing", "recap_ready"):
+        for state in _load_states(session, room):
+            if state.status()[0] != "confirmed":
+                continue
+            if any(photo.user_id != user_id for photo in state.photos):
+                keep.add(state.candidate.id)
+    drop_ids = list(
+        session.scalars(select(Candidate.id).where(Candidate.room_id == room_id, Candidate.id.not_in(keep)))
+    )
+    if drop_ids:
+        session.execute(delete(CandidateResponse).where(CandidateResponse.candidate_id.in_(drop_ids)))
+        session.execute(delete(CandidatePhoto).where(CandidatePhoto.candidate_id.in_(drop_ids)))
+        session.execute(delete(Candidate).where(Candidate.id.in_(drop_ids)))
+    if my_photo_ids:
+        session.execute(delete(CandidatePhoto).where(CandidatePhoto.photo_id.in_(my_photo_ids)))
+    if not before_analysis:
+        # 분석 작업도 지워요. 워커가 돌리던 중이면 작업이 없어진 걸 보고 그만둬요.
+        session.execute(update(Room).where(Room.id == room_id).values(job_id=None))
+        session.execute(delete(Job).where(Job.room_id == room_id))
+
+    session.execute(
+        delete(SubmissionPhoto).where(SubmissionPhoto.room_id == room_id, SubmissionPhoto.user_id == user_id)
+    )
+    session.execute(delete(Submission).where(Submission.room_id == room_id, Submission.user_id == user_id))
+    session.execute(
+        delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id, AnalysisConsent.user_id == user_id)
+    )
+    session.execute(delete(Photo).where(Photo.room_id == room_id, Photo.user_id == user_id))
+
+    session.refresh(room)
+    if keep:
+        room.status = "recap_ready"
+    elif not before_analysis:
+        if alone and session.get(RoomClosure, (room_id, user_id)) is not None:
+            room.status = "no_candidates"
+        else:
+            room.status = "awaiting_submission"
+            room.round += 1
+    logger.info(
+        "방 %s에서 한 사람의 사진 %d장을 지웠어요(남은 카드 %d개)",
+        room_id,
+        len(my_photo_ids),
+        len(keep),
+    )
+    return len(my_photo_ids)
+
+
 # --- API ---
 
 
@@ -267,6 +336,31 @@ def leave_room(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, st
     closed = remove_member(session, room, user.id, "left")
     session.commit()
     return LeaveResponse(room_id=str(room_id), closed=closed)
+
+
+@router.delete("/me/photos", response_model=DeleteMyPhotosResponse)
+def delete_my_photos(user: CurrentUserDep, session: SessionDep, storage: StorageDep) -> DeleteMyPhotosResponse:
+    """내가 모든 앨범에 올린 사진을 지워요(내 정보 「올린 사진 모두 삭제」, 12/10 대흠 결정). 되돌릴 수 없어요.
+
+    앨범에서 나가지 않아요. 친구에게 푸시도 보내지 않아요. 캡처(저장만 했던 올해)는 지우지 않아요.
+    규칙은 delete_member_photos를 봐요. 다시 부르면 지울 게 없어 0장으로 끝나요.
+    """
+    room_ids = sorted(session.scalars(select(RoomMember.room_id).where(RoomMember.user_id == user.id)))
+    rooms = [room for room_id in room_ids if (room := session.get(Room, room_id, with_for_update=True)) is not None]
+    paths = [path for room in rooms for path in member_photo_paths(session, room.id, user.id)]
+    try:
+        storage.delete_many(paths)
+    except StorageError as exc:
+        session.rollback()
+        raise _storage_unavailable() from exc
+    deleted = 0
+    touched = 0
+    for room in rooms:
+        count = delete_member_photos(session, room, user.id)
+        deleted += count
+        touched += 1 if count else 0
+    session.commit()
+    return DeleteMyPhotosResponse(deleted_photos=deleted, rooms=touched)
 
 
 @router.delete("/me", response_model=DeleteMeResponse)
