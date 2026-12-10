@@ -11,9 +11,9 @@ import { color, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
 
 // 08.6 앨범 옵션 (앨범 상세에서 ··· 눌렀을 때)
-// 앨범에서 나가면 서버(POST /rooms/{id}/leave)가 방과 두 사람 사진을 모두 지워요(KAN-48, 12/5 결정).
-// 2명 앨범이라 나가기와 삭제가 같은 일이어서 「앨범에서 나가기」 하나만 둬요.
-// 친구에게 알림은 가지 않고, 친구가 앨범을 열면 "이 방은 더 이상 볼 수 없어요"가 보여요.
+// 앨범에서 나가면 서버(POST /rooms/{id}/leave)가 내 사진만 지우고, 앨범은 친구에게 남아요(12/10 대흠 결정).
+// 친구에게는 "친구가 앨범을 나갔어요" 알림이 가요. 마지막 사람이 나가면 앨범이 통째로 지워져요.
+// 내 쪽에서는 나가기와 삭제가 같은 일이어서 「앨범에서 나가기」 하나만 둬요.
 export default function AlbumMenuScreen({ navigation, route }) {
   const { roomId } = route.params;
   const [confirm, setConfirm] = useState(false);
@@ -60,7 +60,7 @@ export default function AlbumMenuScreen({ navigation, route }) {
       <ConfirmDialog
         visible={confirm}
         title="앨범에서 나갈까요?"
-        body={'나가면 이 앨범과 두 사람의 사진, 회고 카드가 모두 지워져요. 친구도 더는 볼 수 없고, 되돌릴 수 없어요.'}
+        body={'나가면 내가 올린 사진이 지워지고, 이 앨범을 더는 볼 수 없어요. 앨범은 친구에게 남고, 친구에게 나갔다는 알림이 가요. 되돌릴 수 없어요.'}
         okLabel={busy ? '나가는 중' : '나가기'}
         danger
         onOk={leave}

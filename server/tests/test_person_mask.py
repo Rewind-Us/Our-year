@@ -255,7 +255,7 @@ def test_leave_room_deletes_masks(client, full_room, wookyung, storage):
 
 
 def test_delete_me_deletes_masks_in_my_rooms(client, full_room, wookyung, minji, storage, auth_admin):
-    """계정을 지우면 방의 두 사람 사진과 마스크가 모두 지워져요."""
+    """계정을 지우면 내 사진과 마스크가 지워져요. 친구 것은 앨범에 남아요(12/10 대흠 결정)."""
     upload_with_mask(client, wookyung, full_room, photo(), png((320, 240)))
     upload_with_mask(client, minji, full_room, photo(), png((320, 240)))
     assert len([p for p in storage.files if p.endswith(".mask.png")]) == 2
@@ -263,7 +263,8 @@ def test_delete_me_deletes_masks_in_my_rooms(client, full_room, wookyung, minji,
     response = client.delete("/me", headers=minji)
 
     assert response.status_code == 200, response.json()
-    assert storage.files == {}
+    assert len(storage.files) == 2  # 우경의 사진과 마스크
+    assert len([p for p in storage.files if p.endswith(".mask.png")]) == 1
 
 
 # --- 분석 워커 ---

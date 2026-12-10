@@ -336,11 +336,12 @@ GET /me
 
 ## 방 나가기와 계정 삭제 (`app/closing.py`, KAN-48)
 
-**2명 방은 누구든(방장이든 친구든) 방을 나가거나 계정을 지우면 방과 두 사람 사진(Storage 파일 포함), 후보, 회고 카드가 모두 지워져요.** 남은 사람에게 푸시는 보내지 않고(12/5 우경 결정), 그 방을 열면 410 `room_closed`("이 방은 더 이상 볼 수 없어요")를 받아요.
+**나간 사람의 사진(Storage 파일 포함)과 답만 지우고 앨범은 남은 사람에게 남아요**(12/10 대흠 결정, 12/5의 "방 전체 삭제"를 바꿈). 남은 사람에게 `friend_left` 푸시를 보내요. 분석이 시작된 뒤 나갔으면 두 사람이 맞다고 한 회고 카드만(남은 사람 사진만) 남고 방은 보기 전용(`partner_left: true`)이에요. 마지막 사람이 나가면 방이 지워져요. 자세한 건 [잇기 API 계약](../docs/linking-api.md#방-나가기와-계정-삭제-kan-48).
 
 ```
-민지  POST /rooms/{id}/leave   200 {"room_id": "...", "closed": true}
-우경  GET  /rooms/{id}         410 {"detail": {"code": "room_closed", "reason": "left", ...}}
+민지  POST /rooms/{id}/leave   200 {"room_id": "...", "closed": false}   → 우경에게 friend_left 푸시
+우경  GET  /rooms/{id}         200 {..., "status": "recap_ready", "partner_left": true}
+우경  POST /rooms/{id}/leave   200 {"room_id": "...", "closed": true}    → 방 삭제
 민지  DELETE /me               200 {"deleted": true, "closed_rooms": 1, "apple_revoke": "not_apple_user"}
 ```
 
