@@ -188,14 +188,6 @@ function RealShots({ navigation }) {
     }
   };
 
-  const openHidden = () => {
-    if (navigation.getState().routeNames.includes(HIDDEN_SHOTS_ROUTE)) {
-      navigation.navigate(HIDDEN_SHOTS_ROUTE);
-    } else {
-      setNotice('숨긴 캡처 화면은 준비 중이에요.');
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Snow />
@@ -212,7 +204,7 @@ function RealShots({ navigation }) {
           <Button label="전체 캡처 보기" variant="text" onPress={() => navigation.navigate('ShotCategory')} />
         ) : null}
         {data?.hiddenCount ? (
-          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={openHidden} />
+          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE)} />
         ) : null}
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
