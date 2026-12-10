@@ -1,0 +1,43 @@
+# 올해 우리는 분석 워커 배포용 이미지 (KAN-47)
+# 잇기 모델 v1(MegaLoc + LoRA, KAN-44)을 CPU로 돌려요. GPU는 필요 없어요(4코어에서 60장x2명 약 33초).
+# 안내: docs/deploy.md "분석 워커 배포". Fly.io는 fly.worker.toml로 올려요: fly deploy -c fly.worker.toml
+#
+# 키(DATABASE_URL, SUPABASE_*, HF_TOKEN 등)는 이미지에 넣지 않고 호스팅의 환경 변수(secret)로 넣어요.
+# 바깥에서 워커로 들어오는 포트는 없어요. 워커가 DB에서 작업을 가져가요.
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    APP_ENV=production \
+    ANALYSIS_RUNNER=worker \
+    LINKING_ENGINE=model \
+    LINKING_DEVICE=cpu \
+    HF_HOME=/srv/cache/huggingface \
+    TORCH_HOME=/srv/cache/torch
+
+WORKDIR /srv
+
+# 1) CPU용 torch를 먼저 받아요. 기본 PyPI의 리눅스 torch는 GPU(CUDA)용이라 수 GB예요.
+#    버전은 requirements-model.txt와 같아야 해요(tests/test_deploy_files.py가 확인해요).
+RUN pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+
+# 2) 서버 라이브러리와 나머지 모델 라이브러리. torch는 이미 있어서 다시 받지 않아요.
+COPY requirements.txt requirements-model.txt ./
+RUN pip install -r requirements.txt -r requirements-model.txt
+
+COPY app ./app
+
+# 3) 모델(약 920MB)을 이미지 만들 때 미리 받아요. 커밋 해시로 고정돼 있고 sha256도 확인해요.
+#    그래서 워커가 다시 켜질 때마다 Hugging Face에서 다시 받지 않아요.
+RUN python -c "from app.linking_v1.model import load_model; load_model('cpu')"
+
+# 4) 켜질 때는 Hugging Face에 접속하지 않고 이미지 안 캐시만 써요. 캐시가 없으면 받지 않고 바로 멈춰요.
+ENV HF_HUB_OFFLINE=1
+
+# root가 아닌 사용자로 돌려요. 모델 캐시는 읽기만 하면 돼요.
+RUN useradd --create-home --uid 10001 worker && chown -R worker /srv/cache
+USER worker
+
+# 멈춤 신호(SIGTERM)를 받으면 하던 분석을 끝낸 뒤 멈춰요(app/worker.py).
+CMD ["python", "-m", "app.worker"]

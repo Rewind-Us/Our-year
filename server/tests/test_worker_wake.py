@@ -1,0 +1,173 @@
+"""꺼진 분석 워커 켜기와 워커 스스로 끝내기 (KAN-47, 필요할 때만 켜는 운영)."""
+
+import threading
+from datetime import timedelta
+
+import httpx
+import pytest
+
+from app import worker, worker_wake
+from app.analysis import utc_now
+from app.config import Settings, get_settings
+from sqlalchemy import select
+
+from app.models import SHOT_JOB_KIND, Job, Room
+from tests.test_retry_reselect import both_submit, read_room
+from tests.test_shots import upload
+
+pytestmark = pytest.mark.usefixtures("storage")
+
+
+class CountingWaker:
+    def __init__(self):
+        self.calls = 0
+
+    def wake(self) -> int:
+        self.calls += 1
+        return 1
+
+
+@pytest.fixture
+def waker():
+    fake = CountingWaker()
+    worker_wake.set_worker_waker_override(fake)
+    yield fake
+    worker_wake.set_worker_waker_override(None)
+
+
+@pytest.fixture
+def worker_mode(monkeypatch):
+    monkeypatch.setenv("ANALYSIS_RUNNER", "worker")
+    get_settings.cache_clear()
+    yield get_settings()
+    get_settings.cache_clear()
+
+
+def fly_api(machines, seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, request.headers["authorization"]))
+        if request.method == "GET":
+            return httpx.Response(200, json=machines)
+        return httpx.Response(200, json={"ok": True})
+
+    return httpx.Client(base_url=worker_wake.MACHINES_API, transport=httpx.MockTransport(handler))
+
+
+def test_fly_waker_starts_only_stopped_machines():
+    seen = []
+    machines = [{"id": "m1", "state": "stopped"}, {"id": "m2", "state": "started"}, {"id": "m3", "state": "suspended"}]
+    waker = worker_wake.FlyWorkerWaker("our-year-worker", "abc", client=fly_api(machines, seen))
+
+    assert waker.wake() == 2
+    assert [(m, p) for m, p, _ in seen] == [
+        ("GET", "/v1/apps/our-year-worker/machines"),
+        ("POST", "/v1/apps/our-year-worker/machines/m1/start"),
+        ("POST", "/v1/apps/our-year-worker/machines/m3/start"),
+    ]
+    assert seen[0][2] == "Bearer abc"
+
+
+def test_fly_waker_keeps_flyv1_token_and_skips_quick_repeat():
+    seen = []
+    waker = worker_wake.FlyWorkerWaker("w", "FlyV1 fm2_x", client=fly_api([{"id": "m1", "state": "stopped"}], seen))
+
+    assert waker.wake() == 1
+    assert waker.wake() == 0  # 캡처를 연달아 올려도 몇 초 안에는 한 번만 불러요.
+    assert len(seen) == 2 and seen[0][2] == "FlyV1 fm2_x"
+
+
+def test_waker_is_chosen_by_fly_settings(monkeypatch):
+    monkeypatch.setattr(worker_wake, "_default", None)
+    assert isinstance(worker_wake.get_worker_waker(Settings(_env_file=None)), worker_wake.NoopWorkerWaker)
+
+    monkeypatch.setattr(worker_wake, "_default", None)
+    settings = Settings(_env_file=None, fly_worker_app="our-year-worker", fly_api_token="t")
+    assert isinstance(worker_wake.get_worker_waker(settings), worker_wake.FlyWorkerWaker)
+
+
+def test_wake_failure_does_not_raise():
+    class Broken:
+        def wake(self):
+            raise httpx.ConnectError("down")
+
+    worker_wake.set_worker_waker_override(Broken())
+    try:
+        worker_wake.wake_worker()  # 로그만 남기고 넘어가요.
+    finally:
+        worker_wake.set_worker_waker_override(None)
+
+
+def test_submit_in_worker_mode_wakes_worker(client, full_room, wookyung, minji, worker_mode, waker):
+    _, _, room = both_submit(client, full_room, wookyung, minji)
+
+    assert room["status"] == "analyzing"
+    assert waker.calls == 1  # 두 번째 제출로 작업이 생길 때만
+
+
+def test_inline_mode_does_not_wake(client, full_room, wookyung, minji, waker):
+    both_submit(client, full_room, wookyung, minji)
+    assert waker.calls == 0
+
+
+def test_capture_upload_in_worker_mode_wakes_worker(client, wookyung, worker_mode, waker):
+    assert upload(client, wookyung).status_code == 201
+    assert waker.calls == 1
+
+
+def test_reading_room_wakes_again_when_job_waits_long(
+    client, full_room, wookyung, minji, worker_mode, waker, db_sessionmaker
+):
+    both_submit(client, full_room, wookyung, minji)
+    read_room(client, wookyung, full_room)
+    assert waker.calls == 1  # 방금 만든 작업은 다시 켜지 않아요.
+
+    with db_sessionmaker() as session:
+        job = session.get(Job, session.get(Room, full_room["id"]).job_id)
+        job.created_at = utc_now() - timedelta(seconds=45)
+        session.commit()
+    assert read_room(client, wookyung, full_room)["status"] == "analyzing"
+    assert waker.calls == 2
+
+
+def test_listing_shots_wakes_again_when_shot_job_waits_long(client, wookyung, worker_mode, waker, db_sessionmaker):
+    assert upload(client, wookyung).status_code == 201
+    assert client.get("/shots", headers=wookyung).status_code == 200
+    assert waker.calls == 1  # 방금 올린 캡처의 작업은 다시 켜지 않아요.
+
+    with db_sessionmaker() as session:
+        job = session.scalars(select(Job).where(Job.kind == SHOT_JOB_KIND)).one()
+        job.created_at = utc_now() - timedelta(seconds=45)
+        session.commit()
+    assert client.get("/shots", headers=wookyung).status_code == 200
+    assert waker.calls == 2
+
+
+def test_listing_shots_in_inline_mode_does_not_wake(client, wookyung, waker):
+    assert client.get("/shots", headers=wookyung).status_code == 200
+    assert waker.calls == 0
+
+
+def test_worker_exits_after_idle_time(db_sessionmaker):
+    settings = Settings(_env_file=None, analysis_runner="worker", worker_poll_seconds=0.05, worker_idle_exit_seconds=1)
+    done = threading.Event()
+
+    def run():
+        worker.run_forever(db_sessionmaker, settings, threading.Event())
+        done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    assert done.wait(5), "줄이 비면 1초 뒤 끝나야 해요"
+
+
+def test_worker_keeps_running_when_idle_exit_is_off(db_sessionmaker):
+    settings = Settings(_env_file=None, analysis_runner="worker", worker_poll_seconds=0.05)
+    stop, done = threading.Event(), threading.Event()
+
+    def run():
+        worker.run_forever(db_sessionmaker, settings, stop)
+        done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    assert not done.wait(1.5)
+    stop.set()
+    assert done.wait(5)

@@ -55,6 +55,7 @@ from app.person_mask import PersonMaskError, image_size, mask_path, prepare_pers
 from app.push import friend_submitted, notify_after_commit
 from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
+from app.worker_wake import wake_worker
 
 router = APIRouter(tags=["photos"])
 
@@ -357,12 +358,15 @@ def _delete_quietly(storage: PhotoStorage, path: str) -> None:
 def _schedule_analysis(
     background_tasks: BackgroundTasks, make_session: sessionmaker[Session], job_id: str, settings: Settings
 ) -> None:
-    """작업은 이미 jobs에 queued로 들어가 있어요. worker 모드면 분석 워커가 가져가니 할 일이 없어요(KAN-43).
+    """작업은 이미 jobs에 queued로 들어가 있어요. worker 모드면 분석 워커가 가져가요(KAN-43).
 
-    inline 모드(워커 배포 전 기본값)에서만 응답을 보낸 뒤 이 프로세스에서 바로 돌려요.
+    worker 모드는 응답 뒤 꺼져 있는 워커를 켜요(KAN-47, 설정이 없으면 아무것도 안 함).
+    inline 모드(로컬 개발, 테스트 기본값)는 응답을 보낸 뒤 이 프로세스에서 바로 돌려요.
     """
     if settings.analysis_runner == "inline":
         background_tasks.add_task(run_fake_analysis, make_session, job_id, settings.target_year)
+    else:
+        background_tasks.add_task(wake_worker)
 
 
 @router.post("/rooms/{room_id}/submit", response_model=RoomResponse)
