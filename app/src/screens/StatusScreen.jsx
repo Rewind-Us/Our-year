@@ -170,6 +170,9 @@ function StatusView({ navigation, roomId, stage, mySubmission, friendSubmission,
             label={stage === 'recap_ready' && !DEMO_MODE ? '회고 카드 보기' : '공개할 사진 고르기'}
             onPress={() => navigation.navigate(stage === 'recap_ready' && !DEMO_MODE ? 'Recap' : 'Approve', { roomId })}
           />
+        ) : loaded ? (
+          <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
+            navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Status' })} />
         ) : null
       }
     >

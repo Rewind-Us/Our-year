@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, setTokenProvider } from '../api/client';
+import { clearYearbooks } from '../photos/yearbookStore';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 // 로그인 상태를 앱 전체에 알려 줘요.
@@ -59,8 +60,10 @@ export function AuthProvider({ children }) {
       return undefined;
     }
     const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      const previousOwner = sessionRef.current?.user.id;
       sessionRef.current = nextSession;
       setSession(nextSession);
+      if (previousOwner && previousOwner !== nextSession?.user.id) clearYearbooks(previousOwner).catch(() => {});
 
       if (!nextSession) {
         loadedUserRef.current = null;

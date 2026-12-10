@@ -6,6 +6,7 @@ const PAGE = 500;
 async function loadPhotos(createdAfter, createdBefore, maxPages, isCancelled = () => false) {
   const assets = [];
   let after;
+  const cursors = new Set();
   for (let i = 0; i < maxPages && !isCancelled(); i += 1) {
     const page = await MediaLibrary.getAssetsAsync({
       mediaType: MediaLibrary.MediaType.photo,
@@ -16,7 +17,10 @@ async function loadPhotos(createdAfter, createdBefore, maxPages, isCancelled = (
       after,
     });
     assets.push(...page.assets);
-    if (!page.hasNextPage || !page.endCursor || page.endCursor === after) break;
+    if (!page.hasNextPage || i + 1 >= maxPages) break;
+    // 부분 결과만으로 기기에 저장된 이어북 사진의 삭제 여부를 판단하지 않아요.
+    if (!page.endCursor || cursors.has(page.endCursor)) throw new Error('Incomplete photo library scan');
+    cursors.add(page.endCursor);
     after = page.endCursor;
   }
   return assets;
@@ -28,6 +32,13 @@ export async function loadYear(year, maxPages = 6, isCancelled) {
   const createdBefore = new Date(year + 1, 0, 1).getTime();
   const assets = await loadPhotos(createdAfter - 1, createdBefore, maxPages, isCancelled);
   return groupYearPhotos(assets, year);
+}
+
+export async function loadMonth(year, month, isCancelled) {
+  const start = new Date(year, month - 1, 1).getTime();
+  const next = new Date(year, month, 1).getTime();
+  return (await loadPhotos(start - 1, next, Infinity, isCancelled))
+    .filter(({ creationTime }) => creationTime >= start && creationTime < next);
 }
 
 export function groupYearPhotos(assets, year) {

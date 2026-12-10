@@ -3,13 +3,13 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { selectedGalleryPhotos } from '../photos/gallerySelection';
-import { loadYear } from '../photos/library';
+import { loadMonth, loadYear } from '../photos/library';
 import { space } from '../theme';
 import Button from './Button';
 import Check from './Check';
 import Screen from './Screen';
 
-export default function YearbookGallery({ year, onConfirm, onCancel }) {
+export default function YearbookGallery({ year, month, candidates, onConfirm, onCancel }) {
   const [photos, setPhotos] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [permission, setPermission] = useState(null);
@@ -28,15 +28,15 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
       if (!active) return;
       setPermission(access);
       if (!access.granted) return;
-      const months = await loadYear(year, Infinity, () => !active);
+      const assets = month ? await loadMonth(year, month, () => !active)
+        : (await loadYear(year, Infinity, () => !active)).flatMap((page) => page.photos);
       if (!active) return;
-      const assets = months.flatMap((month) => month.photos);
       const accessible = new Set(assets.map((photo) => photo.id));
       setSelected((previous) => new Set([...previous].filter((id) => accessible.has(id))));
       setPhotos(assets);
     })().catch(() => { if (active) setError(true); });
     return () => { active = false; };
-  }, [year, revision]);
+  }, [year, month, revision]);
 
   useEffect(() => {
     if (!permission || (permission.granted && permission.accessPrivileges !== 'limited')) return undefined;
@@ -48,6 +48,7 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
   }, [permission?.granted, permission?.accessPrivileges]);
 
   const toggle = (id) => setSelected((previous) => {
+    if (month) return new Set(previous.has(id) ? [] : [id]);
     const next = new Set(previous);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -57,8 +58,8 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
   const all = photos?.length > 0 && selected.size === photos.length;
   return (
     <Modal visible animationType="slide" onRequestClose={onCancel}>
-      <Screen scroll={false} backgroundColor="#FFFFFF" headerTitle={`${year}년 사진`} onClose={onCancel} footer={
-        <Button label={`선택한 ${selected.size}장으로 이어북 만들기`} disabled={!photos || !selected.size}
+      <Screen scroll={false} backgroundColor="#FFFFFF" headerTitle={month ? `${month}월 사진 바꾸기` : `${year}년 사진`} onClose={onCancel} footer={
+        <Button label={month ? '이 사진으로 바꾸기' : `선택한 ${selected.size}장으로 이어북 만들기`} disabled={!photos || !selected.size}
           style={[styles.confirm, (!photos || !selected.size) && styles.confirmDisabled]}
           onPress={() => onConfirm(selectedGalleryPhotos(photos, selected))} />
       }>
@@ -74,8 +75,10 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
             <>
               <View style={styles.actions}>
                 <Text style={styles.count}>{photos.length}장</Text>
-                <Button variant="text" label={all ? '전체 해제' : '전체 선택'} disabled={!photos.length}
-                  onPress={() => setSelected(all ? new Set() : new Set(photos.map((photo) => photo.id)))} />
+                {month ? null : (
+                  <Button variant="text" label={all ? '전체 해제' : '전체 선택'} disabled={!photos.length}
+                    onPress={() => setSelected(all ? new Set() : new Set(photos.map((photo) => photo.id)))} />
+                )}
               </View>
               {permission?.accessPrivileges === 'limited' ? (
                 <Button variant="text" label="허용할 사진 변경" onPress={() =>
@@ -83,7 +86,26 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
               ) : null}
               <FlatList data={photos} numColumns={4} initialNumToRender={6} windowSize={5} maxToRenderPerBatch={6}
                 extraData={selected} keyExtractor={(photo) => photo.id}
-                ListEmptyComponent={<Text>허용된 올해 사진이 없어요.</Text>}
+                ListEmptyComponent={<Text>{month ? '허용된 이달의 사진이 없어요.' : '허용된 올해 사진이 없어요.'}</Text>}
+                ListHeaderComponent={month && candidates?.some((id) => photos.some((photo) => photo.id === id)) ? (
+                  <View style={styles.recommendation}>
+                    <Text accessibilityRole="header" style={styles.count}>추천 사진</Text>
+                    <View style={styles.suggestions}>
+                      {candidates.map((id) => {
+                        const photo = photos.find((item) => item.id === id);
+                        if (!photo) return null;
+                        return (
+                          <Pressable key={id} style={styles.cell} accessibilityRole="checkbox" accessibilityLabel="추천 사진"
+                            accessibilityState={{ checked: selected.has(id) }} onPress={() => toggle(id)}>
+                            <Image source={{ uri: photo.uri }} contentFit="cover" style={styles.thumbnail} />
+                            <Check on={selected.has(id)} size={20} />
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text accessibilityRole="header" style={styles.count}>이달의 모든 사진</Text>
+                  </View>
+                ) : null}
                 renderItem={({ item, index }) => (
                   <Pressable style={styles.cell} accessibilityRole="checkbox" accessibilityState={{ checked: selected.has(item.id) }}
                     accessibilityLabel={`${new Date(item.creationTime).toLocaleDateString('ko-KR')} 사진 ${index + 1}`}
@@ -102,6 +124,8 @@ export default function YearbookGallery({ year, onConfirm, onCancel }) {
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   count: { color: '#595959', fontSize: 13, fontWeight: '500' },
+  recommendation: { gap: space.sm, marginVertical: space.sm },
+  suggestions: { flexDirection: 'row' },
   cell: { width: '25%', aspectRatio: 1, justifyContent: 'flex-end', alignItems: 'flex-end', padding: space.xs },
   thumbnail: { position: 'absolute', top: 1.5, right: 1.5, bottom: 1.5, left: 1.5, backgroundColor: '#F2F2F2' },
   confirm: { minHeight: 52, borderRadius: 12, backgroundColor: '#222222' },
