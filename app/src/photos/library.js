@@ -3,30 +3,34 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 // 아이폰 사진첩에서 사진을 불러와요. (04 사진 고르기, 07.8 이어북)
 const PAGE = 500;
 
-async function loadPhotos(createdAfter, createdBefore, maxPages, isCancelled = () => false) {
+async function loadPhotos(createdAfter, createdBefore, maxPages, isCancelled = () => false, limit = Infinity) {
   const assets = [];
   let after;
-  for (let i = 0; i < maxPages && !isCancelled(); i += 1) {
+  const cursors = new Set();
+  for (let i = 0; i < maxPages && assets.length < limit && !isCancelled(); i += 1) {
     const page = await MediaLibrary.getAssetsAsync({
       mediaType: MediaLibrary.MediaType.photo,
       sortBy: [[MediaLibrary.SortBy.creationTime, false]],
       createdAfter,
       createdBefore,
-      first: PAGE,
+      first: Math.min(PAGE, limit - assets.length),
       after,
     });
     assets.push(...page.assets);
-    if (!page.hasNextPage || !page.endCursor || page.endCursor === after) break;
+    if (!page.hasNextPage || assets.length >= limit || i + 1 >= maxPages) break;
+    // An incomplete scan cannot certify that a saved asset was deleted.
+    if (!page.endCursor || cursors.has(page.endCursor)) throw new Error('Incomplete photo library scan');
+    cursors.add(page.endCursor);
     after = page.endCursor;
   }
   return assets;
 }
 
 // 한 해 사진을 불러와 달별로 묶어요. [{ month: 12, photos: [asset, ...] }, ...] 최근 달부터.
-export async function loadYear(year, maxPages = 6, isCancelled) {
+export async function loadYear(year, maxPages = 6, isCancelled, limit = Infinity) {
   const createdAfter = new Date(year, 0, 1).getTime();
   const createdBefore = new Date(year + 1, 0, 1).getTime();
-  const assets = await loadPhotos(createdAfter - 1, createdBefore, maxPages, isCancelled);
+  const assets = await loadPhotos(createdAfter - 1, createdBefore, maxPages, isCancelled, limit);
   return groupYearPhotos(assets, year);
 }
 

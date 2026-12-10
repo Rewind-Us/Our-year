@@ -213,6 +213,7 @@ export default function HomeScreen({ navigation }) {
         </Pressable>
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
+      <Button label="내 이어북" variant="text" onPress={() => navigation.navigate('Yearbook')} />
 
       {albums === null && message ? (
         <View style={styles.empty}>
