@@ -6,7 +6,7 @@
 
 ## 분류 목록을 바꿔도 깨지지 않게
 
-분류 목록과 분류 방식은 아직 정하지 않았어요(2026-12-02).
+분류 목록은 버전 2(음식, 여행, 공부, 문화생활, 취미, 쇼핑, 기타)예요(2026-12-10). 분류는 캡처 모델이 직접 골라요.
 
 분류는 고정 목록으로 가지만(비용 절감, 사용자 방향 12/02) 목록 자체는 아직 미정이라, 아래 규칙으로 목록이 바뀌어도 계약은 그대로 써요.
 
@@ -103,7 +103,7 @@
 - 현재 `/me`에는 캡처 분석 전용 동의 항목이 없어요. 잇기 사진 제출처럼 분석 동의는 캡처 업로드에서 직접 받아요.
 - 캡처 입력값의 오류는 서버 공통 `validation_error`를 써요. 커서는 `invalid_cursor`로 구분해요.
 
-## 버킷리스트 요청과 응답 (구현 예정)
+## 버킷리스트 요청과 응답 (KAN-53)
 
 | 요청 | 보내는 값 | 받는 값 |
 | --- | --- | --- |
@@ -116,6 +116,10 @@
 | `POST /bucket/proposals/{proposal_id}/response` | `response` | 제안 |
 | `GET /bucket/shared/{friend_id}` | 없음 | 우리 버킷리스트 |
 | `PATCH /bucket/shared/{friend_id}/items/{shared_item_id}` | `done` | 우리 버킷 항목 하나 |
+
+- `POST /bucket/items`의 `title`은 앞뒤 공백을 지운 뒤 1~200자예요. `shot_ids`는 내 캡처만 50장까지 받아요. 캡처 한 장은 항목 하나에만 붙어서, 이미 붙은 캡처를 다시 넣으면 409 `shot_in_bucket`이에요. 캡처에서 항목을 만들면 그 캡처의 `decision`이 `next_year`가 돼요. 항목을 지워도 캡처와 결정은 그대로예요.
+- 항목은 한 사람당 500개까지예요(422 `bucket_item_limit`). 목록은 만든 순서예요.
+- 항목을 지우면 기다리는 제안에서도 빠지고, 담긴 게 없어진 제안은 같이 지워요. 이미 우리 버킷리스트에 들어간 것은 남아요.
 
 ### 내 버킷리스트 `GET /bucket`
 
@@ -158,7 +162,9 @@
 }
 ```
 
-- 친구는 잇기 방을 같이 만든 사람이에요(첫 베타 기준, 정하지 않은 것 참고).
+- 친구는 잇기 방을 같이 만든 사람이에요(첫 베타 기준, 정하지 않은 것 참고). 방이 닫히면 친구가 아니라서 그 사람과의 우리 버킷리스트도 403이에요.
+- 닉네임순이에요. `agreed_count`는 우리 버킷리스트 항목 수, `waiting_count`는 내가 보내고 기다리는(`pending`, `later`) 항목 수, `incoming_proposal_count`는 친구가 보내고 내가 아직 받지 않은 제안 수예요.
+- 둘 다 저장한 것(`both_saved`)은 두 사람의 버킷 항목 제목을 띄어쓰기, 문장부호, 대소문자를 빼고 비교해서 찾아요. 이 요약이나 우리 버킷리스트를 열 때 우리 버킷리스트에 넣어요.
 - `last_activity`: `friend_responded`, `friend_proposed`, `i_proposed`, `null`. 늘어날 수 있는 값이라 모르면 숫자만 보여 줘요.
 - "3개 같이 하기로, 지수가 답했어요" 같은 문장은 프런트가 만들어요.
 
@@ -168,8 +174,8 @@
 {"friend_id": "p-b", "item_ids": ["b-1", "b-2"], "message": "내년에 같이 가자!"}
 ```
 
-- 내 버킷 항목만 보낼 수 있어요. 친구가 아니면 403 `not_a_friend`.
-- 이미 기다리는 중인 같은 항목은 새로 만들지 않아요.
+- 내 버킷 항목만 보낼 수 있어요(아니면 404 `bucket_item_not_found`). 친구가 아니면 403 `not_a_friend`. `item_ids`는 1~50개, `message`는 200자까지예요.
+- 이미 기다리는 중(`pending`, `later`)이거나 우리 버킷리스트에 같은 제목이 있는 항목은 빼고 새 제안을 만들어 201로 돌려줘요. 뺄 것만 남으면 그 항목이 들어 있는 기다리는 제안을 200으로 돌려주고, 모두 이미 우리 버킷리스트에 있으면 409 `already_shared`예요.
 
 응답과 목록에 쓰는 제안 모양:
 
@@ -193,7 +199,7 @@
 {"response": "accept"}
 ```
 
-- `response`: `accept`, `later`. 받은 사람만 답할 수 있어요.
+- `response`: `accept`, `later`. 받은 사람만 답할 수 있어요(보낸 사람은 403 `not_proposal_recipient`, 그 밖의 사람은 404 `bucket_proposal_not_found`). 이미 `accepted`인 제안에 `later`를 보내면 409 `invalid_proposal_state`예요.
 - `accept`이면 제안 항목이 두 사람의 우리 버킷리스트에 들어가요. `later`는 언제든 다시 `accept`로 바꿀 수 있어요.
 
 ### 우리 버킷리스트 `GET /bucket/shared/{friend_id}`
@@ -210,7 +216,9 @@
 ```
 
 - `reason`: `both_saved`(둘 다 저장만 해 뒀던 것), `proposed`(한 사람이 제안). 늘어날 수 있는 값이에요.
-- "했어요" 표시는 `PATCH /bucket/shared/{friend_id}/items/{shared_item_id}` `{"done": true}`로 내 쪽만 바꿔요.
+- "했어요" 표시는 `PATCH /bucket/shared/{friend_id}/items/{shared_item_id}` `{"done": true}`로 내 쪽만 바꿔요. 없는 항목은 404 `shared_bucket_item_not_found`예요.
+- 우리 버킷리스트 항목은 들어간 때의 제목과 분류를 복사해 둬요. 같은 제목은 한 번만 들어가요. `waiting`과 `incoming`에는 `pending`과 `later` 제안이 모두 들어가요.
+- 계정을 지우면 내 항목, 내가 보내고 받은 제안, 나와의 우리 버킷리스트를 모두 지워요.
 
 ## 오류
 
@@ -226,9 +234,15 @@
 | 캡처 입력값 오류 또는 잘못된 목록 커서 | 422 `validation_error` 또는 `invalid_cursor` |
 | DB 설정 없음 | 503 `db_not_configured` |
 | Storage 설정 없음 또는 저장하고 읽는 중 실패 | 503 `storage_not_configured` 또는 `storage_unavailable` |
-| 내 것이 아니거나 없는 버킷 항목(예정) | 404 `bucket_item_not_found` |
-| 친구가 아님(예정) | 403 `not_a_friend` |
-| 모르는 버킷 제안 `response` 값(예정) | 422 `invalid_value` |
+| 내 것이 아니거나 없는 버킷 항목 | 404 `bucket_item_not_found` |
+| 이미 버킷 항목에 붙은 캡처로 항목 만들기 | 409 `shot_in_bucket` |
+| 버킷 항목 한도(500개) 도달 | 422 `bucket_item_limit` |
+| 친구가 아님 | 403 `not_a_friend` |
+| 모두 이미 우리 버킷리스트에 있는 항목만 제안 | 409 `already_shared` |
+| 없는 제안, 내가 보낸 제안에 답하기 | 404 `bucket_proposal_not_found`, 403 `not_proposal_recipient` |
+| 이미 같이 하기로 한 제안을 나중으로 바꾸기 | 409 `invalid_proposal_state` |
+| 모르는 버킷 제안 `response` 값 | 422 `invalid_value` |
+| 없는 우리 버킷 항목 | 404 `shared_bucket_item_not_found` |
 
 ## PR #24 예시 흐름과 맞추기
 
@@ -246,8 +260,9 @@
 
 ## 정하지 않은 것
 
-- **분류 목록**: PR #24는 5개(음식, 여행, 공부, 문화생활, 취미), 실험 주제는 10개(맛집과 카페, 여행, 문화, 책, 패션, 잡화, 채용, 개발과 AI, 스포츠, 기타). 어느 쪽이든 이 계약은 그대로예요.
+- **분류 목록**: 지금은 버전 2로 음식, 여행, 공부, 문화생활, 취미, 쇼핑, 기타예요. 캡처 모델(final-ens-v1)이 쇼핑을 따로 고르는데 서버 목록에 없어서 12/10에 더했어요. 바뀌어도 이 계약은 그대로예요.
 - **분류 방식**: 제안은 분류 설명문 임베딩과의 유사도(LLM 없음), 기준 미만이면 `other`. 임베딩 모델은 "분류 정확도" 기준으로 다시 비교해야 해요(KURE-v1은 정확하지만 2.3GB).
 - **이미지 보관**: 분석 뒤 축소본 삭제를 권해요. 지우면 `preview_url`은 `null`이에요.
-- **친구 범위**: 잇기 방을 같이 만든 사람만 친구로 볼지, 따로 친구 맺기를 둘지.
+- **친구 범위**: 첫 베타는 잇기 방을 같이 만든 사람만 친구로 봐요(KAN-53). 따로 친구 맺기를 둘지는 정하지 않았어요.
+- **제안 알림**: 제안을 보내거나 받아 줄 때 푸시는 아직 보내지 않아요.
 - **1년치 올리기**: 여러 장을 올릴 때 앱에서 동시에 보낼 장 수와 백그라운드 업로드 정책.

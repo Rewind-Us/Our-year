@@ -27,15 +27,16 @@ class ShotCategories(BaseModel):
     retired: list[RetiredCategory]
 
 
-# 분석 분류가 정해지기 전에는 기존 앱 예시와 같은 관심사 목록을 내려줘요.
+# 기존 앱 예시 5개에 캡처 모델(final-ens-v1)이 고르는 쇼핑을 더했어요(버전 2, 12/10 결정).
 CATALOG = ShotCategories(
-    category_version=1,
+    category_version=2,
     items=[
         ShotCategory(category_id="food", label="음식", icon_key="food", order=1),
         ShotCategory(category_id="travel", label="여행", icon_key="travel", order=2),
         ShotCategory(category_id="study", label="공부", icon_key="study", order=3),
         ShotCategory(category_id="culture", label="문화생활", icon_key="culture", order=4),
         ShotCategory(category_id="hobby", label="취미", icon_key="hobby", order=5),
+        ShotCategory(category_id="shopping", label="쇼핑", icon_key="shopping", order=6),
         ShotCategory(category_id="other", label="기타", icon_key="other", order=99),
     ],
     retired=[],
