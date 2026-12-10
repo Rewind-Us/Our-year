@@ -303,7 +303,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginHorizontal: -space.lg },
   tile: { width: '24.6%', aspectRatio: 1, overflow: 'hidden', backgroundColor: color.soft },
   thumb: { width: '100%', height: '100%' },
-  tileShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.12)' },
+  tileShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.12)' },
   tileCheck: { position: 'absolute', top: 6, right: 6 },
   footerCard: { marginHorizontal: -8, marginBottom: 8, padding: 16, gap: 12 },
   consent: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 },

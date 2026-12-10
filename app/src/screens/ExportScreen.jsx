@@ -3,21 +3,25 @@ import { useRef, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
+import Svg, { Path } from 'react-native-svg';
+import { CLOSE, DOWNLOAD } from '../art/icons';
 import Button from '../components/Button';
+import Icon from '../components/Icon';
 import PhotoBox from '../components/PhotoBox';
-import { friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
+import SketchBorder from '../components/SketchBorder';
+import { formatWhen, friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
-import { color, radius, space } from '../theme';
+import { color, font, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
 
 // 09 공유 시트 (이어북, 회고 카드, 앨범에서 열려요)
 // 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상 만들기와 인스타그램 스토리 공유는 다음 단계예요.
 // 카카오톡, 메시지는 아이폰 공유 창을 열어요.
 const TARGETS = [
-  { key: 'insta', label: '인스타그램\n스토리', icon: '◎' },
-  { key: 'kakao', label: '카카오톡', icon: '💬' },
-  { key: 'message', label: '메시지', icon: '✉' },
-  { key: 'link', label: '링크 복사', icon: '🔗' },
+  { key: 'insta', label: '인스타그램\n스토리', icon: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM17.5 6.5v.01' },
+  { key: 'kakao', label: '카카오톡', icon: 'M12 4c5 0 9 3.1 9 7s-4 7-9 7c-.8 0-1.6-.1-2.3-.2L5 20l1.2-3.6C4.2 15.1 3 13.2 3 11c0-3.9 4-7 9-7z' },
+  { key: 'message', label: '메시지', icon: 'M4 5h16v11H8l-4 4z' },
+  { key: 'link', label: '링크 복사', icon: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' },
 ];
 
 export default function ExportScreen({ navigation, route }) {
@@ -34,6 +38,8 @@ export default function ExportScreen({ navigation, route }) {
   const moments = data ? recapItems(data, now) : [];
   const moment = moments.find((m) => m.candidate_id === momentId) || moments[0];
   const title = `${myName} & ${friendName}`;
+  // 순간 하나씩 저장하니까 카드에는 그 순간의 날짜를 적어요.
+  const when = moment ? formatWhen(myPhoto(moment).captured_at) : '';
   const mySource = moment ? myPhoto(moment).preview_url : null;
   const friendSource = moment ? friendPhoto(moment)?.preview_url : null;
   const sourceKey = (source) => typeof source === 'string' ? source : source?.uri;
@@ -64,7 +70,7 @@ export default function ExportScreen({ navigation, route }) {
     if (format === 'image' && Platform.OS === 'ios') {
       return exportImage((url) => Share.share({ url }), '회고 카드를 공유하지 못했어요.');
     }
-    const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${year}, ${title}, ${moments.length}개의 순간`;
+    const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${title}, ${when}`;
     return Share.share({ message: `올해 우리는\n${text}` }).catch(() => {});
   };
 
@@ -92,7 +98,7 @@ export default function ExportScreen({ navigation, route }) {
         <View style={styles.titleRow}>
           <Text accessibilityRole="header" style={styles.title}>공유</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
-            <Text style={styles.closeText}>×</Text>
+            <Icon paths={CLOSE} size={14} stroke={color.muted} strokeWidth={3} />
           </Pressable>
         </View>
 
@@ -114,16 +120,19 @@ export default function ExportScreen({ navigation, route }) {
           ))}
         </View>
 
-        <View ref={cardRef} collapsable={false} style={styles.preview}>
+        <View style={styles.preview}>
           {format === 'video' ? (
-            <View style={styles.videoCard}>
-              <Text style={styles.cardEyebrow}>{year} 이어북</Text>
-              <Text style={styles.cardTitle}>{title}의 올해</Text>
-              <View style={styles.playBadge}><Text style={styles.playText}>▶</Text></View>
+            <View style={styles.videoCard} accessibilityLabel={`${year} 이어북 영상`}>
+              <SketchBorder corner={16} />
+              <View style={styles.playBadge}>
+                <Svg width={14} height={14} viewBox="0 0 24 24"><Path d="M8 5v14l11-7z" fill={color.onPrimary} /></Svg>
+              </View>
             </View>
           ) : (
-            <View style={styles.imageCard}>
-              <Text style={styles.cardEyebrow}>{year}, {moments.length}개의 순간</Text>
+            // 저장하는 이미지는 손그림 테두리를 포함한 이 카드까지예요(좌우 여백 없이).
+            <View ref={cardRef} collapsable={false} style={styles.imageCard}>
+              <SketchBorder corner={18} />
+              <Text style={styles.cardEyebrow}>{when}</Text>
               <Text style={styles.cardTitle}>{title}</Text>
               <View style={styles.pair}>
                 <PhotoBox uri={mySource} onLoad={() => markLoaded(mySource)} radius={12} style={styles.pairPhoto} />
@@ -136,13 +145,23 @@ export default function ExportScreen({ navigation, route }) {
         <View style={styles.targets}>
           {TARGETS.map((t) => (
             <Pressable key={t.key} accessibilityRole="button" disabled={busy || (format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
-              <View style={styles.targetIcon}><Text style={styles.targetIconText}>{t.icon}</Text></View>
+              <View style={styles.targetIcon}>
+                <SketchBorder corner={28} />
+                <View><Icon paths={[t.icon]} size={22} strokeWidth={1.8} /></View>
+              </View>
               <Text style={styles.targetText}>{t.label}</Text>
             </Pressable>
           ))}
         </View>
 
-        <Button label={format === 'video' ? '영상 저장' : from === 'recap' ? '이 카드 저장' : '이미지 저장'} disabled={busy || (format === 'image' && !cardReady)} onPress={save} />
+        <Button disabled={busy || (format === 'image' && !cardReady)} onPress={save} style={styles.save}>
+          <View style={styles.saveRow}>
+            <Icon paths={DOWNLOAD} size={18} stroke={busy || (format === 'image' && !cardReady) ? color.muted : color.onPrimary} />
+            <Text style={[styles.saveLabel, (busy || (format === 'image' && !cardReady)) && styles.saveOff]}>
+              {format === 'video' ? '영상 저장' : from === 'recap' ? '이 카드 저장' : '이미지 저장'}
+            </Text>
+          </View>
+        </Button>
         {saved ? <Text accessibilityRole="alert" style={styles.saved}>{saved}</Text> : null}
       </SafeAreaView>
     </View>
@@ -151,31 +170,32 @@ export default function ExportScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: color.backdrop },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: color.backdrop },
   sheet: { backgroundColor: color.background, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 20, paddingTop: 10, paddingBottom: space.lg },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 14 },
   title: { fontSize: 22, fontWeight: '800', color: color.text },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
-  closeText: { fontSize: 20, lineHeight: 22, color: color.muted },
-  tabs: { flexDirection: 'row', padding: 3, borderRadius: 12, backgroundColor: color.soft },
-  tab: { flex: 1, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  tabs: { flexDirection: 'row', padding: 2, borderRadius: 10, backgroundColor: color.soft },
+  tab: { flex: 1, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: color.background, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   tabText: { fontSize: 14, fontWeight: '500', color: color.text },
   tabTextOn: { fontWeight: '700' },
-  preview: { marginTop: 14, alignItems: 'center', backgroundColor: color.background },
-  videoCard: { width: 150, height: 230, borderRadius: 18, backgroundColor: color.soft, padding: 14, justifyContent: 'flex-end', gap: 4 },
-  imageCard: { width: 240, borderRadius: 18, borderWidth: 1.5, borderColor: color.text, padding: 12, gap: 6, backgroundColor: color.background },
+  preview: { marginTop: 18, alignItems: 'center', backgroundColor: color.background },
+  videoCard: { width: 96, height: 170, borderRadius: 16, backgroundColor: '#EDEDED', alignItems: 'center', justifyContent: 'center' },
+  imageCard: { width: 240, borderRadius: 18, padding: 12, gap: 6, backgroundColor: color.background },
   cardEyebrow: { fontSize: 11, color: color.muted },
   cardTitle: { fontSize: 16, fontWeight: '900', color: color.text },
-  playBadge: { position: 'absolute', top: 90, alignSelf: 'center', width: 44, height: 44, borderRadius: 22, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
-  playText: { color: color.onPrimary, fontSize: 16 },
+  playBadge: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
   pair: { flexDirection: 'row', gap: 6 },
   pairPhoto: { flex: 1, height: 130 },
-  targets: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 18 },
-  target: { alignItems: 'center', gap: 6, width: 72 },
-  targetIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
-  targetIconText: { fontSize: 20 },
-  targetText: { fontSize: 11, lineHeight: 14, textAlign: 'center', color: color.text },
+  targets: { flexDirection: 'row', gap: 4, marginTop: 18 },
+  target: { flex: 1, alignItems: 'center', gap: 8 },
+  targetIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
+  targetText: { fontSize: 12, fontWeight: '600', lineHeight: 16, textAlign: 'center', color: color.text },
+  save: { minHeight: 54, marginTop: 18 },
+  saveRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  saveLabel: { ...font.button, color: color.onPrimary },
+  saveOff: { color: color.muted },
   saved: { marginTop: 10, textAlign: 'center', fontSize: 13, fontWeight: '600', color: color.text },
 });

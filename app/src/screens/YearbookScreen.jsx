@@ -1,9 +1,13 @@
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { UPLOAD } from '../art/icons';
 import Button from '../components/Button';
+import Icon from '../components/Icon';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
+import SketchPill from '../components/SketchPill';
 import YearbookGallery from '../components/YearbookGallery';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
@@ -11,7 +15,7 @@ import { fillYearbookMonths } from '../photos/yearbookPicking';
 import { yearbookPhotos } from '../photos/yearbookPhotos';
 import { myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
-import { color } from '../theme';
+import { color, font } from '../theme';
 
 // 07.8 이어북 (각자 버전)
 // 이어북은 두 사람이 같이 보는 게 아니라 각자 하나씩 가져요. 그래서 제목에는 내 이름만 넣어요.
@@ -173,7 +177,12 @@ export default function YearbookScreen({ navigation, route }) {
       title={`${myName}의 올해`}
       footer={roomId ? (
         <>
-          <Button label="⤴  공유하기" onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook' })} />
+          <Button onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook' })}>
+            <View style={styles.shareRow}>
+              <Icon paths={UPLOAD} size={18} stroke={color.onPrimary} />
+              <Text style={styles.shareLabel}>공유하기</Text>
+            </View>
+          </Button>
           <Button label="앨범으로" variant="secondary" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })} />
         </>
       ) : null}
@@ -217,7 +226,12 @@ export default function YearbookScreen({ navigation, route }) {
           onPress={() => setPaused((p) => !p)}
           style={styles.play}
         >
-          <Text style={styles.playText}>{paused ? '▶' : '❚❚'}</Text>
+          <SketchPill round />
+          <View>
+            <Svg width={15} height={15} viewBox="0 0 24 24">
+              <Path d={paused ? 'M8 5v14l11-7z' : 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z'} fill={color.onPrimary} />
+            </Svg>
+          </View>
         </Pressable>
         <View style={styles.segs}>
           {frames.map((_, k) => (
@@ -240,7 +254,7 @@ export default function YearbookScreen({ navigation, route }) {
       {limited ? <Text style={styles.loading}>허용한 사진으로 골라요. 올해 사진 전체를 보려면 설정에서 전체 접근을 허용해 주세요.</Text> : null}
       {Platform.OS === 'ios' && loaded && Object.keys(linked).length < 12 && emptyStatus !== 'no_permission' ? (
         <>
-          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={choosePhotos} disabled={picking} />
+          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={choosePhotos} disabled={picking} style={styles.pick} />
           {selection ? (
             <Button label="올해 사진 전체에서 고르기" variant="text" onPress={() => {
               setSelection(null);
@@ -254,6 +268,7 @@ export default function YearbookScreen({ navigation, route }) {
         <Button
           label={canAskAgain ? '사진 접근 허용' : '설정에서 사진 접근 허용'}
           variant="secondary"
+          style={styles.pick}
           onPress={() => canAskAgain ? setScan((value) => value + 1) : Linking.openSettings().catch(() => {})}
         />
       ) : null}
@@ -265,10 +280,10 @@ export default function YearbookScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  frame: { alignSelf: 'center', width: 246, height: 437, borderRadius: 12, overflow: 'hidden', backgroundColor: '#F2F2F2', marginTop: 18 },
+  frame: { alignSelf: 'center', width: 246, height: 437, borderRadius: 28, overflow: 'hidden', backgroundColor: '#F2F2F2', marginTop: 18 },
   intro: { flex: 1, justifyContent: 'center', gap: 8, paddingHorizontal: 24 },
   introYear: { fontSize: 13, fontWeight: '600', color: color.muted },
-  introTitle: { fontSize: 28, fontWeight: '700', letterSpacing: -1, lineHeight: 34, color: '#222222' },
+  introTitle: { fontSize: 28, fontWeight: '900', letterSpacing: -1, lineHeight: 34, color: color.text },
   introSub: { fontSize: 14, fontWeight: '600', color: color.subtle },
   emptyText: { fontSize: 15, color: '#595959' },
   badge: { position: 'absolute', left: 14, top: 14, height: 28, paddingHorizontal: 11, borderRadius: 14, backgroundColor: color.background, justifyContent: 'center' },
@@ -276,10 +291,12 @@ const styles = StyleSheet.create({
   caption: { position: 'absolute', left: 16, right: 16, bottom: 16 },
   captionText: { fontSize: 17, fontWeight: '800', color: color.onPrimary, textShadowColor: 'rgba(0,0,0,0.4)', textShadowRadius: 6 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 14, width: 246, alignSelf: 'center', marginTop: 18 },
-  play: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
-  playText: { color: color.onPrimary, fontSize: 13, fontWeight: '900' },
+  play: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  shareRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shareLabel: { ...font.button, color: color.onPrimary },
   segs: { flex: 1, flexDirection: 'row', gap: 3 },
   seg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: color.avatar, overflow: 'hidden' },
   segFill: { height: 4, backgroundColor: color.text },
+  pick: { marginTop: 18 },
   loading: { marginTop: 12, padding: 8, borderRadius: 6, backgroundColor: '#F2F2F2', textAlign: 'center', fontSize: 13, fontWeight: '500', color: '#595959' },
 });

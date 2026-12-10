@@ -118,7 +118,7 @@ export default function BucketInviteScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: color.backdrop },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: color.backdrop },
   sheet: { maxHeight: '92%', backgroundColor: color.background, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingHorizontal: 20, paddingTop: 10, paddingBottom: space.lg },
   body: { flexGrow: 0, flexShrink: 1 },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },

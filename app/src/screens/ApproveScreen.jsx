@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
   whenTextSmall: { fontSize: 10 },
   check: { position: 'absolute', top: 8, right: 8 },
   checkSmall: { top: 4, right: 4 },
-  hidden: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(255,255,255,0.7)', alignItems: 'center', justifyContent: 'center' },
+  hidden: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(255,255,255,0.7)', alignItems: 'center', justifyContent: 'center' },
   hiddenText: { fontSize: 12, fontWeight: '700', color: color.text },
   hiddenTextSmall: { fontSize: 16 },
   policy: { fontSize: 12, color: color.muted, textAlign: 'center', marginBottom: 6 },

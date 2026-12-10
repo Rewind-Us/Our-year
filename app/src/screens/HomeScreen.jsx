@@ -4,14 +4,15 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createRoom, getRoom } from '../api/endpoints';
 import { listRooms } from '../api/roomList';
-import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import PhotoBox from '../components/PhotoBox';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
-import Svg, { Path, SvgXml } from 'react-native-svg';
-import { HOME_ALLEY } from '../art/drawings';
+import Svg, { Circle, Path, SvgXml } from 'react-native-svg';
+import { ALBUM_BOX, HOME_ALLEY } from '../art/drawings';
+import { CHEVRON } from '../art/icons';
+import Icon from '../components/Icon';
 import { DEMO_MODE } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { albumStatus, getLinking } from '../rooms/linkingMock';
@@ -51,7 +52,9 @@ async function loadAlbums() {
         // 표지는 둘 다 「맞아요」 한 순간만 써요. 아직 확정 전이면 빈 자리로 둬요.
         const linked = data || (room.status === 'recap_ready' ? await readLinking(room).catch(() => null) : null);
         const moments = linked ? recapItems(linked, now) : [];
-        return { id, room, status, names, covers: moments.map((m) => myPhoto(m).preview_url) };
+        // 서버 모드도 회고가 완성된 앨범은 순간 수를 보여 줘요.
+        const meta = status.done && linked ? `${moments.length}개의 순간` : status.meta;
+        return { id, room, status: { ...status, meta }, names, covers: moments.map((m) => myPhoto(m).preview_url) };
       } catch (error) {
         // 서버에서 없어진 방은 목록에서 지워요.
         if (error.code === 'room_not_found' || error.code === 'not_room_member') await removeRoom(id);
@@ -62,46 +65,86 @@ async function loadAlbums() {
   return albums.filter(Boolean);
 }
 
-// 와이어프레임 08의 앨범 표지: 반투명 폴더에 사진 3장이 살짝 기울어져 꽂혀 있고,
-// 폴더 왼쪽 아래에 사람, 오른쪽 아래에 상태 아이콘이 있어요. 사진이 없으면 회색 칸이에요.
-function StatusIcon({ icon }) {
-  if (icon === 'done') {
-    return (
-      <View style={[styles.icon, styles.iconRing]}>
-        <Text style={styles.iconCheck}>✓</Text>
-      </View>
-    );
-  }
-  if (icon === 'busy') return <View style={[styles.icon, styles.iconArc]} />;
-  if (icon === 'wait') {
-    return (
-      <View style={[styles.icon, styles.iconRing]}>
-        <View style={styles.handUp} />
-        <View style={styles.handSide} />
-      </View>
-    );
-  }
-  return null;
+// 08 앨범 표지: 손그림 상자에 사진 세 장이 꽂혀 있고, 오른쪽 아래에 상태 아이콘이 있어요.
+// 둘 다 「맞아요」한 사진이 있으면 사진 칸에 넣고, 없으면 회색 칸이에요.
+// 사진은 그림 밖의 사진 칸(PhotoBox)으로 겹쳐 그려요. 그림 안 이미지로는 아이폰 사진첩 주소(ph://)를 못 읽어요.
+const BOX = { w: 168, h: 132 };
+const TONES = { tone1: '#EDEDED', tone2: '#F3F3F3', tone3: '#EBEBEB' };
+// 사진 칸이 그림 안에서 차지하는 자리예요(가운데, 크기, 기울기). 왼쪽, 가운데, 오른쪽이 표지 1, 2, 3번째 사진이에요.
+const SLOTS = {
+  tone1: { cover: 0, cx: 43.9, cy: 57.0, w: 41.5, h: 51.5, rot: -11.5 },
+  tone2: { cover: 1, cx: 83.9, cy: 38.9, w: 45.5, h: 55.5, rot: -2.1 },
+  tone3: { cover: 2, cx: 123.9, cy: 55.1, w: 41.5, h: 51, rot: 10.1 },
+};
+const STATUS_PATHS = {
+  done: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6',
+  busy: 'M12 3a9 9 0 1 1-9 9',
+  wait: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+};
+
+function BoxLayer({ items }) {
+  return (
+    <View pointerEvents="none" style={styles.coverLayer}>
+      <Svg viewBox={`0 0 ${BOX.w} ${BOX.h}`} width="100%" height="100%" style={styles.coverSvg}>
+        {items.map(({ e, i, hollow }) => {
+          const common = { stroke: e.stroke, strokeWidth: Number(e['stroke-width']), strokeLinecap: 'round', strokeLinejoin: 'round' };
+          if (e.tag === 'circle') return <Circle key={i} cx={e.cx} cy={e.cy} r={e.r} fill="none" {...common} />;
+          const fill = hollow ? 'none' : TONES[e.fill] || e.fill || 'none';
+          return <Path key={i} d={e.d} fill={fill} {...common} />;
+        })}
+      </Svg>
+    </View>
+  );
 }
 
-function AlbumCover({ covers, names, icon }) {
+function AlbumCover({ covers, icon }) {
+  const [width, setWidth] = useState(0);
+  const scale = Math.min(width / BOX.w, 1);
+  const left = (width - BOX.w * scale) / 2;
+  const top = (BOX.h - BOX.h * scale) / 2;
+  const layers = [];
+  let run = [];
+  ALBUM_BOX.forEach((e, i) => {
+    const slot = SLOTS[e.fill];
+    const uri = slot ? covers[slot.cover] : null;
+    // 가운데 사진 칸 위의 산과 해는 빈 칸일 때만 그려요.
+    if (covers[1] && (e.name === 'mountain' || e.name === 'sun')) return;
+    if (uri) {
+      if (run.length) layers.push(<BoxLayer key={`l${i}`} items={run} />);
+      run = [];
+      layers.push(
+        <PhotoBox
+          key={`p${i}`}
+          uri={uri}
+          radius={3 * scale}
+          style={[styles.coverPhoto, {
+            left: left + (slot.cx - slot.w / 2) * scale,
+            top: top + (slot.cy - slot.h / 2) * scale,
+            width: slot.w * scale,
+            height: slot.h * scale,
+            transform: [{ rotate: `${slot.rot}deg` }],
+          }]}
+        />,
+      );
+      run.push({ e, i, hollow: true });
+    } else {
+      run.push({ e, i });
+    }
+  });
+  if (run.length) layers.push(<BoxLayer key="last" items={run} />);
   return (
-    <View style={styles.cover} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={styles.back} />
-      <PhotoBox uri={covers[0]} radius={6} style={[styles.card, styles.cardLeft]} />
-      <PhotoBox uri={covers[2]} radius={6} style={[styles.card, styles.cardRight]} />
-      <PhotoBox uri={covers[1]} radius={6} style={[styles.card, styles.cardMid]} />
-      <View style={styles.tab} />
-      <View style={styles.front}>
-        <View style={styles.people}>
-          {names.slice(0, 3).map((n) => (
-            <View key={n} style={styles.personRing}>
-              <Avatar name={n} size={24} />
-            </View>
-          ))}
-        </View>
-        <StatusIcon icon={icon} />
-      </View>
+    <View
+      style={styles.cover}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {width ? layers : null}
+      {STATUS_PATHS[icon] ? (
+        <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={color.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" style={styles.status}>
+          <Path d={STATUS_PATHS[icon]} />
+        </Svg>
+      ) : null}
     </View>
   );
 }
@@ -189,7 +232,10 @@ export default function HomeScreen({ navigation }) {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
-          <Text accessibilityRole="header" style={styles.section}>함께 만든 앨범 ›</Text>
+          <View style={styles.sectionRow}>
+            <Text accessibilityRole="header" style={styles.section}>함께 만든 앨범</Text>
+            <Icon paths={CHEVRON} size={16} stroke="#6C6C70" strokeWidth={2.6} />
+          </View>
           <View style={styles.grid}>
             {albums.map((album) => (
               <Pressable
@@ -199,7 +245,7 @@ export default function HomeScreen({ navigation }) {
                 onPress={() => open(album)}
                 style={styles.album}
               >
-                <AlbumCover covers={album.covers} names={album.names} icon={album.status.icon} />
+                <AlbumCover covers={album.covers} icon={album.status.icon} />
                 <Text style={styles.albumName} numberOfLines={1}>{album.names.join(' & ') || '새 앨범'}</Text>
                 <Text style={styles.albumMeta} numberOfLines={1}>{album.status.meta}</Text>
               </Pressable>
@@ -226,44 +272,15 @@ const styles = StyleSheet.create({
   actions: { alignSelf: 'stretch', gap: 10, marginTop: 28 },
   action: { minHeight: 54 },
   list: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 140 },
-  section: { fontSize: 20, fontWeight: '700', color: color.text, marginBottom: 14 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 14 },
+  section: { fontSize: 20, fontWeight: '700', color: color.text },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 22 },
   album: { width: '47%', gap: 2 },
   cover: { height: 132, marginBottom: 8 },
-  back: { position: 'absolute', left: 8, right: 8, top: 20, height: 70, borderRadius: 12, backgroundColor: '#E9E9EE' },
-  card: { position: 'absolute', borderWidth: 2.5, borderColor: '#FFFFFF', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
-  cardLeft: { left: 10, top: 30, width: 46, height: 56, transform: [{ rotate: '-10deg' }] },
-  cardRight: { right: 10, top: 26, width: 46, height: 56, transform: [{ rotate: '9deg' }] },
-  cardMid: { left: '50%', top: 4, width: 50, height: 60, marginLeft: -25 },
-  tab: { position: 'absolute', left: 0, width: '44%', bottom: 82, height: 14, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: 'rgba(246,246,248,0.82)' },
-  front: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 82,
-    borderTopRightRadius: 14,
-    borderBottomLeftRadius: 14,
-    borderBottomRightRadius: 14,
-    backgroundColor: 'rgba(246,246,248,0.82)',
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 6 },
-  },
-  people: { flexDirection: 'row' },
-  personRing: { marginRight: -6, borderRadius: 14, borderWidth: 2, borderColor: '#F6F6F8' },
-  icon: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginBottom: 3 },
-  iconRing: { borderWidth: 2, borderColor: color.text },
-  iconCheck: { fontSize: 9, fontWeight: '900', color: color.text, marginTop: -1 },
-  iconArc: { borderWidth: 2, borderColor: color.text, borderLeftColor: 'transparent', transform: [{ rotate: '45deg' }] },
-  handUp: { position: 'absolute', left: 6, top: 2.5, width: 2, height: 5, borderRadius: 1, backgroundColor: color.text },
-  handSide: { position: 'absolute', left: 6.5, top: 6.5, width: 4, height: 2, borderRadius: 1, backgroundColor: color.text },
+  coverLayer: { ...StyleSheet.absoluteFill },
+  coverSvg: { overflow: 'visible' },
+  coverPhoto: { position: 'absolute' },
+  status: { position: 'absolute', right: 12, bottom: 10 },
   albumName: { fontSize: 15, fontWeight: '600', color: color.text },
   albumMeta: { minHeight: 18, fontSize: 13, color: '#6C6C70' },
 });

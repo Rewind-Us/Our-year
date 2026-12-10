@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
+import { EMPTY_WINDOW } from '../art/drawings';
 import { requestAnalysisRetry, requestReselect } from '../api/linkingRecovery';
 import { FormMessage } from '../components/FieldGroup';
 import { DEMO_MODE } from '../config';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
+import SketchCard from '../components/SketchCard';
 import { retryAnalysis } from '../rooms/linkingMock';
-import { color, radius } from '../theme';
+import { color } from '../theme';
 
 // 07.5 예외: 후보 없음, 분석 실패
 const COPY = {
@@ -23,27 +26,6 @@ const COPY = {
     tips: ['같은 날 함께 있었던 사진으로 다시 골라 보세요', '촬영 시각이 빠진 사진은 찾기 어려워요', '공개한 사진이 너무 적지 않은지 확인해 보세요'],
   },
 };
-
-// 와이어프레임처럼 동그라미 두 개. 왼쪽은 웃는 얼굴, 오른쪽은 시무룩한 얼굴이에요.
-// 분석 실패일 때는 동그라미 테두리가 점선이에요.
-function Face({ sad, dashed }) {
-  return (
-    <View style={[styles.face, dashed && styles.faceDashed]}>
-      <View style={[styles.eye, { left: sad ? 30 : 32 }]} />
-      <View style={[styles.eye, { left: sad ? 57 : 53 }]} />
-      <View style={[styles.mouth, sad ? styles.frown : styles.smile, { left: sad ? 34 : 32 }]} />
-    </View>
-  );
-}
-
-function Faces({ dashed }) {
-  return (
-    <View style={styles.faces} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Face dashed={dashed} />
-      <Face sad dashed={dashed} />
-    </View>
-  );
-}
 
 export default function EmptyScreen({ navigation, route }) {
   // kind는 계약의 방 상태예요: no_candidates, analysis_failed
@@ -99,8 +81,10 @@ export default function EmptyScreen({ navigation, route }) {
         </View>
       }
     >
-      <Faces dashed={failed} />
-      <View style={styles.box}>
+      <View style={styles.art} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <SvgXml xml={EMPTY_WINDOW} width={300} height={169} />
+      </View>
+      <SketchCard style={styles.box}>
         <Text style={styles.sub}>{copy.sub}</Text>
         {copy.tips.map((t) => (
           <View key={t} style={styles.tip}>
@@ -108,20 +92,14 @@ export default function EmptyScreen({ navigation, route }) {
             <Text style={styles.tipText}>{t}</Text>
           </View>
         ))}
-      </View>
+      </SketchCard>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  faces: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingTop: 48, paddingBottom: 40 },
-  face: { width: 96, height: 96, borderRadius: 48, borderWidth: 1.8, borderColor: color.text },
-  faceDashed: { borderStyle: 'dashed' },
-  eye: { position: 'absolute', top: 38, width: 6, height: 6, borderRadius: 3, backgroundColor: color.text },
-  mouth: { position: 'absolute', width: 24, height: 8, borderColor: color.text },
-  smile: { top: 54, borderBottomWidth: 1.8, borderLeftWidth: 1.8, borderRightWidth: 1.8, borderTopWidth: 0, borderBottomLeftRadius: 12, borderBottomRightRadius: 12, borderLeftColor: 'transparent', borderRightColor: 'transparent' },
-  frown: { top: 58, borderTopWidth: 1.8, borderLeftWidth: 1.8, borderRightWidth: 1.8, borderBottomWidth: 0, borderTopLeftRadius: 12, borderTopRightRadius: 12, borderLeftColor: 'transparent', borderRightColor: 'transparent' },
-  box: { padding: 20, paddingHorizontal: 22, borderRadius: radius.card, backgroundColor: color.soft, borderWidth: 1.5, borderColor: color.text, gap: 12 },
+  art: { alignItems: 'center', paddingTop: 32, marginBottom: -10 },
+  box: { paddingVertical: 20, paddingHorizontal: 22, gap: 12 },
   sub: { fontSize: 14, color: color.subtle },
   tip: { flexDirection: 'row', gap: 10 },
   bullet: { width: 5, height: 5, marginTop: 9, borderRadius: 3, backgroundColor: color.text },

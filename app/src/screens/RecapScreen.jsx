@@ -1,57 +1,103 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { CLOTHESLINE, PIN } from '../art/drawings';
+import { UPLOAD } from '../art/icons';
 import Button from '../components/Button';
 import Header from '../components/Header';
+import Icon from '../components/Icon';
 import PhotoBox from '../components/PhotoBox';
+import SketchBorder from '../components/SketchBorder';
+import SketchCard from '../components/SketchCard';
+import Snow from '../components/Snow';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
-import { color, radius, space } from '../theme';
+import { color, font, space } from '../theme';
 
 // 07 회고 카드
 // 둘 다 「맞아요」한 순간을 두 사람의 시선으로 나란히 보여 줘요.
+// 순간마다 빨랫줄에 집게로 걸린 카드예요. 옆으로 넘겨서 다음 순간을 봐요.
+const CARD = 300;
+const GAP = 24;
 export default function RecapScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
+  // 첫 카드가 어느 폭의 화면에서든 가운데에 오도록 좌우 여백을 계산해요.
+  const { width } = useWindowDimensions();
+  const side = Math.max((width - CARD) / 2, space.md);
 
   const done = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <Snow />
       <Header
         onBack={navigation.canGoBack() ? navigation.goBack : undefined}
-        right={<Button label="완료" variant="outline" onPress={done} style={styles.done} />}
+        right={
+          <Pressable accessibilityRole="button" onPress={done} style={styles.done}>
+            <Text style={styles.doneText}>완료</Text>
+          </Pressable>
+        }
       />
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
-        <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
-        {moments.map((m) => (
-          <View key={m.candidate_id} style={styles.card}>
-            <View style={styles.pair}>
-              <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
-              <PhotoBox uri={friendPhoto(m)?.preview_url} label={`${friendName}의 사진`} style={styles.photo} />
+      <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
+      <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
+      {data && !moments.length ? (
+        <View style={styles.lineWrap}>
+          <Text style={styles.empty}>아직 둘 다 맞다고 한 순간이 없어요</Text>
+        </View>
+      ) : (
+        <ScrollView
+          horizontal
+          snapToInterval={CARD + GAP}
+          decelerationRate="fast"
+          contentContainerStyle={[styles.line, { paddingHorizontal: side }]}
+          style={styles.lineWrap}
+        >
+          {moments.map((m) => (
+            <View key={m.candidate_id} style={styles.slot}>
+              <Svg width={CARD + 24} height={30} viewBox="0 0 324 30" style={styles.rope} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Path d={CLOTHESLINE} fill="none" stroke={color.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              </Svg>
+              <Svg width={18} height={34} viewBox="0 0 18 34" style={styles.pin} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Path d={PIN} fill={color.primary} stroke={color.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+                <Path d="M9 6 L9 28" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
+              </Svg>
+              <SketchCard style={styles.card}>
+                <View style={styles.pair}>
+                  <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
+                  <PhotoBox uri={friendPhoto(m)?.preview_url} label={`${friendName}의 사진`} style={styles.photo} />
+                </View>
+                <View style={styles.pair}>
+                  <Text style={styles.caption}>{myName}의 시선</Text>
+                  <Text style={styles.caption}>{friendName}의 시선</Text>
+                </View>
+                <View style={styles.foot}>
+                  <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="이 순간 공유, 저장"
+                    onPress={() => navigation.navigate('Export', { roomId, from: 'recap', momentId: m.candidate_id })}
+                    style={styles.share}
+                  >
+                    <SketchBorder corner={18} />
+                    <View><Icon paths={UPLOAD} size={16} /></View>
+                  </Pressable>
+                </View>
+              </SketchCard>
             </View>
-            <View style={styles.pair}>
-              <Text style={styles.caption}>{myName}의 시선</Text>
-              <Text style={styles.caption}>{friendName}의 시선</Text>
-            </View>
-            <View style={styles.foot}>
-              <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="이 순간 공유, 저장"
-                onPress={() => navigation.navigate('Export', { roomId, from: 'recap', momentId: m.candidate_id })}
-                style={styles.share}
-              >
-                <Text style={styles.shareIcon}>⤴</Text>
-              </Pressable>
-            </View>
-          </View>
-        ))}
-      </ScrollView>
+          ))}
+        </ScrollView>
+      )}
+      {moments.length > 1 ? <Text style={styles.hint}>옆으로 넘겨서 다음 순간 보기 →</Text> : null}
       <View style={styles.footer}>
-        <Button label="이어북 만들기" onPress={() => navigation.navigate('Yearbook', { roomId })} />
+        <Button onPress={() => navigation.navigate('Yearbook', { roomId })}>
+          <View style={styles.playRow}>
+            <Svg width={15} height={15} viewBox="0 0 24 24"><Path d="M8 5v14l11-7z" fill={color.onPrimary} /></Svg>
+            <Text style={styles.playLabel}>이어북 보기</Text>
+          </View>
+        </Button>
       </View>
     </SafeAreaView>
   );
@@ -59,17 +105,25 @@ export default function RecapScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  done: { minHeight: 40, paddingHorizontal: 16 },
-  content: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: 12 },
-  eyebrow: { fontSize: 15, color: color.muted, marginTop: 12 },
-  title: { fontSize: 34, fontWeight: '800', letterSpacing: -1, color: color.text, marginBottom: 6 },
-  card: { padding: 14, borderRadius: radius.card, borderWidth: 1.5, borderColor: color.text, gap: 12 },
+  done: { height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.soft, justifyContent: 'center' },
+  doneText: { fontSize: 14, fontWeight: '700', color: color.text },
+  eyebrow: { marginTop: 12, marginHorizontal: space.lg, marginBottom: 6, fontSize: 15, color: color.muted },
+  title: { marginHorizontal: space.lg, marginBottom: 18, fontSize: 34, fontWeight: '800', letterSpacing: -1, color: color.text },
+  lineWrap: { flex: 1 },
+  line: { paddingTop: 8, gap: GAP },
+  empty: { marginTop: 40, marginHorizontal: space.lg, textAlign: 'center', fontSize: 15, lineHeight: 22, color: color.muted },
+  slot: { width: CARD, alignItems: 'center' },
+  rope: { marginHorizontal: -12, overflow: 'visible' },
+  pin: { marginTop: -22, zIndex: 2 },
+  card: { width: CARD, marginTop: -10, padding: 14, gap: 12 },
   pair: { flexDirection: 'row', gap: 6 },
-  photo: { flex: 1, height: 190 },
+  photo: { flex: 1, height: 176 },
   caption: { flex: 1, fontSize: 12, color: color.muted },
   foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   when: { fontSize: 16, fontWeight: '800', color: color.text },
-  share: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
-  shareIcon: { fontSize: 16, color: color.text },
+  share: { width: 36, height: 36, marginVertical: -6, marginRight: -4, borderRadius: 18, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
+  hint: { marginTop: 8, textAlign: 'center', fontSize: 13, color: color.muted },
   footer: { paddingHorizontal: space.lg, paddingTop: 14, paddingBottom: space.md },
+  playRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  playLabel: { ...font.button, color: color.onPrimary },
 });
