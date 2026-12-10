@@ -8,15 +8,12 @@ import { useAuth } from '../auth/AuthProvider';
 import { DEMO_MODE } from '../config';
 import { CHEVRON } from '../art/icons';
 import Avatar from '../components/Avatar';
-import Button from '../components/Button';
-import ConfirmDialog from '../components/ConfirmDialog';
 import Icon from '../components/Icon';
 import SketchBorder from '../components/SketchBorder';
 import SketchCard, { SketchLine } from '../components/SketchCard';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { getProfilePhoto } from '../profile/profilePhoto';
-import { clearLinking } from '../rooms/linkingMock';
 import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/linkingView';
 import { getRooms } from '../rooms/roomStore';
 import { color } from '../theme';
@@ -50,7 +47,6 @@ export default function MyInfoScreen({ navigation }) {
   const { me, signOut } = useAuth();
   const [stats, setStats] = useState({ albums: 0, shown: 0, moments: 0 });
   const [photo, setPhoto] = useState(null);
-  const [confirm, setConfirm] = useState(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -58,18 +54,6 @@ export default function MyInfoScreen({ navigation }) {
       getProfilePhoto().then(setPhoto);
     }, []),
   );
-
-  const deleteAll = async () => {
-    if (!DEMO_MODE) {
-      setConfirm(null);
-      comingSoon('서버에 올린 사진의 삭제는 아직 준비 중이에요.');
-      return;
-    }
-    const rooms = await getRooms();
-    await Promise.all(rooms.map((r) => clearLinking(r.id)));
-    setConfirm(null);
-    setStats(await loadStats());
-  };
 
   const name = me?.nickname || '나';
   const rows = [
@@ -129,8 +113,7 @@ export default function MyInfoScreen({ navigation }) {
           </View>
         </View>
 
-        <Button variant="outline" label="올린 사진 모두 삭제" onPress={() => setConfirm('delete')} style={styles.danger} />
-
+        {/* 「올린 사진 모두 삭제」는 베타에서 뺐어요(KAN-52). 사진은 앨범마다 나가기, 전부는 탈퇴로 지워요. */}
         <View style={styles.links}>
           <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('terms').catch((error) => comingSoon(error.message))}>이용약관</Text>
           <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('privacy').catch((error) => comingSoon(error.message))}>개인정보 처리방침</Text>
@@ -139,14 +122,6 @@ export default function MyInfoScreen({ navigation }) {
         </View>
       </ScrollView>
       <TabBar navigation={navigation} current="MyInfo" />
-      <ConfirmDialog
-        visible={confirm !== null}
-        title="올린 사진을 모두 삭제할까요?"
-        body="[지워지는 범위, 보관 정책 합의 후]"
-        okLabel="모두 삭제"
-        onOk={deleteAll}
-        onCancel={() => setConfirm(null)}
-      />
     </SafeAreaView>
   );
 }
@@ -172,8 +147,7 @@ const styles = StyleSheet.create({
   rowSub: { fontSize: 12, color: color.muted },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowValue: { fontSize: 14, color: color.muted },
-  danger: { marginTop: 12, minHeight: 54 },
-  links: { marginTop: 20, flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, justifyContent: 'center' },
+  links: { marginTop: 28, flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, justifyContent: 'center' },
   link: { fontSize: 13, color: color.muted, paddingVertical: 8 },
   underline: { textDecorationLine: 'underline' },
 });
