@@ -1,0 +1,237 @@
+"""캡처 모델 추론(KAN-60). 가중치와 OCR 없이 줄 정리, 라벨 연결, 결과 정리를 지어낸 글자로 확인해요.
+
+실제 가중치로 처음부터 끝까지 돌리는 확인은 scripts/check_shot_model.py에 있어요.
+"""
+
+import re
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import get_args
+
+import pytest
+
+from app import shot_analysis
+from app.config import Settings
+from app.models import ShotActionType
+from app.shot_categories import CATALOG
+from app.shot_model import files
+from app.shot_model.lines import line_features, merge_lines, tag_lines
+from app.shot_model.result import (
+    ACTIONS,
+    CATEGORY_IDS,
+    INTERESTS,
+    ModelOutput,
+    Prediction,
+    SlotOutput,
+    combine,
+)
+
+CAPTURE = shot_analysis.ShotInput(b"image", "image/png", datetime(2026, 12, 10, tzinfo=UTC))
+
+
+def line(text, y, h=0.02, x=0.1, w=0.5, **extra):
+    return {"t": text, "x": x, "y": y, "w": w, "h": h, **extra}
+
+
+def tagged(text, y, tags=("위",), **box):
+    return line(text, y, **box) | {"tags": list(tags)}
+
+
+# --- 줄 표시 ---
+
+
+def test_tag_lines_marks_size_place_price_address_and_account():
+    found = tag_lines(
+        [
+            line("별빛가상빵집", 0.10, h=0.04),
+            line("star_bakery", 0.20),
+            line("서울가상구 별빛로 12", 0.40),
+            line("소금빵 3,000원", 0.50),
+            line("작은 안내 문구", 0.80, h=0.01),
+        ]
+    )
+    assert [z["tags"] for z in found] == [
+        ["큰글씨", "위"],
+        ["위", "계정"],
+        ["가운데", "주소"],
+        ["가운데", "가격"],
+        ["작은글씨", "아래"],
+    ]
+
+
+def test_tag_lines_drops_noise_and_buttons_but_uses_buy_button():
+    lines = [line("구름 가상 니트", 0.50), line("39,000원", 0.55), line("구매하기", 0.90)]
+    assert [(z["t"], z["tags"]) for z in tag_lines(lines)] == [
+        ("구름 가상 니트", ["가운데", "가격위"]),
+        ("39,000원", ["가운데", "가격"]),
+    ]
+    noise = ["홈", "12:30", "3일 전", "가", "팔로우"]
+    assert tag_lines([line(text, 0.3) for text in noise]) == []
+    assert tag_lines([line("blurry", 0.3, c=0.6)]) == []
+    assert len(tag_lines([line("clear", 0.3, c=0.9)])) == 1
+
+
+# --- 문단 합치기 ---
+
+
+def test_merge_joins_same_row_pieces_left_to_right():
+    merged = merge_lines([tagged("사진전", 0.1, x=0.31, w=0.2), tagged("가상의 빛", 0.1, x=0.1, w=0.2)])
+    assert [z["t"] for z in merged] == ["가상의 빛 사진전"]
+    assert merged[0]["x"] == 0.1 and merged[0]["w"] == pytest.approx(0.41)
+
+
+def test_merge_joins_paragraph_and_keeps_tags_once():
+    merged = merge_lines([tagged("겨울에 떠나는", 0.10, ("큰글씨", "위")), tagged("가상 여행", 0.13)])
+    assert [(z["t"], z["tags"]) for z in merged] == [("겨울에 떠나는 가상 여행", ["큰글씨", "위"])]
+    assert merged[0]["h"] == pytest.approx(0.05)
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        tagged("멀리 있는 줄", 0.20),
+        tagged("글자가 큰 줄", 0.13, h=0.04),
+        tagged("옆으로 밀린 줄", 0.13, x=0.3),
+        tagged("9,000원", 0.13, ("위", "가격")),
+    ],
+)
+def test_merge_keeps_unrelated_lines_apart(second):
+    assert len(merge_lines([tagged("첫 줄", 0.10), second])) == 2
+
+
+def test_merge_empty():
+    assert merge_lines([]) == []
+
+
+# --- 위치 숫자 ---
+
+
+def test_line_features():
+    found = line_features([line("가" * 50, 0.1, h=0.04), line("가나", 0.2, h=0.02), line("가", 0.3, h=0.01)])
+    assert found[0] == pytest.approx([0.1, 0.1, 0.5, 0.4, 1, 1, 1, 1])
+    assert found[1] == pytest.approx([0.1, 0.2, 0.5, 0.2, 0.5, 0, 1, 2 / 40])
+    assert found[2] == pytest.approx([0.1, 0.3, 0.5, 0.1, 0.25, 0, 0, 1 / 40])
+    assert line_features([]) == []
+
+
+# --- 라벨과 결과 정리 ---
+
+
+def test_labels_match_server_contract():
+    assert set(CATEGORY_IDS) == set(INTERESTS) - {"아님"}
+    labels = {item.category_id: item.label for item in CATALOG.items}
+    assert {labels[category_id]: category_id for category_id in CATEGORY_IDS.values()} == CATEGORY_IDS
+    assert ACTIONS == get_args(ShotActionType)
+
+
+def one_hot(names, name, value=1.0):
+    return [value if item == name else (1 - value) / (len(names) - 1) for item in names]
+
+
+def output(target, activity=None, interest="음식", action="EAT"):
+    return ModelOutput(
+        interests=one_hot(INTERESTS, interest, 0.7),
+        actions=one_hot(ACTIONS, action, 0.7),
+        target=target,
+        activity=activity or SlotOutput([0.1] * (len(target.probs) - 1) + [0.9], target.texts),
+    )
+
+
+@pytest.mark.parametrize("label, category_id", CATEGORY_IDS.items())
+def test_combine_maps_interest_by_name(label, category_id):
+    found = combine([output(SlotOutput([0.9, 0.1], ["가"]), interest=label)] * 3)
+    assert found.category_id == category_id
+    assert found.p_skip == pytest.approx(0.05)
+
+
+def test_combine_averages_and_uses_text_of_most_confident_model():
+    slots = [
+        SlotOutput([0.5, 0.3, 0.1, 0.0, 0.1], ["a0", "b0", "c0", "d0"]),
+        SlotOutput([0.1, 0.8, 0.0, 0.0, 0.1], ["a1", "b1", "c1", "d1"]),
+        SlotOutput([0.3, 0.4, 0.2, 0.0, 0.1], ["a2", "b2", "c2", "d2"]),
+    ]
+    found = combine([output(slot) for slot in slots])
+    assert found.target == "b1"
+    assert found.title_candidates == ("b1", "a0", "c2")
+    assert found.activity is None
+    assert found.action_type == "EAT"
+
+
+def test_combine_keeps_candidates_when_target_is_none():
+    found = combine([output(SlotOutput([0.3, 0.2, 0.5], ["후보 하나", "후보 둘"]))] * 3)
+    assert found.target is None
+    assert found.title_candidates == ("후보 하나", "후보 둘")
+
+
+def test_combine_without_text_and_skip_score_is_separate_from_category():
+    found = combine([output(SlotOutput([1.0], []), interest="아님")] * 3)
+    assert (found.target, found.title_candidates, found.activity) == (None, (), None)
+    assert found.p_skip == pytest.approx(0.7)
+    assert found.category_id in CATEGORY_IDS.values()
+
+
+def test_cut_line_picks_best_span_inside_text():
+    model = pytest.importorskip("app.shot_model.model", exc_type=ImportError)
+    np = pytest.importorskip("numpy")
+    text = "별빛 가상 빵집"
+    positions = [None, None, (0, 0, 2), (0, 3, 5), (0, 6, 8), None]  # CLS, 줄 표시, 글자 셋, SEP
+    scores = np.zeros((6, 2), dtype=np.float32)
+    scores[1] = 99  # 줄 표시 토큰은 점수가 높아도 쓰지 않아요.
+    scores[3, 0] = scores[4, 1] = 5
+    assert model.cut_line(text, (1, 5), positions, scores) == "가상 빵집"
+    assert model.cut_line(text, (1, 2), positions, scores) == text
+
+
+# --- 파일 확인과 서버 연결 ---
+
+
+def test_revisions_are_commit_hashes():
+    for revision in (files.MODEL_REVISION, files.BASE_REVISION):
+        assert re.fullmatch(r"[0-9a-f]{40}", revision)
+
+
+def test_check_files_rejects_missing_and_changed(tmp_path):
+    with pytest.raises(files.ShotModelNotConfigured, match="없어요"):
+        files.check_files(tmp_path)
+    for name in files.MODEL_FILES:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(b"other")
+    with pytest.raises(files.ShotModelNotConfigured, match="달라요"):
+        files.check_files(tmp_path)
+
+
+def test_empty_model_dir_is_none():
+    assert Settings(_env_file=None, shot_model_dir="").shot_model_dir is None
+    assert Settings(_env_file=None, shot_model_dir="/models").shot_model_dir == Path("/models")
+
+
+def use_pipeline(monkeypatch, get_pipeline):
+    monkeypatch.setitem(sys.modules, "app.shot_model.pipeline", SimpleNamespace(get_pipeline=get_pipeline))
+    settings = Settings(_env_file=None, shot_analyzer="model", shot_model_dir="/models")
+    return shot_analysis.get_shot_analyzer(settings)
+
+
+def test_model_analyzer_returns_server_result(monkeypatch):
+    found = Prediction("별빛가상빵집", ("별빛가상빵집", "소금빵"), "빵 맛보기", "EAT", "food", 0.1)
+    seen = []
+    analyzer = use_pipeline(monkeypatch, lambda model_dir: lambda image: seen.append((model_dir, image)) or found)
+    assert analyzer(CAPTURE) == shot_analysis.ShotResult(
+        "별빛가상빵집", "빵 맛보기", "EAT", "food", 0.1, ("별빛가상빵집", "소금빵")
+    )
+    assert seen == [(Path("/models"), b"image")]
+
+
+def test_model_analyzer_reports_not_configured(monkeypatch):
+    def missing(_model_dir):
+        raise files.ShotModelNotConfigured("캡처 모델 파일이 없어요: s0/full.pt")
+
+    with pytest.raises(shot_analysis.ShotAnalysisError) as error:
+        use_pipeline(monkeypatch, missing)(CAPTURE)
+    assert error.value.code == "shot_model_not_configured"
+
+    monkeypatch.setitem(sys.modules, "app.shot_model.pipeline", None)  # 모델 패키지가 설치되지 않은 서버
+    with pytest.raises(shot_analysis.ShotAnalysisError) as error:
+        shot_analysis.model_analyzer(CAPTURE, Path("/models"))
+    assert error.value.code == "shot_model_not_configured"
