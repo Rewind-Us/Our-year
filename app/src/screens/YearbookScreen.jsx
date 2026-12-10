@@ -4,7 +4,7 @@ import { UPLOAD } from '../art/icons';
 import Svg, { Path } from 'react-native-svg';
 import { Asset } from 'expo-asset';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import Button from '../components/Button';
@@ -18,7 +18,7 @@ import { seedYearbookTestBook, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, year
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
-import { fillYearbookMonths } from '../photos/yearbookPicking';
+import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
 import { yearbookPhotos } from '../photos/yearbookPhotos';
 import { loadYearbook, updateYearbook, yearbookKey } from '../photos/yearbookStore';
 import { friendPhoto, myPhoto, partnerConfirmDone, recapItems } from '../rooms/linkingView';
@@ -46,6 +46,15 @@ export default function YearbookScreen({ navigation, route }) {
   const { now, loaded, myName, friendName } = linking;
   const { session, me } = useAuth();
   const { loadScorer, loadPersonDetector, modelView } = useYearbookScorer();
+  const rankMonthPhotos = useCallback(async (photos, isCancelled) => {
+    const score = await loadScorer().catch(() => null);
+    if (!score || isCancelled()) return [];
+    const detectPerson = loadPersonDetector ? await loadPersonDetector().catch(() => null) : null;
+    const result = await pickYearbookPhoto(photos, score, isCancelled, undefined, {
+      detectPerson, rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
+    });
+    return result?.candidates ?? [];
+  }, [loadScorer, loadPersonDetector]);
   const year = new Date().getFullYear();
   const fixture = useMemo(() => testRoomOpen ? yearbookTestRoom(year, [
     [
@@ -164,9 +173,10 @@ export default function YearbookScreen({ navigation, route }) {
           loadScorer,
           loadPersonDetector,
           pickFallback: pickForMonth,
+          rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
           onMonth: (month, result) => {
             setAlbum((previous) => ({ ...previous, [month]: result }));
-            if (result.photo) newPages[month] = albumPage(result.photo);
+            if (result.photo) newPages[month] = albumPage(result.photo, 'auto', result.candidates);
           },
           onPhotoDone: selection ? () => setPhotosDone((count) => count + 1) : undefined,
           isCancelled: () => !alive,
@@ -340,11 +350,12 @@ export default function YearbookScreen({ navigation, route }) {
       {editMonth ? (
         <YearbookGallery year={year} month={editMonth}
           candidates={book.months[editMonth]?.candidates ?? book.months[editMonth]?.previous?.candidates}
-          onCancel={() => setEditMonth(null)} onConfirm={async ({ photos: [photo] }) => {
+          rankPhotos={rankMonthPhotos}
+          onCancel={() => setEditMonth(null)} onConfirm={async ({ photos: [photo], recommendations }) => {
             if (!photo) return;
             const saved = await changeBook((current) => ({
               ...current,
-              months: { ...current.months, [editMonth]: albumPage(photo, 'manual') },
+              months: { ...current.months, [editMonth]: albumPage(photo, 'manual', recommendations) },
               dismissed: links.byMonth[editMonth] ? { ...current.dismissed, [editMonth]: links.byMonth[editMonth].id } : current.dismissed,
             }));
             if (saved) {
