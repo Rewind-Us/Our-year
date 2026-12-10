@@ -8,6 +8,7 @@ import SketchPill from './SketchPill';
 //   primary   붉은 갈색으로 칠한 손그림 알약(누를 수 없으면 흰 바탕에 테두리만)
 //   secondary 흰 바탕에 손그림 테두리, 회색 글자
 //   outline   흰 바탕에 손그림 테두리, 검은 글자
+//   pill      회색 바탕에 손그림 테두리, 작은 알약(헤더 오른쪽 「완료」, 「하나씩 보기」 등)
 //   text      글자만
 export default function Button({ label, onPress, variant = 'primary', disabled = false, style, children, accessibilityLabel }) {
   // 버튼이 낮으면(예: 40px) 모서리 손그림도 그만큼 작게 그려요.
@@ -31,9 +32,9 @@ export default function Button({ label, onPress, variant = 'primary', disabled =
       ]}
     >
       {variant === 'primary' && !disabled ? <SketchPill fill={color.primary} /> : null}
-      {variant === 'secondary' || variant === 'outline' || (variant === 'primary' && disabled) ? <SketchBorder corner={corner} /> : null}
+      {variant === 'secondary' || variant === 'outline' || variant === 'pill' || (variant === 'primary' && disabled) ? <SketchBorder corner={corner} /> : null}
       {children || (
-        <Text style={[styles.label, variant !== 'primary' && styles.darkLabel, disabled && styles.disabledLabel]}>
+        <Text style={[styles.label, variant !== 'primary' && styles.darkLabel, variant === 'pill' && styles.pillLabel, disabled && styles.disabledLabel]}>
           {label}
         </Text>
       )}
@@ -52,11 +53,13 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: 'transparent' },
   secondary: { backgroundColor: color.background },
   outline: { backgroundColor: color.background },
+  pill: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.soft },
   text: { backgroundColor: 'transparent', minHeight: size.touch, paddingHorizontal: 8 },
   disabled: { opacity: 0.9 },
   primaryOff: { backgroundColor: color.background },
   pressed: { opacity: 0.8 },
   label: { ...font.button, color: color.onPrimary },
   darkLabel: { color: color.text },
+  pillLabel: { fontSize: 14, fontWeight: '700' },
   disabledLabel: { color: color.muted },
 });

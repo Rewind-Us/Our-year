@@ -38,10 +38,7 @@ export default function RecapScreen({ navigation, route }) {
       <Header
         onBack={navigation.canGoBack() ? navigation.goBack : undefined}
         right={
-          <Pressable accessibilityRole="button" onPress={done} style={styles.done}>
-            <SketchBorder corner={20} />
-            <Text style={styles.doneText}>완료</Text>
-          </Pressable>
+          <Button variant="pill" label="완료" onPress={done} />
         }
       />
       <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
@@ -108,8 +105,6 @@ export default function RecapScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  done: { height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.soft, justifyContent: 'center' },
-  doneText: { fontSize: 14, fontWeight: '700', color: color.text },
   eyebrow: { marginTop: 12, marginHorizontal: space.lg, marginBottom: 6, fontSize: 15, color: color.muted },
   title: { marginHorizontal: space.lg, marginBottom: 18, fontSize: 34, fontWeight: '800', letterSpacing: -1, color: color.text },
   lineWrap: { flex: 1 },

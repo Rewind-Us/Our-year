@@ -216,11 +216,11 @@ export default function CandidatesScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  counter: { height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.soft, justifyContent: 'center' },
+  counter: { minHeight: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: color.soft, justifyContent: 'center' },
   counterText: { fontSize: 13, fontWeight: '700', color: color.text },
   chipsWrap: { flexGrow: 0, marginHorizontal: -space.lg, marginBottom: 12 },
   chips: { gap: 8, paddingHorizontal: space.lg },
-  chip: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
+  chip: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
   chipOn: { backgroundColor: color.text },
   chipText: { fontSize: 14, fontWeight: '700', color: color.text },
   chipTextOn: { color: color.onPrimary },
