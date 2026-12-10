@@ -11,6 +11,7 @@ import { navigationRef } from '../navigation/navigationRef';
 //   analysis_finished  → 06 공개 승인 (후보 없음이나 실패면 07.5)
 //   friend_reviewed    → 06 공개 승인 (친구만 확인을 마쳤을 때 와요. 같은 순간이 0개면 07.5)
 //   recap_ready        → 07 회고 카드
+//   friend_left        → 08.5 앨범 상세 (친구가 나가도 앨범은 남아요, KAN-99)
 // 둘 다 확인을 마치면 friend_reviewed가 아니라 recap_ready가 와요(server/app/candidates.py).
 // 방 상태를 못 읽으면 05로 가요. 05가 상태를 읽고 다음 화면으로 이어 줘요.
 export function routeForRoom(roomId, room) {
@@ -27,6 +28,7 @@ export async function routeForPush(data, loadRoom = getRoom) {
   if (!roomId) return null;
   if (data.type === 'recap_ready') return { name: 'Recap', params: { roomId } };
   if (data.type === 'friend_submitted') return { name: 'Status', params: { roomId } };
+  if (data.type === 'friend_left') return { name: 'AlbumDetail', params: { roomId } };
   if (data.type === 'analysis_finished' || data.type === 'friend_reviewed') {
     const room = await loadRoom(roomId).catch(() => null);
     return routeForRoom(roomId, room);
