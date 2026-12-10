@@ -3,7 +3,7 @@
 import base64
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Response, UploadFile
@@ -19,7 +19,9 @@ from app.db import get_session, get_sessionmaker
 from app.me import onboarding_state
 from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
+    SHOT_JOB_KIND,
     SHOT_TEXT_MAX_LENGTH,
+    Job,
     Profile,
     Shot,
     ShotActionType,
@@ -28,7 +30,7 @@ from app.models import (
     utc_now,
 )
 from app.photos import parse_captured_at, prepare_photo
-from app.rooms import _error
+from app.rooms import WAKE_AGAIN_AFTER_SECONDS, _error
 from app.shot_analysis import enqueue_shot_analysis, expire_stale_shot_jobs, run_inline
 from app.shot_categories import CATALOG
 from app.storage import PhotoStorage, StorageError, get_photo_storage
@@ -229,8 +231,26 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
         raise _error(422, "invalid_cursor", "목록을 처음부터 다시 불러와 주세요.") from exc
 
 
+def shots_waiting_too_long(session: Session, settings: Settings, user_id: str) -> bool:
+    """워커가 막 끝나는 순간에 캡처가 올라오면 켜기를 놓칠 수 있어요(KAN-47). 목록을 볼 때 한 번 더 켜요.
+
+    잇기는 방을 볼 때(app/rooms.py waiting_too_long) 다시 켜고, 캡처는 목록을 볼 때 다시 켜요.
+    """
+    if settings.analysis_runner != "worker":
+        return False
+    cutoff = utc_now() - timedelta(seconds=WAKE_AGAIN_AFTER_SECONDS)
+    waiting = session.scalar(
+        select(Job.id)
+        .join(Shot, Shot.id == Job.shot_id)
+        .where(Job.kind == SHOT_JOB_KIND, Job.status == "queued", Job.created_at <= cutoff, Shot.user_id == user_id)
+        .limit(1)
+    )
+    return waiting is not None
+
+
 @router.get("", response_model=ShotList)
 def list_shots(
+    background_tasks: BackgroundTasks,
     user: CurrentUserDep,
     session: SessionDep,
     settings: SettingsDep,
@@ -243,6 +263,8 @@ def list_shots(
 ) -> ShotList:
     """내 캡처를 저장 시각 최신순으로 돌려줘요."""
     expire_stale_shot_jobs(session, settings, user_id=user.id)
+    if shots_waiting_too_long(session, settings, user.id):
+        background_tasks.add_task(wake_worker)
     query = select(Shot).where(Shot.user_id == user.id)
     if category is not None:
         query = query.where(Shot.category_id == category)

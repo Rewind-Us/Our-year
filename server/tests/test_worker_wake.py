@@ -9,7 +9,9 @@ import pytest
 from app import worker, worker_wake
 from app.analysis import utc_now
 from app.config import Settings, get_settings
-from app.models import Job, Room
+from sqlalchemy import select
+
+from app.models import SHOT_JOB_KIND, Job, Room
 from tests.test_retry_reselect import both_submit, read_room
 from tests.test_shots import upload
 
@@ -125,6 +127,24 @@ def test_reading_room_wakes_again_when_job_waits_long(
         session.commit()
     assert read_room(client, wookyung, full_room)["status"] == "analyzing"
     assert waker.calls == 2
+
+
+def test_listing_shots_wakes_again_when_shot_job_waits_long(client, wookyung, worker_mode, waker, db_sessionmaker):
+    assert upload(client, wookyung).status_code == 201
+    assert client.get("/shots", headers=wookyung).status_code == 200
+    assert waker.calls == 1  # 방금 올린 캡처의 작업은 다시 켜지 않아요.
+
+    with db_sessionmaker() as session:
+        job = session.scalars(select(Job).where(Job.kind == SHOT_JOB_KIND)).one()
+        job.created_at = utc_now() - timedelta(seconds=45)
+        session.commit()
+    assert client.get("/shots", headers=wookyung).status_code == 200
+    assert waker.calls == 2
+
+
+def test_listing_shots_in_inline_mode_does_not_wake(client, wookyung, waker):
+    assert client.get("/shots", headers=wookyung).status_code == 200
+    assert waker.calls == 0
 
 
 def test_worker_exits_after_idle_time(db_sessionmaker):
