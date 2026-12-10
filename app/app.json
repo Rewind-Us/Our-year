@@ -87,7 +87,8 @@
             ]
           }
         ]
-      }
+      },
+      "usesAppleSignIn": true
     },
     "plugins": [
       [
@@ -116,7 +117,8 @@
       ],
       "expo-notifications",
       "expo-image",
-      "expo-font"
+      "expo-font",
+      "expo-apple-authentication"
     ],
     "extra": {
       "eas": {

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { withdraw } from '../account/withdraw';
 import { useAuth } from '../auth/AuthProvider';
+import { signedInWithApple } from '../auth/appleSignIn';
 import Button from '../components/Button';
 import Check from '../components/Check';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -21,7 +22,7 @@ const GONE = [
 ];
 
 export default function WithdrawScreen({ navigation }) {
-  const { signOut } = useAuth();
+  const { signOut, session } = useAuth();
   const [checked, setChecked] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -32,7 +33,7 @@ export default function WithdrawScreen({ navigation }) {
     setBusy(true);
     setError(null);
     try {
-      await withdraw();
+      await withdraw({ apple: signedInWithApple(session) });
     } catch (e) {
       setBusy(false);
       setError(e && e.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요' : '지금은 탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요');
