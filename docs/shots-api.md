@@ -94,7 +94,8 @@
 - 새 캡처나 재시도마다 작업을 한 건 만들어요. 같은 `client_shot_id`의 재전송은 기존 캡처를 돌려주고 작업을 추가하지 않아요. 기본값 `ANALYSIS_RUNNER=inline`에서는 응답을 보낸 뒤 같은 프로세스가 작업을 가져가요. `worker`에서는 서버가 접수하고 별도 워커가 처리해요.
 - 워커는 사용자마다 가장 최근에 저장한 캡처를 먼저 골라요. 사용자 간에는 마지막으로 작업을 시작한 시각이 오래된 순서로 기회를 줘요. 처음인 사용자는 대기하기 시작한 시각을 써요. 한 장을 작업 단위로 두면 먼저 끝난 결과부터 보여 주고, 실패한 캡처만 다시 처리할 수 있어요.
 - 대기가 `ANALYSIS_QUEUE_TIMEOUT_SECONDS`(기본 1시간), 분석이 `ANALYSIS_TIMEOUT_SECONDS`(기본 10분)에 이르면 `failed`와 `analysis_timeout`으로 바꿔요. 새 작업을 가져가기 전과 캡처를 조회하거나 재시도할 때 확인해요. 실패로 바뀐 작업이 뒤늦게 낸 결과는 버려요.
-- 기본값 `SHOT_ANALYZER=mock`은 같은 이미지 바이트에서 같은 가상 문구와 점수를 만들어요. Storage에서 파일을 못 읽으면 `storage_unavailable`, 분석기 실행에 실패하면 `analysis_error`예요. `SHOT_ANALYZER=model`을 선택하면 `shot_model_not_implemented`로 실패해요. 실제 모델은 KAN-60에서 연결해요.
+- 기본값 `SHOT_ANALYZER=mock`은 같은 이미지 바이트에서 같은 가상 문구와 점수를 만들어요. Storage에서 파일을 못 읽으면 `storage_unavailable`, 분석기 실행에 실패하면 `analysis_error`예요.
+- `SHOT_ANALYZER=model`은 캡처 모델 final-ens-v1로 글자를 읽고 결과를 만들어요(KAN-60). 모델이 고른 줄이 `target`, 확률이 높은 줄 최대 3개가 `title_candidates`예요. 모델이 제목 없음을 고르면 `target`은 `null`이고 후보는 그대로 보내요. 관심사는 음식, 여행, 문화생활, 공부, 취미, 쇼핑 중 하나이고 `other`는 내지 않아요. 관심 없는 화면일 확률은 `p_skip`이에요. 모델 폴더(`SHOT_MODEL_DIR`)나 패키지가 없거나 파일이 고정한 버전과 다르면 `shot_model_not_configured`로 실패해요.
 
 ### KAN-57에서 바뀐 계약
 

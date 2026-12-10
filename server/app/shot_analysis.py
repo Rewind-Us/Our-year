@@ -5,7 +5,9 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from hashlib import sha256
+from pathlib import Path
 from typing import Protocol, get_args
 
 from fastapi import HTTPException
@@ -16,6 +18,7 @@ from app.analysis import as_utc, claim_job, fail_job, job_expired
 from app.config import Settings
 from app.models import SHOT_JOB_KIND, Job, Shot, ShotActionType, utc_now
 from app.shot_categories import CATALOG
+from app.shot_model.files import ShotModelNotConfigured
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 
 logger = logging.getLogger(__name__)
@@ -63,12 +66,33 @@ def mock_analyzer(capture: ShotInput) -> ShotResult:
     return MOCK_RESULTS[variant]
 
 
-def model_analyzer(_capture: ShotInput) -> ShotResult:
-    raise ShotAnalysisError("shot_model_not_implemented")
+def model_analyzer(capture: ShotInput, model_dir: Path | None) -> ShotResult:
+    """캡처 모델 final-ens-v1(app/shot_model, KAN-60)로 분석해요."""
+    if model_dir is None:
+        raise ShotAnalysisError("shot_model_not_configured")
+    try:
+        # torch, transformers, rapidocr는 워커에만 설치해서 쓸 때 불러와요.
+        from app.shot_model.pipeline import get_pipeline
+
+        pipeline = get_pipeline(model_dir)
+    except (ImportError, ShotModelNotConfigured) as exc:
+        logger.error("캡처 모델을 불러오지 못했어요: %s", exc)
+        raise ShotAnalysisError("shot_model_not_configured") from exc
+    found = pipeline(capture.image)
+    return ShotResult(
+        target=found.target,
+        activity=found.activity,
+        action_type=found.action_type,
+        category_id=found.category_id,
+        p_skip=found.p_skip,
+        title_candidates=found.title_candidates,
+    )
 
 
 def get_shot_analyzer(settings: Settings) -> ShotAnalyzer:
-    return mock_analyzer if settings.shot_analyzer == "mock" else model_analyzer
+    if settings.shot_analyzer == "mock":
+        return mock_analyzer
+    return partial(model_analyzer, model_dir=settings.shot_model_dir)
 
 
 def enqueue_shot_analysis(session: Session, shot_id: str) -> Job:

@@ -1,4 +1,4 @@
-# 분석 워커에서 잇기 모델 v1을 돌릴 때만 설치해요(LINKING_ENGINE=model, KAN-44). API 서버에는 필요 없어요.
+# 분석 워커에서 모델을 돌릴 때만 설치해요(LINKING_ENGINE=model KAN-44, SHOT_ANALYZER=model KAN-60). API 서버에는 필요 없어요.
 #   python -m pip install -r requirements.txt -r requirements-model.txt
 # CPU 서버는 CPU용 torch가 훨씬 작아요(약 200MB, GPU용은 수 GB):
 #   python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
@@ -6,3 +6,10 @@ torch==2.15.0
 torchvision==0.29.2
 safetensors==0.8.0
 huggingface_hub==2.6.0
+
+# 캡처 모델(SHOT_ANALYZER=model, KAN-60). 글자 읽기(RapidOCR, onnxruntime)와 KoELECTRA-small 세 개예요.
+transformers==5.27.0
+tokenizers==0.23.3
+rapidocr==3.10.0
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
