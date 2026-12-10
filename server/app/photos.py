@@ -53,7 +53,7 @@ from app.models import (
 )
 from app.person_mask import PersonMaskError, image_size, mask_path, prepare_person_mask
 from app.push import friend_submitted, notify_after_commit
-from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, missing_room
+from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, ensure_partner_present, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 from app.worker_wake import wake_worker
 
@@ -287,6 +287,7 @@ def upload_photo(
     person_mask를 같이 보내면 분석에서 사람 부분을 빼요(KAN-45). 안 보내면 마스크 없이 분석해요.
     """
     room = _require_member_room(session, str(room_id), user.id)
+    ensure_partner_present(session, room.id, user.id)
 
     existing = _find_photo(session, room.id, user.id, client_photo_id)
     if existing is not None:
@@ -383,6 +384,7 @@ def submit_photos(
     # 방 줄을 잠가서 같은 방의 제출을 한 번에 하나씩 처리해요.
     # 잠그지 않으면 두 사람이 동시에 제출할 때 서로의 제출을 못 보고 둘 다 "아직 한 명 남았다"고 판단할 수 있어요.
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    ensure_partner_present(session, room.id, user.id)
     if body.consent is not True:
         raise _error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -467,6 +469,7 @@ def retry_analysis(
     분석이 너무 오래 멈춰 있던 방도 먼저 analysis_failed로 바꾼 뒤 새 작업을 만들어요.
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    ensure_partner_present(session, room.id, user.id)
     expire_stale_analysis(
         session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds, notify=False
     )
@@ -496,6 +499,7 @@ def reselect_photos(
     다시 낸 사람이 제출하면 새 사진과 친구의 기존 사진으로 새 분석 작업을 만들어요. 지난 회차 후보와 답은 쓰지 않아요.
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    ensure_partner_present(session, room.id, user.id)
     # 멈춘 분석이면 analysis_failed로
     expire_stale_analysis(
         session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds, notify=False

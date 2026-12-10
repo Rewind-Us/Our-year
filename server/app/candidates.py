@@ -41,7 +41,7 @@ from app.db import get_session
 from app.models import Candidate, CandidatePhoto, CandidateResponse, Photo, Profile, Room, RoomMember
 from app.photos import _require_member_room
 from app.push import friend_reviewed, notify_after_commit, recap_ready
-from app.rooms import _error
+from app.rooms import _error, ensure_partner_present
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 
 router = APIRouter(tags=["candidates"])
@@ -317,6 +317,7 @@ def save_visibility(
 ) -> CandidateList:
     """후보마다 내 사진 공개 여부를 한 번에 저장해요. 목록에 없는 후보는 그대로예요."""
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    ensure_partner_present(session, room.id, user.id)
     if room.status not in REVIEW_STATES:
         raise _invalid_room_state()
     states = _load_states(session, room)
@@ -356,6 +357,7 @@ def save_confirmation(
 ) -> CandidateOut:
     """같은 순간이 맞는지 답해요. 친구가 답하기 전까지는 바꿀 수 있어요."""
     room = _require_member_room(session, str(room_id), user.id, lock=True)
+    ensure_partner_present(session, room.id, user.id)
     if room.status not in REVIEW_STATES:
         raise _invalid_room_state()
     states = _load_states(session, room)

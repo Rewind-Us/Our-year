@@ -90,7 +90,7 @@
 | `POST /rooms/{room_id}/reselect` | 없음 | 방 응답 |
 | `GET /rooms/{room_id}/recap` | 없음 | 회고 |
 | `GET /rooms/{room_id}/photos/{photo_id}/preview` | 없음 | 미리보기 이미지 |
-| `POST /rooms/{room_id}/leave` | 없음 | `room_id`, `closed`(KAN-48) |
+| `POST /rooms/{room_id}/leave` | 없음 | `room_id`, `closed`(KAN-48, 12/10 규칙 변경) |
 | `DELETE /me` | `apple_authorization_code`(Apple 가입자만, 선택) | `deleted`, `closed_rooms`, `apple_revoke`(KAN-48) |
 | `POST /me/push-tokens` | `token`, `platform` | `token`, `platform`, `registered`(KAN-48) |
 | `DELETE /me/push-tokens` | `token` | `token`, `platform`, `registered: false`(KAN-48) |
@@ -265,16 +265,16 @@
 
 ### 방 나가기와 계정 삭제 (KAN-48)
 
-**2명 방은 누구든(방장이든 친구든) 방을 나가거나 계정을 지우면, 그 방과 두 사람 사진(Storage 파일 포함), 제출, 후보, 답, 회고 카드가 모두 지워져요**(2026-12-05 결정). 되돌릴 수 없어서 앱은 누르기 전에 확인 창을 보여 줘요.
+**나간 사람의 사진(Storage 파일 포함), 제출, 답만 지우고 앨범(방)은 남은 사람에게 그대로 남아요**(2026-12-10 대흠 결정. 12/5의 "한 명이 나가면 방 전체 삭제"를 바꿨어요). 남은 사람도 나갈 수 있고, 마지막 사람이 나가면 방이 통째로 지워져요. 되돌릴 수 없어서 앱은 누르기 전에 확인 창을 보여 줘요.
 
-- `POST /rooms/{room_id}/leave` → 200 `{"room_id": "...", "closed": true}`. 방 밖의 사람은 403 `not_room_member`, 없는 방은 404 `room_not_found`.
-- **남은 사람에게 푸시는 보내지 않아요**(사이가 틀어져 떠났을 수도 있어서, 2026-12-05 우경 결정). 그 방 API(`GET /rooms/{id}`, 사진, 후보, 회고 등)를 부르면 **410 `room_closed`**를 받아요. `detail.reason`은 `left`(방 나가기) 또는 `account_deleted`(계정 삭제)예요. 떠난 사람이 누구인지는 남기지 않아요.
+- `POST /rooms/{room_id}/leave` → 200 `{"room_id": "...", "closed": false}`. `closed`는 마지막 사람이 나가 방이 지워졌을 때만 `true`예요. 방 밖의 사람(이미 나간 사람 포함)은 403 `not_room_member`, 없는 방은 404 `room_not_found`.
+- 남은 사람에게 `friend_left` 푸시를 보내요(아래 표).
+- **분석 전(첫 회차에서 사진 고르는 중)** 에 나갔으면 자리만 비어요. 같은 초대 코드로 다른 친구가 들어올 수 있어요.
+- **분석이 시작된 뒤** 나갔으면, 두 사람이 모두 「맞아요」한 회고 카드만 남기고(남은 사람 사진만, `photos`에 내 사진만 있음) 끝나지 않은 후보와 분석 작업은 지워요. 방 상태는 `recap_ready`(남은 카드 있음) 또는 `no_candidates`이고, 방 응답의 **`partner_left`가 `true`** 예요. 이 방은 보기만 할 수 있어요. 사진 올리기, 제출, 공개·확인 답, 다시 분석, 다시 고르기는 409 `partner_left`이고, 새 사람도 들어올 수 없어요(409 `room_full`).
+- 방장이 나가면 남은 사람이 방장이 돼요(초대 미리보기의 `owner_nickname`).
+- 410 `room_closed`는 12/10 전에 닫힌 방에만 남아 있어요. 앱은 404와 같이 "이 방은 더 이상 볼 수 없어요"로 보고 목록에서 빼요.
 
-```json
-{"detail": {"code": "room_closed", "message": "이 방은 더 이상 볼 수 없어요.", "reason": "left"}}
-```
-
-- `DELETE /me` → 200 `{"deleted": true, "closed_rooms": 1, "apple_revoke": "revoked"}`. 내가 들어간 방을 모두 위처럼 닫고, 닉네임, 약관 동의 기록, 푸시 토큰, Supabase 로그인 계정을 지워요.
+- `DELETE /me` → 200 `{"deleted": true, "closed_rooms": 1, "apple_revoke": "revoked"}`. 내가 들어간 방마다 위처럼 나가고(`closed_rooms`는 나간 방 수), 닉네임, 약관 동의 기록, 푸시 토큰, Supabase 로그인 계정을 지워요. 친구에게는 `friend_left` 푸시가 가요.
 - Apple로 가입한 사람은 앱이 삭제 직전에 Apple 로그인을 한 번 더 해서 받은 `authorizationCode`를 `{"apple_authorization_code": "..."}`로 보내요. 서버가 Apple 로그인 연결을 끊어요(애플 심사 기준). `apple_revoke`는 `revoked`, `not_apple_user`, `no_code`, `not_configured`, `failed` 중 하나이고, Apple이 실패해도 계정은 지워져요.
 - 사진 파일을 지우지 못하면 503 `storage_unavailable`이고 아무것도 지워지지 않아요. 로그인 계정만 못 지우면 503 `account_delete_failed`이고, 다시 부르면 남은 단계만 해요. 앱은 둘 다 "잠시 후 다시 시도"를 보여 줘요.
 - 계정 삭제가 성공하면 앱은 로그아웃(`supabase.auth.signOut()`)하고 휴대폰에 기억한 방 목록도 지워요.
@@ -291,8 +291,7 @@
 | `analysis_finished` | 분석이 끝남(후보 있음, 없음, 실패 모두. 분석이 시간 제한을 넘겨 실패로 바뀐 때도) | 방의 모든 사람 |
 | `friend_reviewed` | 친구가 공개 여부와 같은 순간 확인을 모두 마침 | 방의 다른 사람 |
 | `recap_ready` | 마지막 답으로 회고 카드가 준비됨 | 방의 다른 사람(마지막으로 답한 사람 말고) |
-
-친구가 방을 나가거나 계정을 지워 방이 닫힐 때는 푸시를 보내지 않아요.
+| `friend_left` | 친구가 앨범을 나가거나 계정을 지움(12/10 결정) | 남은 사람 |
 
 ## 가상 응답
 
