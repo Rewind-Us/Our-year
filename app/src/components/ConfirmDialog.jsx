@@ -1,8 +1,8 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { color } from '../theme';
 
-// 확인 창이에요. (앨범 나가기, 삭제, 탈퇴 등)
-export default function ConfirmDialog({ visible, title, body, okLabel, onOk, onCancel }) {
+// 확인 창이에요. (앨범 나가기, 삭제, 탈퇴 등) danger면 확인 글자를 빨갛게 보여요.
+export default function ConfirmDialog({ visible, title, body, okLabel, onOk, onCancel, danger = false }) {
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onCancel}>
       <View style={styles.backdrop}>
@@ -16,7 +16,7 @@ export default function ConfirmDialog({ visible, title, body, okLabel, onOk, onC
               <Text style={styles.cancel}>취소</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={onOk} style={[styles.button, styles.okButton]}>
-              <Text style={styles.ok}>{okLabel}</Text>
+              <Text style={[styles.ok, danger && styles.okDanger]}>{okLabel}</Text>
             </Pressable>
           </View>
         </View>
@@ -36,4 +36,5 @@ const styles = StyleSheet.create({
   okButton: { borderLeftWidth: 1, borderLeftColor: '#DADADA' },
   cancel: { fontSize: 16, color: color.text },
   ok: { fontSize: 16, fontWeight: '700', color: color.text },
+  okDanger: { color: color.danger },
 });

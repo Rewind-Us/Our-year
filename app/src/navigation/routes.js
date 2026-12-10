@@ -29,6 +29,8 @@ import HiddenShotsScreen from '../screens/HiddenShotsScreen';
 import ShotCategoryScreen from '../screens/ShotCategoryScreen';
 import ShotDetailScreen from '../screens/ShotDetailScreen';
 import ShotsScreen from '../screens/ShotsScreen';
+import WithdrawDoneScreen from '../screens/WithdrawDoneScreen';
+import WithdrawScreen from '../screens/WithdrawScreen';
 
 // 앱 화면 목록이에요. wireframe은 와이어프레임 번호예요.
 // component가 없는 화면은 자리표시 화면(PlaceholderScreen)이 보여 줘요.
@@ -60,11 +62,13 @@ export const routes = [
   { name: 'Yearbook', wireframe: '07.8', title: '이어북', component: YearbookScreen, needsRoom: true },
   { name: 'Export', wireframe: '09', title: '공유 시트', component: ExportScreen, needsRoom: true, presentation: 'transparentModal', devParams: { from: 'recap' } },
 
-  // 4줄: 앨범, 내정보
+  // 4줄: 앨범, 내 정보, 탈퇴
   { name: 'AlbumDetail', wireframe: '08.5', title: '앨범 상세', component: AlbumDetailScreen, needsRoom: true },
   { name: 'AlbumMenu', wireframe: '08.6', title: '앨범 옵션', component: AlbumMenuScreen, needsRoom: true, presentation: 'transparentModal' },
-  { name: 'MyInfo', wireframe: '10', title: '내정보', component: MyInfoScreen },
+  { name: 'MyInfo', wireframe: '10', title: '내 정보', component: MyInfoScreen },
   { name: 'ProfileEdit', wireframe: '10.2', title: '프로필 수정', component: ProfileEditScreen },
+  { name: 'Withdraw', wireframe: '13', title: '회원 탈퇴', component: WithdrawScreen },
+  { name: 'WithdrawDone', wireframe: '13.1', title: '탈퇴 완료', component: WithdrawDoneScreen },
 
   // 5줄: 저장만 했던 올해(캡처), 내년 버킷리스트
   { name: 'Shots', wireframe: '11', title: '저장만 했던 올해', component: ShotsScreen },
@@ -72,7 +76,7 @@ export const routes = [
   { name: 'ShotDetail', wireframe: '11.5', title: '관심사 다시 보기', component: ShotDetailScreen },
   { name: 'HiddenShots', wireframe: '11.6', title: '숨긴 캡처', component: HiddenShotsScreen },
   { name: 'Bucket', wireframe: '12', title: '내년 버킷리스트', component: BucketScreen },
-  { name: 'BucketInvite', wireframe: '12.5', title: '같이 하자고 보내기', component: BucketInviteScreen, presentation: 'transparentModal', devParams: { friend: '지수' } },
+  { name: 'BucketInvite', wireframe: '12.5', title: '친구에게 제안하기', component: BucketInviteScreen, presentation: 'transparentModal', devParams: { friend: '지수' } },
   { name: 'BucketOurs', wireframe: '12.7', title: '우리 버킷리스트', component: BucketOursScreen, devParams: { friend: '지수' } },
 ];
 

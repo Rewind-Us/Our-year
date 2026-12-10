@@ -4,11 +4,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import Check from '../components/Check';
+import { CLOSE } from '../art/icons';
+import Icon from '../components/Icon';
+import SketchBorder from '../components/SketchBorder';
+import { SketchLine } from '../components/SketchCard';
 import { bucketItems, friendByName, getBucket, sendToFriend, toName } from '../shots/shotsMock';
 import { color, radius, space } from '../theme';
 
-// 12.5 같이 하자고 보내기 (12 위에 뜨는 시트)
-// 내 버킷리스트에서 같이 하고 싶은 걸 골라 한마디와 함께 보내요.
+// 12.5 친구에게 제안하기 (12 위에 뜨는 시트)
+// 내 리스트에만 있는 것 중에서 같이 하고 싶은 걸 골라 한마디와 함께 제안해요.
+// 둘 다 저장한 건 이미 우리 버킷리스트에 들어가 있어서 목록에서 빼고 아래에 알려 줘요.
 // 같은 앱을 쓰는 친구에게만 보내요. 지금은 친구 답을 기다리는 상태로 휴대폰에 기억하고(예시),
 // 서버가 생기면 친구에게 알림이 가고 친구가 항목마다 「좋아요」를 누르면 우리 버킷리스트에 들어가요.
 export default function BucketInviteScreen({ navigation, route }) {
@@ -20,14 +25,11 @@ export default function BucketInviteScreen({ navigation, route }) {
 
   useEffect(() => {
     getBucket().then((st) => {
-      // 친구도 저장한 것을 위에 두고 미리 골라 둬요. 그 아래에 아직 안 한 내 버킷리스트를 이어요.
-      const both = friend.saved.map((title) => ({ id: `f-${title}`, title, both: true }));
-      const mine = bucketItems(st)
-        .filter((it) => !it.done && !friend.saved.includes(it.title))
-        .map((it) => ({ ...it, both: false }));
-      setItems([...both, ...mine]);
-      setOn(both.map((it) => it.id));
-      setMsg(friend.message || '내년에 이거 같이 하자!');
+      const mine = bucketItems(st).filter((it) => !it.done && !friend.saved.includes(it.title));
+      setItems(mine);
+      // 예시 한마디가 있는 친구는 첫 항목을 미리 골라 둬요.
+      setOn(friend.message && mine.length ? [mine[0].id] : []);
+      setMsg(friend.message || '');
     });
   }, [friend]);
 
@@ -50,23 +52,21 @@ export default function BucketInviteScreen({ navigation, route }) {
       <SafeAreaView edges={['bottom']} style={styles.sheet}>
         <View style={styles.grabber} />
         <View style={styles.titleRow}>
-          <Text accessibilityRole="header" style={styles.title}>같이 하자고 보내기</Text>
+          <View style={styles.titleLeft}>
+            <Avatar name={friend.name} size={34} />
+            <Text accessibilityRole="header" style={styles.title}>{toName(friend.name)} 제안하기</Text>
+          </View>
           <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
-            <Text style={styles.closeText}>×</Text>
+            <Icon paths={CLOSE} size={14} stroke={color.muted} strokeWidth={2.4} />
           </Pressable>
         </View>
 
         {/* 고를 게 많으면 이 부분만 스크롤하고, 아래 보내기 버튼은 늘 보이게 둬요. */}
         <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={styles.to}>
-            <Avatar name={friend.name} size={40} />
-            <View style={styles.toText}>
-              <Text style={styles.toTitle}>{toName(friend.name)} 보내요</Text>
-              <Text style={styles.toSub}>같이 하고 싶은 걸 골라 주세요</Text>
-            </View>
-          </View>
+          <Text style={styles.hint}>내 리스트에만 있는 것 중에서 골라요</Text>
 
           <View style={styles.list}>
+            <SketchBorder corner={20} />
             {items.map((it, i) => {
               const checked = on.includes(it.id);
               return (
@@ -75,16 +75,17 @@ export default function BucketInviteScreen({ navigation, route }) {
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked }}
                   onPress={() => toggle(it.id)}
-                  style={[styles.item, i < items.length - 1 && styles.line]}
+                  style={styles.item}
                 >
+                  {i < items.length - 1 ? <SketchLine /> : null}
                   <Check on={checked} size={24} />
                   <Text style={styles.itemTitle} numberOfLines={1}>{it.title}</Text>
-                  {it.both ? <Text style={styles.both}>{friend.name}도 저장</Text> : null}
                 </Pressable>
               );
             })}
           </View>
 
+          {!items.length ? <Text style={styles.empty}>제안할 수 있는 게 없어요.</Text> : null}
           <Text style={styles.label} nativeID="bucketMsg">한마디</Text>
           <TextInput
             accessibilityLabelledBy="bucketMsg"
@@ -108,7 +109,7 @@ export default function BucketInviteScreen({ navigation, route }) {
             onPress={() => navigation.replace('BucketOurs', { friend: friend.name })}
             style={styles.toast}
           >
-            <Text style={styles.toastText}>✓ {toName(friend.name)} 보냈어요 ›</Text>
+            <Text style={styles.toastText}>✓ {toName(friend.name)} 보냈어요</Text>
           </Pressable>
         ) : null}
       </SafeAreaView>
@@ -125,19 +126,15 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 14 },
   title: { fontSize: 22, fontWeight: '800', color: color.text },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
-  closeText: { fontSize: 20, lineHeight: 22, color: color.muted },
-  to: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: '#F2F2F7' },
-  toText: { gap: 2 },
-  toTitle: { fontSize: 16, fontWeight: '700', color: color.text },
-  toSub: { fontSize: 13, color: color.muted },
-  list: { marginTop: 12, paddingHorizontal: 16, borderRadius: 20, backgroundColor: '#F2F2F7' },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 },
-  line: { borderBottomWidth: 1, borderBottomColor: '#E0E0E5' },
+  titleLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  hint: { fontSize: 14, color: color.muted },
+  list: { marginTop: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#F2F2F7' },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   itemTitle: { flex: 1, fontSize: 15, fontWeight: '600', color: color.text },
-  both: { fontSize: 11, fontWeight: '700', color: color.text, backgroundColor: color.background, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, overflow: 'hidden' },
+  empty: { marginTop: 10, fontSize: 13, color: color.muted },
   label: { marginTop: 14, marginBottom: 6, fontSize: 13, fontWeight: '600', color: color.muted },
   input: { minHeight: 60, padding: 14, paddingTop: 12, borderRadius: 16, backgroundColor: '#F2F2F7', fontSize: 15, color: color.text, textAlignVertical: 'top' },
-  send: { marginTop: 14 },
+  send: { marginTop: 16, minHeight: 54 },
   toast: { marginTop: 10, alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.text },
   toastText: { fontSize: 13, fontWeight: '700', color: color.onPrimary },
 });

@@ -155,6 +155,14 @@ export async function demoServer(method, path, body, token) {
     db.nick[email] = body.nickname.trim();
     return { status: 200, data: me(email) };
   }
+  if (method === 'DELETE' && path === '/me') {
+    const mine = Object.values(db.rooms).filter((r) => r.members.includes(email));
+    mine.forEach((r) => delete db.rooms[r.id]);
+    delete db.users[email];
+    delete db.nick[email];
+    db.consented.delete(email);
+    return { status: 200, data: { deleted: true, closed_rooms: mine.length, apple_revoke: 'not_apple_user' } };
+  }
   if (method === 'POST' && path === '/rooms') {
     const room = { id: `room-${Date.now()}`, code: newCode(), members: [email], created_at: new Date().toISOString() };
     db.rooms[room.id] = room;

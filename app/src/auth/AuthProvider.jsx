@@ -28,6 +28,8 @@ export function AuthProvider({ children }) {
   const [entryRoute, setEntryRoute] = useState('Start');
   const sessionRef = useRef(null);
   const loadedUserRef = useRef(null);
+  // 로그아웃한 뒤 보여 줄 첫 화면이에요. 탈퇴하면 13.1 탈퇴 완료를 보여 줘요.
+  const signedOutRouteRef = useRef('Start');
 
   // 서버 호출 함수가 로그인 토큰을 붙일 수 있게 등록해요.
   // onAuthStateChange 안에서 Supabase를 다시 부르면 멈출 수 있어서 저장해 둔 세션을 읽어요.
@@ -64,7 +66,8 @@ export function AuthProvider({ children }) {
         loadedUserRef.current = null;
         setMe(null);
         setMeError(null);
-        setEntryRoute('Start');
+        setEntryRoute(signedOutRouteRef.current);
+        signedOutRouteRef.current = 'Start';
         setStatus('signedOut');
         return;
       }
@@ -95,8 +98,10 @@ export function AuthProvider({ children }) {
     return { needsEmailConfirm: !data.session };
   }, []);
 
-  const signOut = useCallback(async () => {
-    if (supabase) await supabase.auth.signOut();
+  // next는 로그아웃한 뒤 보여 줄 화면이에요. 탈퇴한 뒤에는 서버에 계정이 없어서 이 휴대폰의 로그인만 지워요(local).
+  const signOut = useCallback(async ({ next = 'Start', scope } = {}) => {
+    signedOutRouteRef.current = next;
+    if (supabase) await supabase.auth.signOut(scope ? { scope } : undefined);
   }, []);
 
   const value = useMemo(

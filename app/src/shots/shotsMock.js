@@ -87,44 +87,44 @@ export const SAMPLE_GROUPS = 48;
 const FIRST_BUCKET = [
   { id: 'b-jazz', title: '재즈 페스티벌 가기', meta: '문화생활, 5월에 2번 저장' },
   { id: 'b-climb', title: '클라이밍 원데이 클래스', meta: '취미, 9월에 저장' },
-  { id: 'b-bread', title: '성수동 빵집 투어', meta: '음식, 4번 저장' },
+  { id: 'b-bread', title: '성수동 빵집 투어', meta: '음식, 4월에 4번 저장' },
   { id: 'b-toeic', title: '토익 900 넘기기', meta: '공부, 2월에 저장' },
   { id: 'b-jeju', title: '제주 한 달 살기', meta: '여행, 7월에 3번 저장' },
 ];
 
-// 예시 친구(와이어프레임 12, 12.5, 12.7 그대로).
-// saved는 친구도 저장해 둔 것, agreed는 이미 같이 하기로 한 것, waiting은 보내 놓고 답을 기다리는 것,
-// proposal은 친구가 제안한 것, status는 12 화면의 한 줄 설명이에요. {me}는 내 닉네임으로 바뀌어요.
+// 예시 친구(최종 디자인 12, 12.5, 12.7 그대로).
+// 둘 다 저장해 둔 것(saved)은 자동으로 우리 버킷리스트(agreed)에 들어가요(계약의 reason: both_saved).
+// 내 리스트에만 있는 건 12.5에서 제안하고, waiting은 제안해 놓고 답을 기다리는 것,
+// proposal은 친구 리스트에만 있던 걸 친구가 제안한 것이에요. {name}은 내 닉네임으로 바뀌어요.
 export const FRIENDS = [
   {
     name: '지수',
-    saved: ['재즈 페스티벌 가기', '교토 여행'],
-    savedLabel: '재즈 페스티벌, 교토 여행',
-    message: '내년에 재즈 페스티벌이랑 교토 여행 같이 가자!',
+    saved: ['재즈 페스티벌 가기', '성수동 빵집 투어'],
+    message: '내년에 클라이밍 같이 해 볼래?',
     agreed: [
-      { title: '재즈 페스티벌 가기', meta: '둘 다 저장만 해 뒀던 것' },
-      { title: '교토 여행', meta: '둘 다 저장만 해 뒀던 것' },
-      { title: '서로 포트폴리오 봐 주기', meta: '{me} AI 기업 취업, 지수는 개발자 인턴' },
+      { title: '재즈 페스티벌 가기', meta: '{name} 2번, 지수 1번 저장' },
+      { title: '성수동 빵집 투어', meta: '{name} 4번, 지수 2번 저장' },
     ],
     waiting: ['클라이밍 원데이 클래스'],
-    proposal: null,
-    status: '3개 같이 하기로, 지수가 답했어요',
+    proposal: { title: '연말 재즈바 가기' },
   },
   {
     name: '민호',
-    saved: [],
-    agreed: [],
-    waiting: ['제주 한 달 살기', '성수동 빵집 투어'],
+    saved: ['제주 한 달 살기'],
+    agreed: [{ title: '제주 한 달 살기', meta: '{name} 3번, 민호 1번 저장' }],
+    waiting: ['토익 900 넘기기', '성수동 빵집 투어'],
     proposal: null,
-    status: '2개 보냈어요, 답을 기다리는 중',
   },
   {
     name: '서연',
-    saved: [],
-    agreed: [{ title: '필름 카메라 출사', meta: '둘 다 취미로 저장한 것' }],
+    saved: ['클라이밍 원데이 클래스', '토익 900 넘기기', '제주 한 달 살기'],
+    agreed: [
+      { title: '클라이밍 원데이 클래스', meta: '{name} 1번, 서연 2번 저장' },
+      { title: '토익 900 넘기기', meta: '{name} 1번, 서연 1번 저장' },
+      { title: '제주 한 달 살기', meta: '{name} 3번, 서연 1번 저장' },
+    ],
     waiting: [],
-    proposal: { title: '한강 러닝 같이 하기', message: '봄 되면 한강에서 같이 뛰자!' },
-    status: '1개 같이 하기로, 서연이가 하나 제안했어요',
+    proposal: { title: '한강 러닝 같이 하기' },
   },
 ];
 
@@ -141,7 +141,7 @@ export const toName = (name) => josa(name, '이에게', '에게');
 // "지수랑", "서연이랑"
 export const withRang = (name) => josa(name, '이랑', '랑');
 // 예시 문장의 {me}를 "하루는"처럼 바꿔요.
-export const fill = (text, me) => (text || '').replace('{me}', josa(me || '나', '은', '는'));
+export const fill = (text, me) => (text || '').replace('{me}', josa(me || '나', '은', '는')).replace('{name}', me || '나');
 
 export const friendByName = (name) => FRIENDS.find((f) => f.name === name) || FRIENDS[0];
 
@@ -192,7 +192,7 @@ export const decide = (shot, decision) =>
 export const toggleDone = (id) =>
   update((st) => ({ ...st, done: st.done.includes(id) ? st.done.filter((x) => x !== id) : [...st.done, id] }));
 
-// 12.5 같이 하자고 보내기. 보낸 것은 친구 답을 기다리는 상태가 돼요.
+// 12.5 친구에게 제안하기. 보낸 것은 친구 답을 기다리는 상태가 돼요.
 export const sendToFriend = (name, titles) =>
   update((st) => ({ ...st, sent: { ...st.sent, [name]: [...new Set([...(st.sent[name] || []), ...titles])] } }));
 
@@ -204,7 +204,7 @@ export function oursFor(state, name) {
   const friend = friendByName(name);
   const mine = { done: [], proposal: null, ...(state.ours[name] || {}) };
   const items = [...friend.agreed];
-  if (friend.proposal && mine.proposal === 'accepted') items.push({ title: friend.proposal.title, meta: `${subject(friend.name)} 제안했어요` });
+  if (friend.proposal && mine.proposal === 'accepted') items.push({ title: friend.proposal.title, meta: `${subject(friend.name)} 제안해서 같이 하기로 했어요` });
   const agreedTitles = items.map((i) => i.title);
   const waiting = [...new Set([...friend.waiting, ...(state.sent[name] || [])])].filter((t) => !agreedTitles.includes(t));
   return {
@@ -216,16 +216,15 @@ export function oursFor(state, name) {
   };
 }
 
-// 12 화면의 「우리 버킷리스트」 한 줄 설명. 아무것도 안 했으면 와이어프레임 문구 그대로예요.
+// 12 화면의 「우리 버킷리스트」 한 줄 설명. 숫자만 짧게 보여 줘요.
 export function oursSummary(state, name) {
-  const friend = friendByName(name);
-  if (!state.sent[name] && !state.ours[name]) return friend.status;
+  // 답을 기다리는 건 내가 할 일이 없어서, 같이 할 것이 없을 때만 보여 줘요.
   const { items, proposal, waiting } = oursFor(state, name);
-  if (items.length && proposal) return `${items.length}개 같이 하기로, ${subject(friend.name)} 하나 제안했어요`;
-  if (items.length && waiting.length) return `${items.length}개 같이 하기로, ${waiting.length}개 답을 기다리는 중`;
-  if (items.length) return `${items.length}개 같이 하기로`;
-  if (waiting.length) return `${waiting.length}개 보냈어요, 답을 기다리는 중`;
-  return '아직 보낸 게 없어요';
+  const parts = [];
+  if (items.length) parts.push(`같이 할 것 ${items.length}개`);
+  if (proposal) parts.push('새 제안 1개');
+  if (!parts.length && waiting.length) parts.push(`답 기다림 ${waiting.length}개`);
+  return parts.join(', ') || '아직 없어요';
 }
 
 function withMockEdits(base, state) {
