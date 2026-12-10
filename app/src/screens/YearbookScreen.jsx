@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import SketchPill from '../components/SketchPill';
 import Icon from '../components/Icon';
 import { UPLOAD } from '../art/icons';
@@ -13,12 +14,13 @@ import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
 import YearbookGallery from '../components/YearbookGallery';
 import YearbookSuggestions from '../components/YearbookSuggestions';
-import { DEMO_MODE } from '../config';
+import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
 import { seedYearbookTestBook, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
 import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
+import { useYearbookPerformance, yearbookPerformanceLine, yearbookTimingSources } from '../photos/yearbookPerformance';
 import { yearbookPhotos } from '../photos/yearbookPhotos';
 import { loadYearbook, updateYearbook, yearbookKey } from '../photos/yearbookStore';
 import { friendPhoto, myPhoto, partnerConfirmDone, recapItems } from '../rooms/linkingView';
@@ -28,6 +30,13 @@ import { color, font } from '../theme';
 // 이어북은 내 사진으로 먼저 만들고, 방에서 공개된 잇기 사진을 달별로 적용할 수 있어요.
 // 내 앨범 사진은 휴대폰 안에서만 고르고 서버로 보내지 않아요.
 const FRAME_MS = 2500;
+const TIMING_TARGETS = [
+  { label: '100장', count: 100 },
+  { label: '500장', count: 500 },
+  { label: '1,000장', count: 1000 },
+];
+const CUSTOM_TIMING_TARGET = { label: '직접 선택', minCount: 401 };
+const seconds = (ms) => (ms / 1000).toFixed(2);
 const EMPTY_BOOK = blankYearbook();
 const emptyMessages = {
   pending: '이 달의 사진을 고르는 중이에요',
@@ -95,6 +104,28 @@ export default function YearbookScreen({ navigation, route }) {
   const opensGallery = route.params?.pickFromLibrary && Platform.OS === 'ios' && !yearbookPhotos;
   const [picking, setPicking] = useState(Boolean(opensGallery));
   const [pickerError, setPickerError] = useState('');
+
+  const [timingEnabled, setTimingEnabled] = useState(false);
+  const [measurement, setMeasurement] = useState(null);
+  const [measurements, setMeasurements] = useState({});
+  const pendingTiming = useRef(null);
+  const choosingPhotos = useRef(false);
+  const canMeasure = YEARBOOK_TIMING && typeof yearbookPhotos?.pickerClockMs === 'function';
+  const isMeasuring = Boolean(measurement && measurement.phase !== 'error');
+  useYearbookPerformance(yearbookPhotos, isMeasuring, pendingTiming);
+
+  const failMeasurement = useCallback((timing, message) => {
+    if (!timing || pendingTiming.current !== timing) return;
+    pendingTiming.current = null;
+    setMeasurement({ phase: 'error', message });
+  }, []);
+
+  const completeMeasurement = useCallback((timing) => {
+    if (pendingTiming.current !== timing || timing.elapsedMs === undefined || timing.completeMs === undefined) return;
+    pendingTiming.current = null;
+    setMeasurement(null);
+    setMeasurements((previous) => ({ ...previous, [timing.target]: { ...timing } }));
+  }, []);
   const links = useMemo(() => approvedYearbookLinks(data ? recapItems(data, now) : [], year, myPhoto, friendPhoto), [data, now, year]);
   const linksRef = useRef(links);
   useEffect(() => { linksRef.current = links; }, [links]);
@@ -116,6 +147,7 @@ export default function YearbookScreen({ navigation, route }) {
     setLimited(false);
     setBookReady(false);
     setIndex(0);
+    const timing = selection?.timing;
     (async () => {
       try {
         if (fixture) {
@@ -167,6 +199,10 @@ export default function YearbookScreen({ navigation, route }) {
           return Boolean(entry);
         }));
         const newPages = {};
+        if (timing) timing.candidateCount = months.reduce((count, { month, photos }) =>
+          count + (confirmedMonths.has(month) ? 0 : photos.length), 0);
+        const monthMs = {};
+        let monthStart = timing ? yearbookPhotos.pickerClockMs() : null;
         if (mayReadPhotos) await fillYearbookMonths({
           confirmedMonths,
           loadMonth: async (month) => photosByMonth.get(month) ?? [],
@@ -175,12 +211,34 @@ export default function YearbookScreen({ navigation, route }) {
           pickFallback: pickForMonth,
           rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
           onMonth: (month, result) => {
+            if (monthStart !== null && !confirmedMonths.has(month)) {
+              const end = yearbookPhotos.pickerClockMs();
+              monthMs[month] = end - monthStart;
+              monthStart = end;
+            }
             setAlbum((previous) => ({ ...previous, [month]: result }));
             if (result.photo) newPages[month] = albumPage(result.photo, 'auto', result.candidates);
+            if (timing && pendingTiming.current === timing) {
+              if (result.status === 'fallback') timing.fallback = true;
+              if (!timing.month && result.photo) {
+                timing.month = month;
+                setIndex(month);
+                setMeasurement({ phase: 'displaying', timing });
+              }
+            }
           },
           onPhotoDone: selection ? () => setPhotosDone((count) => count + 1) : undefined,
           isCancelled: () => !alive,
         });
+        if (alive && timing && pendingTiming.current === timing) {
+          if (timing.month) {
+            timing.monthMs = monthMs;
+            timing.completeMs = yearbookPhotos.pickerClockMs() - timing.startedAtMs;
+            completeMeasurement(timing);
+          } else {
+            failMeasurement(timing, '표시할 수 있는 대표사진을 고르지 못했어요.');
+          }
+        }
         if (alive) {
           const persisted = await updateYearbook(storeKey, (current) => {
             if (!alive) return current;
@@ -193,6 +251,7 @@ export default function YearbookScreen({ navigation, route }) {
         if (alive) {
           setEmptyStatus('unavailable');
           setSaveMessage('이어북을 읽거나 저장하지 못했어요. 다시 열어 주세요.');
+          failMeasurement(timing, '사진 추천 중 문제가 생겼어요.');
         }
       } finally {
         if (alive) setBookReady(true);
@@ -202,7 +261,7 @@ export default function YearbookScreen({ navigation, route }) {
       alive = false;
     };
   }, [loaded, linksKey, linksKnown, personalFirst, scan, storeKey, year, loadScorer, loadPersonDetector,
-    selection, picking, fixture, revokedMonth]);
+    selection, picking, fixture, revokedMonth, failMeasurement, completeMeasurement]);
 
   useEffect(() => {
     if (emptyStatus !== 'no_permission' || canAskAgain || Platform.OS === 'web') return undefined;
@@ -231,35 +290,81 @@ export default function YearbookScreen({ navigation, route }) {
   const hasPendingMonths = frames.some((frame) => frame.status === 'pending');
   const holdFrame = !bookReady;
   useEffect(() => {
-    if (paused || nextPending || holdFrame) return undefined;
+    if (paused || nextPending || holdFrame || isMeasuring) return undefined;
     const timer = setTimeout(() => setIndex((i) => (i + 1) % frames.length), FRAME_MS);
     return () => clearTimeout(timer);
-  }, [index, paused, nextPending, frames.length, holdFrame]);
+  }, [index, paused, nextPending, frames.length, holdFrame, isMeasuring]);
 
   const f = frames[index];
-  const confirmPhotos = (result) => {
+  const measurementFrame = measurement?.phase === 'displaying' && f.kind === 'photo' && !f.linked && f.month === measurement.timing.month;
+
+  const confirmPhotos = (result, measure = false) => {
     const months = groupYearPhotos(result.photos, year);
     const yearCount = months.reduce((total, month) => total + month.photos.length, 0);
+    let timing = null;
+    if (measure) {
+      const target = TIMING_TARGETS.find(({ count }) => count === result.selectedCount)?.label
+        ?? (result.selectedCount >= CUSTOM_TIMING_TARGET.minCount ? CUSTOM_TIMING_TARGET.label : null);
+      if (target && Number.isFinite(result.timing?.startedAtMs)) {
+        timing = { ...result.timing, target, selectedCount: result.selectedCount };
+        setMeasurement({ phase: 'analyzing' });
+      } else {
+        setMeasurement({
+          phase: 'error',
+          message: target ? '사진 선택 시간을 가져오지 못했어요.' : '측정하려면 사진 100장 또는 401장 이상을 골라 주세요.',
+        });
+      }
+    }
+    pendingTiming.current = timing;
     setSelection({
       months, yearCount, selectedCount: result.selectedCount,
-      inaccessibleCount: result.selectedCount - result.photos.length,
+      inaccessibleCount: result.selectedCount - result.photos.length, timing,
     });
     setPicking(false);
   };
 
-  const choosePhotos = async () => {
-    if (picking) return;
+  const choosePhotos = async (automaticCount) => {
+    if (picking || choosingPhotos.current) return;
+    const automatic = automaticCount !== undefined;
+    pendingTiming.current = null;
+    setMeasurement(null);
     setPicking(true);
     setPickerError('');
     if (!yearbookPhotos) return;
+    choosingPhotos.current = true;
     try {
-      const result = await yearbookPhotos.pickPhotos();
-      if (result) confirmPhotos(result);
+      if (automatic) {
+        const startedAtMs = yearbookPhotos.pickerClockMs();
+        const months = await loadYear(year, Infinity, undefined, automaticCount);
+        const photos = months.flatMap((month) => month.photos);
+        if (photos.length < automaticCount) {
+          setPickerError(`${automaticCount}장 측정에는 올해 사진 ${automaticCount}장이 필요해요. 접근 가능한 사진은 ${photos.length}장이에요.`);
+          return;
+        }
+        confirmPhotos({ photos, selectedCount: photos.length, timing: { startedAtMs, source: 'automatic' } }, true);
+      } else {
+        const result = await yearbookPhotos.pickPhotos();
+        if (result) confirmPhotos(result, timingEnabled);
+      }
     } catch {
-      setPickerError('사진 보관함을 열지 못했어요. 사진 접근 권한을 확인해 주세요.');
+      setPickerError(automatic ? '올해 사진을 읽지 못했어요. 사진 접근 권한을 확인해 주세요.'
+        : '사진 보관함을 열지 못했어요. 사진 접근 권한을 확인해 주세요.');
     } finally {
+      choosingPhotos.current = false;
       setPicking(false);
     }
+  };
+
+  const recordMeasurement = (timing) => {
+    if (pendingTiming.current !== timing || timing.elapsedMs !== undefined) return;
+    const elapsedMs = yearbookPhotos.pickerClockMs() - timing.startedAtMs;
+    if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
+      failMeasurement(timing, '측정 시간을 확인할 수 없어요.');
+      return;
+    }
+    timing.elapsedMs = elapsedMs;
+    if (timing.completeMs === undefined) setMeasurement({ phase: 'finishing', timing });
+    completeMeasurement(timing);
   };
 
   const changeBook = async (edit) => {
@@ -381,7 +486,7 @@ export default function YearbookScreen({ navigation, route }) {
         <Button label="친구와 찾은 순간 보기" variant="text"
           onPress={() => navigation.navigate(recapReady ? 'Recap' : 'Approve', { roomId })} />
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="다음 장면" disabled={holdFrame} onPress={() => setIndex((index + 1) % frames.length)} style={styles.frame}>
+      <Pressable accessibilityRole="button" accessibilityLabel="다음 장면" disabled={holdFrame || isMeasuring} onPress={() => setIndex((index + 1) % frames.length)} style={styles.frame}>
         {f.kind === 'intro' ? (
           <View style={styles.intro}>
             <Text style={styles.introYear}>{year}</Text>
@@ -400,7 +505,16 @@ export default function YearbookScreen({ navigation, route }) {
                 <PhotoBox uri={f.uri} radius={0} style={styles.pairPhoto} />
                 <PhotoBox uri={f.friendUri} radius={0} style={styles.pairPhoto} />
               </View>
-            ) : <PhotoBox uri={f.uri} radius={0} style={StyleSheet.absoluteFill} />}
+            ) : (
+              <PhotoBox
+                key={selection?.timing?.startedAtMs}
+                uri={f.uri}
+                radius={0}
+                style={StyleSheet.absoluteFill}
+                onDisplay={measurementFrame ? () => recordMeasurement(measurement.timing) : undefined}
+                onError={measurementFrame ? () => failMeasurement(measurement.timing, '대표사진을 화면에 불러오지 못했어요.') : undefined}
+              />
+            )}
             <View style={styles.badge}>
               <Text style={styles.badgeText}>{f.month}월{f.linked ? `, ${friendName}님과` : f.source === 'manual' ? ', 직접 고른 사진' : ''}</Text>
             </View>
@@ -469,9 +583,67 @@ export default function YearbookScreen({ navigation, route }) {
       {limited ? <Text style={styles.loading}>허용한 사진으로 골라요. 올해 사진 전체를 보려면 설정에서 전체 접근을 허용해 주세요.</Text> : null}
       {!fixture && Platform.OS === 'ios' && loaded && linkedCount < 12 && emptyStatus !== 'no_permission' ? (
         <>
-          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={choosePhotos} disabled={picking} />
+          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={() => choosePhotos()} disabled={picking} />
+          {canMeasure ? (
+            <Button label={timingEnabled ? '속도 측정 닫기' : '이어북 속도 측정'} variant="text" disabled={picking} onPress={() => {
+              pendingTiming.current = null;
+              setMeasurement(null);
+              setTimingEnabled((enabled) => !enabled);
+            }} />
+          ) : null}
+          {timingEnabled ? (
+            <View style={styles.timing}>
+              <Text style={styles.timingText}>자동 측정은 올해 찍은 최근 사진을 사용해요.</Text>
+              {TIMING_TARGETS.map(({ count }) => (
+                <Button key={count} label={`${count}장 자동 측정`} variant="secondary" disabled={picking} onPress={() => choosePhotos(count)} />
+              ))}
+              {measurement ? (
+                <Text accessibilityLiveRegion="polite" style={styles.timingText}>
+                  {measurement.phase === 'finishing' ? '첫 사진이 나왔어요. 나머지 달의 시간을 재는 중이에요.'
+                    : measurement.phase === 'analyzing' ? '월별 대표사진을 고르는 중이에요.'
+                    : measurement.phase === 'displaying' ? '첫 대표사진을 화면에 불러오는 중이에요.'
+                    : measurement.message}
+                </Text>
+              ) : null}
+              {[...TIMING_TARGETS, ...(measurements[CUSTOM_TIMING_TARGET.label] ? [CUSTOM_TIMING_TARGET] : [])].map(({ label }) => {
+                const result = measurements[label];
+                return (
+                  <View key={label}>
+                    <Text accessibilityLiveRegion="polite" style={styles.timingTotal}>
+                      {result ? `${label} ${seconds(result.elapsedMs)}초` : `${label} 측정 전`}
+                    </Text>
+                    {result ? (
+                      <Text style={styles.timingText}>
+                        {yearbookTimingSources[result.source]}, 선택 {result.selectedCount}장, 후보 {result.candidateCount}장
+                        {result.fallback ? ', 촬영일 기준으로 추천' : ''}
+                      </Text>
+                    ) : null}
+                    {result ? (
+                      <Text style={styles.timingText}>12개월 추천 {seconds(result.completeMs)}초
+                        {result.performance?.peakMb >= 0 ? `, 최대 메모리 ${result.performance.peakMb.toFixed(1)}MiB` : ''}</Text>
+                    ) : null}
+                    {result?.source === 'check' ? (
+                      <Text style={styles.timingText}>파란 체크부터 iOS 결과 수신까지 {seconds(result.resultsAtMs - result.startedAtMs)}초</Text>
+                    ) : null}
+                  </View>
+                );
+              })}
+              {Object.keys(measurements).length > 0 ? (
+                <Button label="측정 기록 복사" variant="text" onPress={async () => {
+                  try {
+                    await Clipboard.setStringAsync(Object.values(measurements).map(yearbookPerformanceLine).join('\n\n'));
+                    setPickerError('');
+                  } catch {
+                    setPickerError('측정 기록을 복사하지 못했어요.');
+                  }
+                }} />
+              ) : null}
+            </View>
+          ) : null}
           {selection ? (
             <Button label="올해 사진 전체로 만들기" variant="secondary" onPress={() => {
+              pendingTiming.current = null;
+              setMeasurement(null);
               setSelection(null);
               setPickerError('');
             }} />
@@ -531,4 +703,7 @@ const styles = StyleSheet.create({
   pair: { ...StyleSheet.absoluteFill, flexDirection: 'row', gap: 3, backgroundColor: color.background },
   pairPhoto: { flex: 1 },
   editActions: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 4 },
+  timing: { gap: 8, padding: 12, borderRadius: 8, backgroundColor: '#F2F2F2' },
+  timingText: { fontSize: 13, color: color.muted },
+  timingTotal: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'], color: color.text },
 });

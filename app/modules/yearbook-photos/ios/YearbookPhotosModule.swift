@@ -1,13 +1,54 @@
+import Darwin
 import ExpoModulesCore
 import Photos
 import PhotosUI
 import UIKit
 
+private func pickerClockMs() -> Double {
+  Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000
+}
+
 public final class YearbookPhotosModule: Module {
   private var pickerDelegate: YearbookPickerDelegate?
+  private var previousBatteryMonitoring: Bool?
 
   public func definition() -> ModuleDefinition {
     Name("YearbookPhotos")
+
+    Function("pickerClockMs") {
+      pickerClockMs()
+    }
+
+    AsyncFunction("setPerformanceMonitoring") { (on: Bool) in
+      if on {
+        if self.previousBatteryMonitoring == nil { self.previousBatteryMonitoring = UIDevice.current.isBatteryMonitoringEnabled }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+      } else if let previous = self.previousBatteryMonitoring {
+        UIDevice.current.isBatteryMonitoringEnabled = previous
+        self.previousBatteryMonitoring = nil
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("readPerformance") { () -> [String: Any] in
+      var info = mach_task_basic_info()
+      var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
+      let capacity = Int(count)
+      let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+          task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+        }
+      }
+      let device = UIDevice.current
+      let battery = device.batteryLevel
+      var machine = utsname()
+      uname(&machine)
+      let deviceId = withUnsafeBytes(of: &machine.machine) { bytes in String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self) }
+      return [
+        "residentMb": result == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : -1,
+        "thermal": ProcessInfo.processInfo.thermalState.rawValue,
+        "battery": battery, "device": deviceId, "ios": device.systemVersion
+      ]
+    }.runOnQueue(.main)
 
     AsyncFunction("pickPhotos") { (promise: Promise) in
       let auth = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -26,7 +67,7 @@ public final class YearbookPhotosModule: Module {
 
       let picker = PHPickerViewController(configuration: configuration)
       picker.isModalInPresentation = true
-      let delegate = YearbookPickerDelegate { [weak self] results in
+      let delegate = YearbookPickerDelegate { [weak self] results, timing in
         self?.pickerDelegate = nil
         guard !results.isEmpty else { return promise.resolve() }
 
@@ -42,7 +83,11 @@ public final class YearbookPhotosModule: Module {
             "creationTime": capturedAt.timeIntervalSince1970 * 1000
           ]
         }
-        promise.resolve(["selectedCount": results.count, "photos": ids.compactMap { byId[$0] }] as [String: Any])
+        promise.resolve([
+          "selectedCount": results.count,
+          "photos": ids.compactMap { byId[$0] },
+          "timing": timing
+        ] as [String: Any])
       }
       self.pickerDelegate = delegate
       picker.delegate = delegate
@@ -88,13 +133,27 @@ public final class YearbookPhotosModule: Module {
 }
 
 private final class YearbookPickerDelegate: NSObject, PHPickerViewControllerDelegate {
-  private let finish: ([PHPickerResult]) -> Void
+  private let finish: ([PHPickerResult], [String: Any]) -> Void
+  private var checkedAtMs: Double?
 
-  init(finish: @escaping ([PHPickerResult]) -> Void) {
+  init(finish: @escaping ([PHPickerResult], [String: Any]) -> Void) {
     self.finish = finish
   }
 
+  // 최신 PhotosUI가 기본 선택 버튼의 탭을 알려주면 결과를 받기 전에 기록해요.
+  @available(iOS 27.3, *)
+  @objc(pickerDidPerformPrimaryAction:)
+  func pickerDidPerformPrimaryAction(_ picker: PHPickerViewController) {
+    if checkedAtMs == nil { checkedAtMs = pickerClockMs() }
+  }
+
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-    picker.dismiss(animated: true) { self.finish(results) }
+    let resultsAtMs = pickerClockMs()
+    let timing: [String: Any] = [
+      "startedAtMs": checkedAtMs ?? resultsAtMs,
+      "resultsAtMs": resultsAtMs,
+      "source": checkedAtMs == nil ? "results" : "check"
+    ]
+    picker.dismiss(animated: true) { self.finish(results, timing) }
   }
 }
