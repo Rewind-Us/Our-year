@@ -36,7 +36,22 @@ flowchart LR
 | `our-year-api` | `server/fly.toml` | `server/Dockerfile` | shared-cpu-1x, 512MB | `https://our-year-api.fly.dev` | 앱 요청이 오면 Fly가 켬, 몇 분 조용하면 멈춤 | 켜진 시간만 (항상 켜면 약 $5) |
 | `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x, 4GB | 없음 | API가 작업을 넣을 때 켬, 줄이 5분 비면 스스로 끝남 | 켜진 시간만 (항상 켜면 약 $33) |
 
-- **베타 예상: 월 약 $1~3.** 예: 방 100개 x (분석 1분 + 기다림 5분) = 약 10시간 x 시간당 약 $0.045 ≈ $0.5, API 몇 시간, 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.3. Fly 무료 플랜의 월 $5 사용량 안에 들어갈 수도 있어요.
+- **베타 예상: 월 약 $1~3.** 예: 방 100개 x (분석 1분 + 기다림 5분) = 약 10시간 x 시간당 약 $0.045 ≈ $0.5, API 몇 시간, 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.3. **Fly에는 무료 사용량이나 월 구독료가 없어요**(2026-12 확인, 새 조직은 쓴 만큼 카드 청구).
+- 계산 근거(2026-10 가격): shared-cpu-1x 512MB 월 $3.69, shared-cpu-2x 4GB 월 약 $25.4(CPU $1.39 + RAM 4GB x $6), 도쿄 약 1.3배 → API 약 $4.8, 워커 약 $33. 멈춘 기계는 디스크(rootfs)값 GB당 월 $0.15만 내요.
+
+### 정말 꺼져 있는지 확인하기
+
+설정 파일이 맞아도 배포된 상태가 다를 수 있어요. 가끔 아래로 확인해요(`server` 폴더에서).
+
+```bash
+fly machines list -a our-year-api      # 요청이 없을 때 STATE가 stopped면 정상
+fly machines list -a our-year-worker   # 분석이 없을 때 stopped면 정상
+fly secrets list -a our-year-api       # FLY_API_TOKEN이 있어야 워커를 켤 수 있어요
+```
+
+- API 기계가 2대면(`fly deploy`가 기본으로 2대를 만들어요) 베타에는 `fly scale count 1 -a our-year-api`로 1대만 둬도 돼요. 둘 다 꺼져 있으면 차이는 거의 없어요.
+- 워커가 분석이 없는데도 계속 `started`면 `fly logs -a our-year-worker`에서 "줄이 300초 동안 비어 있어서" 로그가 나오는지 봐요. 안 나오면 `WORKER_IDLE_EXIT_SECONDS`가 0인지 확인해요.
+- 실제 청구액은 Fly 대시보드 > Billing에서 봐요.
 
 - **GPU는 필요 없어요.** 60장x2명 분석이 4코어 CPU 약 33초, 2코어 약 58초, 메모리 최대 약 2.9GB예요(KAN-44 측정). 분석 제한 10분 안이에요.
 - 워커 이미지는 만들 때 모델(약 920MB)을 미리 받아 둬요. 그래서 워커가 다시 켜져도 Hugging Face에서 다시 받지 않고, 이미지가 약 2GB예요.
@@ -86,7 +101,7 @@ curl.exe https://our-year-api.fly.dev/health
 | Render | 싱가포르 | $85 (2 CPU, 4GB) | 자동 | 1 CPU 2GB($25)는 메모리 부족. 꺼 두기 없음 |
 | AWS Lightsail | 도쿄 | $24 (2 vCPU 버스트, 4GB) | 직접(Caddy + 도메인) | 가장 싼 고정 요금, 서버 관리 직접 |
 
-출처: [Fly.io](https://fly.io/docs/about/pricing/)(도쿄는 1.308배, 2026-10 RAM GB당 $6), [Render](https://render.com/pricing), [Lightsail](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)
+출처: [Fly.io](https://fly.io/docs/about/pricing/)(도쿄는 1.308배, 2026-10 RAM GB당 $6, [2026 가격 변경](https://fly.io/pricing-update/)), [Render](https://render.com/pricing), [Lightsail](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)
 
 - **맥미니는 베타 테스트에만 써요.** 출시용 워커는 위 클라우드에서 돌려요(집 인터넷, 전원, 보안 때문에).
 
