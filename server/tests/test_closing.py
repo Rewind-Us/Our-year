@@ -1,7 +1,8 @@
-"""방 나가기와 계정 삭제 테스트(KAN-48).
+"""방 나가기와 계정 삭제 테스트(KAN-48, 규칙은 12/10 대흠 결정).
 
-규칙: 2명 방은 누구든(방장이든 친구든) 나가거나 계정을 지우면 방과 두 사람 사진(Storage 포함)이 모두 지워지고,
-남은 사람에게 푸시는 보내지 않고(12/5 우경 결정), 그 방을 열면 410 room_closed로 조용히 알게 돼요.
+규칙: 나간 사람의 사진과 답만 지우고 앨범(방)은 남은 사람에게 남아요. 남은 사람에게 friend_left 푸시를 보내요.
+분석이 시작된 뒤 나갔으면 두 사람이 모두 맞다고 한 회고 카드만 남고(남은 사람 사진만), 그 방은 보기만 할 수 있어요.
+마지막 사람이 나가면 방이 통째로 지워져요. 계정 삭제도 방마다 똑같이 나가기로 처리해요.
 등장인물은 conftest.py: 우경(방장), 민지(친구), 준호(방 밖).
 """
 
@@ -26,7 +27,7 @@ from app.models import (
     Submission,
 )
 from tests.helpers import join
-from tests.test_candidates import analyzed, candidates, share_all
+from tests.test_candidates import analyzed, candidates, confirm, share_all
 from tests.test_me import ISSUER, MINJI, SECRET, WOOKYUNG, login_as
 
 MINJI_PHONE = "ExponentPushToken[minji-phone]"
@@ -69,52 +70,127 @@ def busy_room(client, full_room, wookyung, minji, storage):
     return full_room
 
 
+@pytest.fixture
+def recap_room(client, full_room, wookyung, minji, storage):
+    """두 사람이 모든 후보를 공개하고 같은 순간이라고 해서 회고 카드가 있는 방."""
+    analyzed(client, full_room, wookyung, minji)
+    share_all(client, wookyung, full_room)
+    share_all(client, minji, full_room)
+    for item in candidates(client, wookyung, full_room)["items"]:
+        assert confirm(client, wookyung, full_room, item["candidate_id"], "same_moment").status_code == 200
+        assert confirm(client, minji, full_room, item["candidate_id"], "same_moment").status_code == 200
+    assert client.get(f"/rooms/{full_room['id']}", headers=wookyung).json()["status"] == "recap_ready"
+    return full_room
+
+
+def read_room(client, headers, room):
+    response = client.get(f"/rooms/{room['id']}", headers=headers)
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
 # --- 방 나가기 ---
 
 
-@pytest.mark.parametrize("leaver", ["wookyung", "minji"])
-def test_anyone_leaving_deletes_room_and_all_photos(request, client, busy_room, storage, db_sessionmaker, leaver):
-    """방장(우경)이든 친구(민지)든 나가면 방 전체가 지워져요."""
-    headers = request.getfixturevalue(leaver)
+@pytest.mark.parametrize(("leaver", "stayer", "leaver_id"), [("minji", "wookyung", MINJI), ("wookyung", "minji", WOOKYUNG)])
+def test_leaving_keeps_album_and_removes_only_my_photos(
+    request, client, busy_room, storage, db_sessionmaker, leaver, stayer, leaver_id
+):
+    """방장(우경)이든 친구(민지)든 나가면 나간 사람 사진만 지워지고 앨범은 남아요."""
+    stayer_photos = 5 - count(db_sessionmaker, Photo, user_id=leaver_id)
 
-    response = client.post(f"/rooms/{busy_room['id']}/leave", headers=headers)
+    response = client.post(f"/rooms/{busy_room['id']}/leave", headers=request.getfixturevalue(leaver))
 
     assert response.status_code == 200
-    assert response.json() == {"room_id": busy_room["id"], "closed": True}
-    assert storage.files == {}  # 두 사람 사진 파일 모두
-    for model in (Room, RoomMember, Photo, Submission, AnalysisConsent, Job, Candidate, CandidateResponse):
-        assert count(db_sessionmaker, model) == 0, model.__tablename__
+    assert response.json() == {"room_id": busy_room["id"], "closed": False}
+    assert len(storage.files) == stayer_photos
+    assert count(db_sessionmaker, Photo, user_id=leaver_id) == 0
+    for model in (RoomMember, Submission, AnalysisConsent, CandidateResponse):
+        assert count(db_sessionmaker, model, user_id=leaver_id) == 0, model.__tablename__
+    room = read_room(client, request.getfixturevalue(stayer), busy_room)
+    assert room["partner_left"] is True
+    assert room["status"] == "no_candidates"  # 아직 맞다고 한 카드가 없어서 후보는 모두 지워져요.
+    assert [m["is_me"] for m in room["members"]] == [True]
+    assert count(db_sessionmaker, Job) == 0
 
 
-def test_friend_sees_room_closed_after_leave(client, busy_room, wookyung, minji):
-    client.post(f"/rooms/{busy_room['id']}/leave", headers=minji)
+def test_confirmed_cards_stay_with_my_photos(client, recap_room, wookyung, minji, storage):
+    before = client.get(f"/rooms/{recap_room['id']}/recap", headers=wookyung).json()["items"]
 
-    response = client.get(f"/rooms/{busy_room['id']}", headers=wookyung)
+    client.post(f"/rooms/{recap_room['id']}/leave", headers=minji)
 
-    assert response.status_code == 410
-    assert response.json()["detail"]["code"] == "room_closed"
-    assert response.json()["detail"]["message"] == "이 방은 더 이상 볼 수 없어요."
-    assert response.json()["detail"]["reason"] == "left"
-    # 사진, 후보 API도 같은 답이에요.
-    assert client.get(f"/rooms/{busy_room['id']}/candidates", headers=wookyung).status_code == 410
-    # 나간 사람에게는 그냥 없는 방이에요.
-    assert client.get(f"/rooms/{busy_room['id']}", headers=minji).json()["detail"]["code"] == "room_not_found"
+    room = read_room(client, wookyung, recap_room)
+    assert (room["status"], room["partner_left"]) == ("recap_ready", True)
+    after = client.get(f"/rooms/{recap_room['id']}/recap", headers=wookyung).json()["items"]
+    assert [item["candidate_id"] for item in after] == [item["candidate_id"] for item in before]
+    for item in after:
+        assert item["photos"] and all(photo["user_id"] == WOOKYUNG for photo in item["photos"])
+    # 내 사진 미리보기는 그대로 열려요.
+    photo_id = after[0]["photos"][0]["photo_id"]
+    assert client.get(f"/rooms/{recap_room['id']}/photos/{photo_id}/preview", headers=wookyung).status_code == 200
 
 
-def test_leave_sends_no_push(client, full_room, wookyung, minji, storage, push_sender):
-    """사이가 틀어져 떠났을 수도 있어서 남은 사람에게 푸시를 보내지 않아요(12/5 우경 결정)."""
+def test_leave_tells_friend(client, busy_room, wookyung, minji, storage, push_sender):
     register_phone(client, wookyung, WOOKYUNG_PHONE)
     register_phone(client, minji, MINJI_PHONE)
+    push_sender.sent.clear()
 
-    assert client.post(f"/rooms/{full_room['id']}/leave", headers=minji).status_code == 200
+    assert client.post(f"/rooms/{busy_room['id']}/leave", headers=minji).status_code == 200
 
-    assert push_sender.sent == []
+    assert push_sender.types_for(WOOKYUNG_PHONE) == ["friend_left"]
+    assert push_sender.types_for(MINJI_PHONE) == []
+    message = push_sender.sent[0][1]
+    assert message.title == "친구가 앨범을 나갔어요"
+    assert message.body == "민지님이 앨범을 나갔어요. 앨범은 그대로 볼 수 있어요."
+    assert message.room_id == busy_room["id"]
+
+
+def test_album_with_partner_gone_is_read_only(client, busy_room, wookyung, minji, junho, storage):
+    client.post(f"/rooms/{busy_room['id']}/leave", headers=minji)
+
+    reselect = client.post(f"/rooms/{busy_room['id']}/reselect", headers=wookyung)
+    assert reselect.status_code == 409
+    assert reselect.json()["detail"]["code"] == "partner_left"
+    # 새 사람도 그 방에는 못 들어와요.
+    assert join(client, junho, busy_room).status_code == 409
+
+
+def test_last_person_leaving_deletes_album(client, recap_room, wookyung, minji, storage, db_sessionmaker):
+    client.post(f"/rooms/{recap_room['id']}/leave", headers=minji)
+
+    response = client.post(f"/rooms/{recap_room['id']}/leave", headers=wookyung)
+
+    assert response.json() == {"room_id": recap_room["id"], "closed": True}
+    assert storage.files == {}
+    for model in (Room, RoomMember, Photo, Candidate, CandidateResponse, RoomClosure):
+        assert count(db_sessionmaker, model) == 0, model.__tablename__
+    assert client.get(f"/rooms/{recap_room['id']}", headers=wookyung).status_code == 404
+
+
+def test_leaving_before_analysis_frees_the_seat(client, full_room, wookyung, minji, junho, storage):
+    """사진을 고르는 중에 나가면 자리만 비어요. 같은 초대 코드로 다른 친구가 들어올 수 있어요."""
+    client.post(f"/rooms/{full_room['id']}/leave", headers=minji)
+
+    room = read_room(client, wookyung, full_room)
+    assert (room["status"], room["partner_left"]) == ("awaiting_submission", False)
+    assert join(client, junho, full_room).status_code == 200
+
+
+def test_owner_leaving_before_analysis_hands_over_the_room(client, full_room, wookyung, minji, junho, storage):
+    """방장이 나가면 남은 친구가 방장이 되고, 비어 있는 1번 자리에 새 친구가 앉아요."""
+    client.post(f"/rooms/{full_room['id']}/leave", headers=wookyung)
+
+    assert client.get(f"/invites/{full_room['invite_code']}").json()["owner_nickname"] == "민지"
+    assert join(client, junho, full_room).status_code == 200
+    seats = sorted(m["seat"] for m in read_room(client, minji, full_room)["members"])
+    assert seats == [1, 2]
 
 
 def test_owner_alone_can_leave_before_friend_joins(client, room, wookyung, db_sessionmaker, push_sender, storage):
     response = client.post(f"/rooms/{room['id']}/leave", headers=wookyung)
 
     assert response.status_code == 200
+    assert response.json()["closed"] is True
     assert count(db_sessionmaker, Room) == 0
     assert count(db_sessionmaker, RoomClosure) == 0
     assert push_sender.sent == []
@@ -129,12 +205,13 @@ def test_outsider_cannot_leave(client, full_room, junho, storage):
     assert response.json()["detail"]["code"] == "not_room_member"
 
 
-def test_leave_twice_is_404(client, full_room, minji, storage):
+def test_leave_twice_is_403(client, full_room, minji, storage):
+    """앨범은 친구에게 남아 있어서, 나간 사람에게는 들어가 있지 않은 방이에요."""
     assert client.post(f"/rooms/{full_room['id']}/leave", headers=minji).status_code == 200
 
     response = client.post(f"/rooms/{full_room['id']}/leave", headers=minji)
 
-    assert response.status_code == 404
+    assert response.status_code == 403
 
 
 def test_storage_failure_keeps_everything(client, busy_room, minji, storage, db_sessionmaker, push_sender):
@@ -158,61 +235,66 @@ def test_other_rooms_are_untouched(client, busy_room, wookyung, minji, junho, st
 
     client.post(f"/rooms/{busy_room['id']}/leave", headers=minji)
 
-    assert client.get(f"/rooms/{other['id']}", headers=wookyung).status_code == 200
+    assert read_room(client, wookyung, other)["partner_left"] is False
 
 
 # --- 계정 삭제 ---
 
 
-def test_delete_me_removes_everything(
+def test_delete_me_removes_my_data_and_keeps_friend_album(
     client, busy_room, wookyung, minji, storage, auth_admin, db_sessionmaker, push_sender
 ):
     register_phone(client, wookyung, WOOKYUNG_PHONE)
     register_phone(client, minji, MINJI_PHONE)
+    push_sender.sent.clear()
+    wookyung_photos = count(db_sessionmaker, Photo, user_id=WOOKYUNG)
 
     response = client.delete("/me", headers=minji)
 
     assert response.status_code == 200
     assert response.json() == {"deleted": True, "closed_rooms": 1, "apple_revoke": "not_apple_user"}
-    assert storage.files == {}
-    assert count(db_sessionmaker, Room) == 0
+    assert len(storage.files) == wookyung_photos
+    assert count(db_sessionmaker, Photo, user_id=MINJI) == 0
     for model in (Profile, Consent, PushToken):
         assert count(db_sessionmaker, model, user_id=MINJI) == 0, model.__tablename__
     assert auth_admin.deleted == [MINJI]
-    # 우경은 그대로고, 푸시 없이 방을 열 때 닫힌 걸 알아요.
-    assert count(db_sessionmaker, Profile, user_id=WOOKYUNG) == 1
-    assert push_sender.sent == []
-    detail = client.get(f"/rooms/{busy_room['id']}", headers=wookyung).json()["detail"]
-    assert (detail["code"], detail["reason"]) == ("room_closed", "account_deleted")
+    # 우경의 앨범은 남고, 친구가 나갔다는 푸시를 받아요.
+    assert push_sender.types_for(WOOKYUNG_PHONE) == ["friend_left"]
+    assert read_room(client, wookyung, busy_room)["partner_left"] is True
 
 
-def test_owner_deleting_account_closes_friend_room_too(client, busy_room, wookyung, minji, storage, auth_admin):
-    """예전에는 방장 계정이 지워질 때만 DB cascade로 방이 지워졌어요. 이제 누구든 같은 규칙이에요."""
+def test_owner_deleting_account_keeps_friend_album(
+    client, busy_room, wookyung, minji, storage, auth_admin, db_sessionmaker
+):
+    """방장 계정이 지워져도 DB cascade로 방이 지워지지 않게 남은 친구가 방장이 돼요."""
     assert client.delete("/me", headers=wookyung).status_code == 200
 
-    assert client.get(f"/rooms/{busy_room['id']}", headers=minji).status_code == 410
+    assert read_room(client, minji, busy_room)["partner_left"] is True
+    with db_sessionmaker() as session:
+        assert session.get(Room, busy_room["id"]).created_by == MINJI
 
 
-def test_delete_me_closes_all_my_rooms(client, full_room, wookyung, minji, junho, storage, auth_admin):
+def test_delete_me_leaves_all_my_rooms(client, full_room, wookyung, minji, junho, storage, auth_admin):
     other = client.post("/rooms", headers=junho).json()
     assert join(client, minji, other).status_code == 200
 
     response = client.delete("/me", headers=minji)
 
     assert response.json()["closed_rooms"] == 2
-    assert client.get(f"/rooms/{full_room['id']}", headers=wookyung).status_code == 410
-    assert client.get(f"/rooms/{other['id']}", headers=junho).status_code == 410
+    assert read_room(client, wookyung, full_room)["members"][0]["is_me"] is True
+    assert len(read_room(client, junho, other)["members"]) == 1
 
 
 def test_delete_me_also_removes_my_closure_notes(
-    client, full_room, wookyung, minji, storage, auth_admin, db_sessionmaker
+    client, busy_room, wookyung, minji, storage, auth_admin, db_sessionmaker
 ):
-    client.post(f"/rooms/{full_room['id']}/leave", headers=minji)
+    client.post(f"/rooms/{busy_room['id']}/leave", headers=minji)
     assert count(db_sessionmaker, RoomClosure, user_id=WOOKYUNG) == 1
 
     client.delete("/me", headers=wookyung)
 
     assert count(db_sessionmaker, RoomClosure) == 0
+    assert count(db_sessionmaker, Room) == 0
 
 
 def test_delete_me_works_for_brand_new_user(client, storage, auth_admin):
