@@ -24,10 +24,14 @@ export default function AlbumMenuScreen({ navigation, route }) {
     try {
       if (!DEMO_MODE) await leaveRoom(roomId);
     } catch (error) {
-      setBusy(false);
-      setConfirm(false);
-      comingSoon(error.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요.' : '지금은 앨범에서 나가지 못했어요. 잠시 후 다시 시도해 주세요.');
-      return;
+      // 친구가 먼저 나가 이미 닫혔거나(410) 없는 방(404)이면 나간 것과 같아요. 이 휴대폰에서도 지워요.
+      const gone = error.status === 410 || error.status === 404;
+      if (!gone) {
+        setBusy(false);
+        setConfirm(false);
+        comingSoon(error.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요.' : '지금은 앨범에서 나가지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
     }
     await removeRoom(roomId);
     await clearLinking(roomId);
