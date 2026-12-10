@@ -467,7 +467,9 @@ def retry_analysis(
     분석이 너무 오래 멈춰 있던 방도 먼저 analysis_failed로 바꾼 뒤 새 작업을 만들어요.
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
-    expire_stale_analysis(session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds)
+    expire_stale_analysis(
+        session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds, notify=False
+    )
     if room.status == "analyzing":
         # 두 사람이 거의 동시에 누르거나 네트워크 오류 뒤 다시 보낸 경우. 이미 돌고 있는 작업을 그대로 돌려줘요.
         return _build_room(session, room, user.id)
@@ -495,7 +497,9 @@ def reselect_photos(
     """
     room = _require_member_room(session, str(room_id), user.id, lock=True)
     # 멈춘 분석이면 analysis_failed로
-    expire_stale_analysis(session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds)
+    expire_stale_analysis(
+        session, room, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds, notify=False
+    )
     mine = session.get(Submission, (room.id, user.id))
     if room.status == "awaiting_submission" and mine is None:
         # 이미 다시 고르는 중이에요(네트워크 오류 뒤 다시 보낸 경우 등). 회차를 또 올리지 않아요.

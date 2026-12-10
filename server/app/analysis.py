@@ -193,11 +193,17 @@ def _finish_room(session: Session, job: Job, room_status: str) -> None:
         notify_after_commit(session, members, analysis_finished(room.id, room_status))
 
 
-def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, queue_timeout_seconds: int) -> bool:
+def expire_stale_analysis(
+    session: Session, room: Room, timeout_seconds: int, queue_timeout_seconds: int, *, notify: bool = True
+) -> bool:
     """방의 분석 작업이 멈췄으면 실패로 바꿔요. 바꿨으면 True(커밋은 부른 쪽에서).
 
     방 줄을 잠근(with_for_update) 상태에서 불러요.
     분석 중(processing)이면 시작부터 timeout_seconds, 대기 중(queued)이면 만든 때부터 queue_timeout_seconds로 재요.
+
+    notify=True면 워커가 실패로 끝낼 때(_finish_room)와 똑같이 방의 모든 사람에게 "분석 끝남(실패)" 푸시를 보내요.
+    커밋된 뒤에만 가요. 「다시 시도」와 「다시 고르기」는 같은 요청에서 방을 곧바로 다음 상태로 바꾸니
+    "다시 시도해 주세요" 알림이 엇갈리지 않게 notify=False로 불러요.
     """
     if room.status != "analyzing" or room.job_id is None:
         return False
@@ -211,6 +217,9 @@ def expire_stale_analysis(session: Session, room: Room, timeout_seconds: int, qu
         fail_job(job, "analysis_timeout", now)
         logger.warning("분석 작업 %s가 시간 제한을 넘겨 실패로 바꿨어요", job.id)
     room.status = "analysis_failed"
+    if notify:
+        members = session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id))
+        notify_after_commit(session, members, analysis_finished(room.id, room.status))
     return True
 
 
