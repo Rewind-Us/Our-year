@@ -24,6 +24,10 @@ import { color, font, space } from '../theme';
 // 실제 모드는 서버에 가입한 방을, 예시 모드는 휴대폰에 저장한 방을 보여 줘요.
 // 앨범이 없으면 02 빈 화면, 있으면 08 목록이에요. 앨범을 누르면 진행 단계에 맞는 화면으로 가요.
 function serverAlbumStatus(room) {
+  // 친구가 앨범을 나간 방은 보기만 할 수 있어요. 남은 회고 카드(내 사진만)를 앨범에서 봐요(12/10 결정).
+  if (room.partner_left) {
+    return { icon: 'done', meta: '친구가 나간 앨범', route: 'AlbumDetail', done: room.status === 'recap_ready' };
+  }
   if (room.members.length < room.capacity) return { icon: 'wait', meta: '친구를 기다리는 중', route: 'Room' };
   if (room.status === 'analysis_failed' || room.status === 'no_candidates') {
     return { route: 'Empty', params: { kind: room.status } };
