@@ -87,6 +87,10 @@ class RoomResponse(BaseModel):
     job_id: str | None = Field(description="이번 회차의 분석 작업. 두 사람이 모두 제출하기 전에는 null")
     members: list[MemberState]
     created_at: datetime
+    partner_left: bool = Field(
+        default=False,
+        description="친구가 앨범을 나갔거나 계정을 지웠으면 true. 앨범과 내 사진은 남고, 더는 바꿀 수 없어요(12/10 대흠 결정)",
+    )
 
 
 class InvitePreview(BaseModel):
@@ -114,11 +118,10 @@ def _room_not_found() -> HTTPException:
 
 
 def missing_room(session: Session, room_id: str, user_id: str) -> HTTPException:
-    """방 줄이 없을 때의 오류. 내가 있던 방이 친구가 떠나 닫혔으면 410 room_closed, 아니면 404 room_not_found(KAN-48).
+    """방 줄이 없을 때의 오류. room_closures에 내 줄이 남아 있으면 410 room_closed, 아니면 404 room_not_found(KAN-48).
 
-    친구가 떠난 걸 푸시로 알리지 않고(12/5 우경 결정), 방을 열 때만 조용히 알려요.
-    앱은 room_closed를 받으면 "이 방은 더 이상 볼 수 없어요"를 짧게 보여 주고 목록에서 빼요.
-    reason은 left(방 나가기) 또는 account_deleted.
+    12/10부터는 친구가 나가도 방이 남아서(대흠 결정) 보통은 404예요. 410은 12/10 전에 닫힌 방에만 남아 있어요.
+    앱은 둘 다 "이 방은 더 이상 볼 수 없어요"로 보고 목록에서 빼요.
     """
     closure = session.get(RoomClosure, (room_id, user_id))
     if closure is None:
@@ -127,6 +130,17 @@ def missing_room(session: Session, room_id: str, user_id: str) -> HTTPException:
         status_code=status.HTTP_410_GONE,
         detail={"code": "room_closed", "message": "이 방은 더 이상 볼 수 없어요.", "reason": closure.reason},
     )
+
+
+def partner_left(session: Session, room_id: str, user_id: str) -> bool:
+    """친구가 이 방을 나갔는지. 남은 사람에게 room_closures 한 줄이 남아 있으면 나간 거예요(12/10 대흠 결정)."""
+    return session.get(RoomClosure, (room_id, user_id)) is not None
+
+
+def ensure_partner_present(session: Session, room_id: str, user_id: str) -> None:
+    """친구가 나간 방은 보기만 할 수 있어요. 사진 올리기, 제출, 공개·확인 답, 다시 고르기를 막아요."""
+    if partner_left(session, room_id, user_id):
+        raise _error(status.HTTP_409_CONFLICT, "partner_left", "친구가 앨범을 나가서 더는 바꿀 수 없어요.")
 
 
 def _not_room_member() -> HTTPException:
@@ -185,6 +199,7 @@ def _room_response(
     viewer_id: str,
     members: list[tuple[RoomMember, Profile | None]],
     submitted: set[str],
+    left: bool = False,
 ) -> RoomResponse:
     return RoomResponse(
         id=room.id,
@@ -206,11 +221,18 @@ def _room_response(
             for member, profile in members
         ],
         created_at=room.created_at,
+        partner_left=left,
     )
 
 
 def _build_room(session: Session, room: Room, viewer_id: str) -> RoomResponse:
-    return _room_response(room, viewer_id, _members(session, room.id), _submitted_user_ids(session, room.id))
+    return _room_response(
+        room,
+        viewer_id,
+        _members(session, room.id),
+        _submitted_user_ids(session, room.id),
+        partner_left(session, room.id, viewer_id),
+    )
 
 
 # --- API ---
@@ -246,7 +268,10 @@ def list_rooms(user: CurrentUserDep, session: SessionDep) -> list[RoomResponse]:
         if room_id in submitted:
             submitted[room_id].add(user_id)
 
-    return [_room_response(room, user.id, members[room.id], submitted[room.id]) for room in rooms]
+    left = set(session.scalars(select(RoomClosure.room_id).where(RoomClosure.user_id == user.id)))
+    return [
+        _room_response(room, user.id, members[room.id], submitted[room.id], room.id in left) for room in rooms
+    ]
 
 
 @router.post("/rooms", response_model=RoomResponse, status_code=status.HTTP_201_CREATED)
@@ -316,11 +341,16 @@ def join_room(room_id: uuid.UUID, body: JoinRequest, user: CurrentUserDep, sessi
     for _ in range(3):
         if _is_member(session, room.id, user.id):  # 이미 들어와 있거나, 같은 사람이 버튼을 두 번 누른 경우
             return _build_room(session, room, user.id)
+        # 친구가 나간 방(회고까지 간 방)에는 새 사람이 들어올 수 없어요.
+        if session.scalar(select(RoomClosure.room_id).where(RoomClosure.room_id == room.id).limit(1)):
+            raise _room_full()
         count = _member_count(session, room.id)
         if count >= room.capacity:
             raise _room_full()
-        # 다음 자리 번호. 우경(1) 다음은 2, 정원이 4명이면 3, 4까지 이어져요.
-        session.add(RoomMember(room_id=room.id, user_id=user.id, seat=count + 1))
+        # 비어 있는 가장 작은 자리 번호. 우경(1) 다음은 2예요. 분석 전에 1번 자리 사람이 나가면 1번이 비어요.
+        taken = set(session.scalars(select(RoomMember.seat).where(RoomMember.room_id == room.id)))
+        seat = next(n for n in range(1, room.capacity + 1) if n not in taken)
+        session.add(RoomMember(room_id=room.id, user_id=user.id, seat=seat))
         try:
             session.commit()
         except IntegrityError:

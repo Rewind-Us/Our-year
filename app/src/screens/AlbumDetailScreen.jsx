@@ -21,6 +21,9 @@ export default function AlbumDetailScreen({ navigation, route }) {
   const moments = data ? recapItems(data, now) : [];
   const year = new Date().getFullYear();
   const names = room ? room.members.map((m) => m.nickname).filter(Boolean) : [myName, friendName];
+  // 친구가 앨범을 나갔으면 내 사진만 남아요(12/10 결정). 친구 사진 자리에 그 사실을 적어요.
+  const gone = Boolean(room?.partner_left);
+  const friendLabel = gone ? '친구가 나갔어요' : `${friendName}의 사진`;
 
   const iconButton = (label, icon, onPress) => (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.icon}>
@@ -58,6 +61,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
             ))}
           </View>
           <Text style={styles.membersText}>{names.join(', ')}, {names.length}명</Text>
+          {gone ? <Text style={styles.membersText}>친구가 앨범을 나갔어요</Text> : null}
         </View>
 
         <Pressable accessibilityRole="button" accessibilityLabel={`${year}년 이어북 만들기`} onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook}>
@@ -78,7 +82,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
             <SketchCard style={styles.moment}>
               <View style={styles.pair}>
                 <PhotoBox uri={myPhoto(m).preview_url} radius={0} style={[styles.photo, styles.photoLeft]} />
-                <PhotoBox uri={friendPhoto(m)?.preview_url} radius={0} style={[styles.photo, styles.photoRight]} label={`${friendName}의 사진`} />
+                <PhotoBox uri={friendPhoto(m)?.preview_url} radius={0} style={[styles.photo, styles.photoRight]} label={friendLabel} />
               </View>
               <View style={styles.pair}>
                 <Text style={styles.caption}>{myName}의 시선</Text>
