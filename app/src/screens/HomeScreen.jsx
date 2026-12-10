@@ -13,7 +13,7 @@ import Svg, { Circle, Path, SvgXml } from 'react-native-svg';
 import { ALBUM_BOX, HOME_ALLEY } from '../art/drawings';
 import { CHEVRON } from '../art/icons';
 import Icon from '../components/Icon';
-import { DEMO_MODE } from '../config';
+import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { albumStatus, getLinking } from '../rooms/linkingMock';
 import { myPhoto, readLinking, recapItems } from '../rooms/linkingView';
@@ -213,7 +213,7 @@ export default function HomeScreen({ navigation }) {
         </Pressable>
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
-      <Button label="내 이어북" variant="text" onPress={() => navigation.navigate('Yearbook')} />
+      {YEARBOOK_TIMING ? <Button label="내 이어북" variant="text" onPress={() => navigation.navigate('Yearbook')} /> : null}
 
       {albums === null && message ? (
         <View style={styles.empty}>

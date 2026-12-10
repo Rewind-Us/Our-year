@@ -14,7 +14,7 @@ import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
 import YearbookGallery from '../components/YearbookGallery';
 import YearbookSuggestions from '../components/YearbookSuggestions';
-import { DEMO_MODE } from '../config';
+import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
 import { seedYearbookTestBook, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
@@ -110,7 +110,7 @@ export default function YearbookScreen({ navigation, route }) {
   const [measurements, setMeasurements] = useState({});
   const pendingTiming = useRef(null);
   const choosingPhotos = useRef(false);
-  const canMeasure = typeof yearbookPhotos?.pickerClockMs === 'function';
+  const canMeasure = YEARBOOK_TIMING && typeof yearbookPhotos?.pickerClockMs === 'function';
   const isMeasuring = Boolean(measurement && measurement.phase !== 'error');
   useYearbookPerformance(yearbookPhotos, isMeasuring, pendingTiming);
 

@@ -15,6 +15,10 @@ export const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || ''
 // 키나 서버 없이 화면을 확인할 때만 켜요.
 export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO === '1';
 
+// 이어북 속도 측정(KAN-75). EXPO_PUBLIC_YEARBOOK_TIMING=1로 만든 빌드에서만 측정 버튼과 홈의 「내 이어북」 버튼이 보여요.
+// 실제 사용자용 빌드에서는 켜지 않아요.
+export const YEARBOOK_TIMING = process.env.EXPO_PUBLIC_YEARBOOK_TIMING === '1';
+
 // 가입할 때 비밀번호 최소 길이
 export const PASSWORD_MIN_LENGTH = 8;
 
