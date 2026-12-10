@@ -14,8 +14,7 @@
     friend_reviewed    친구가 공개 여부와 같은 순간 확인을 마쳤어요 → 방의 다른 사람
     recap_ready        회고 카드가 준비됐어요              → 방의 다른 사람(마지막으로 답한 사람은 화면을 보고 있어요)
 
-친구가 방을 나가거나 계정을 지워 방이 닫힐 때는 푸시를 보내지 않아요(12/5 우경 결정).
-사이가 틀어져 떠났을 수도 있어서, 남은 사람은 그 방을 열 때 410 room_closed로 조용히 알게 돼요.
+    friend_left        친구가 앨범을 나갔어요(계정 삭제 포함) → 남은 사람(12/10 대흠 결정. 12/5에는 안 보내기로 했었어요)
 
 보내는 때: DB에 바뀐 내용이 저장(commit)된 뒤에만 보내요. 저장이 실패하면 알림도 안 가요.
 notify_after_commit()을 부르면 받을 사람의 토큰을 그 자리에서 읽어 두고, 커밋이 끝나면 보내요.
@@ -50,7 +49,7 @@ EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 EXPO_BATCH_SIZE = 100  # Expo는 요청 한 번에 메시지 100개까지 받아요.
 _PENDING_KEY = "kan48_pending_push"
 
-PushType = Literal["friend_submitted", "analysis_finished", "friend_reviewed", "recap_ready"]
+PushType = Literal["friend_submitted", "analysis_finished", "friend_reviewed", "recap_ready", "friend_left"]
 
 
 @dataclass(frozen=True)
@@ -234,6 +233,13 @@ def friend_reviewed(room_id: str, nickname: str | None) -> PushMessage:
 
 def recap_ready(room_id: str) -> PushMessage:
     return PushMessage("recap_ready", "회고 카드가 준비됐어요", "같이 보낸 순간을 모아 봤어요.", room_id)
+
+
+def friend_left(room_id: str, nickname: str | None) -> PushMessage:
+    """친구가 앨범을 나갔거나 계정을 지웠어요(12/10 대흠 결정). 앨범과 내 사진은 그대로 남아요."""
+    who = f"{nickname}님이" if nickname else "친구가"
+    body = f"{who} 앨범을 나갔어요. 앨범은 그대로 볼 수 있어요."
+    return PushMessage("friend_left", "친구가 앨범을 나갔어요", body, room_id)
 
 
 
