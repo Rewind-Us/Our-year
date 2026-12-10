@@ -3,6 +3,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Platform } from 'react-native';
 import { uploadShot } from '../api/shots';
+import { formFile } from './formFile';
 
 export const CAN_READ_SCREENSHOTS = Platform.OS === 'ios';
 const SHOT_MAX_EDGE = 2560;
@@ -51,10 +52,10 @@ export async function* readScreenshots(year, signal) {
   }
 }
 
-function send(asset, uri, type, name, signal) {
+function send(asset, file, type, name, signal) {
   const form = new FormData();
   form.append('client_shot_id', asset.id);
-  form.append('file', { uri, type, name });
+  form.append('file', formFile(file, name, type));
   form.append('captured_at', new Date(asset.creationTime).toISOString());
   form.append('consent', 'true');
   return uploadShot(form, { signal });
@@ -69,7 +70,7 @@ export async function uploadScreenshot(asset, signal) {
   if (uri.startsWith('file://') && type) {
     const original = new File(uri);
     if (original.size > 0 && original.size <= MAX_BYTES) {
-      return send(asset, uri, type, `capture.${extension}`, signal);
+      return send(asset, original, type, `capture.${extension}`, signal);
     }
   }
 
@@ -84,7 +85,7 @@ export async function uploadScreenshot(asset, signal) {
     image = await context.renderAsync();
     const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.92 });
     file = new File(saved.uri);
-    return await send(asset, file.uri, 'image/jpeg', 'capture.jpg', signal);
+    return await send(asset, file, 'image/jpeg', 'capture.jpg', signal);
   } finally {
     try {
       if (file?.exists) file.delete();

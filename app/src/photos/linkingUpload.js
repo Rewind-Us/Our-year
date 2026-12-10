@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { uploadPhoto } from '../api/linking';
+import { formFile } from './formFile';
 
 const MAX_EDGE = 1280;
 
@@ -26,7 +27,7 @@ export async function uploadLibraryPhoto(roomId, asset) {
     file = new File(preview.uri);
     const form = new FormData();
     form.append('client_photo_id', asset.id);
-    form.append('file', { uri: file.uri, name: 'photo.jpg', type: 'image/jpeg' });
+    form.append('file', formFile(file, 'photo.jpg', 'image/jpeg'));
     if (Number.isFinite(asset.creationTime)) form.append('captured_at', new Date(asset.creationTime).toISOString());
     return await uploadPhoto(roomId, form);
   } finally {
