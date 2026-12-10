@@ -106,6 +106,8 @@ export default function RoomScreen({ navigation, route }) {
         </View>
       }
     >
+      <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
+        navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Room' })} />
       <SketchCard style={styles.card}>
         <View style={styles.person}>
           <Avatar name={me?.nickname} size={72} />

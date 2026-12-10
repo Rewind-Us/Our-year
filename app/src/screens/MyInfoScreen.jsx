@@ -1,8 +1,9 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { Image } from 'expo-image';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { deleteMyPhotos } from '../api/endpoints';
 import { listRooms } from '../api/roomList';
 import { useAuth } from '../auth/AuthProvider';
 import { DEMO_MODE } from '../config';
@@ -51,6 +52,7 @@ export default function MyInfoScreen({ navigation }) {
   const [stats, setStats] = useState({ albums: 0, shown: 0, moments: 0 });
   const [photo, setPhoto] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -59,16 +61,26 @@ export default function MyInfoScreen({ navigation }) {
     }, []),
   );
 
+  // 내가 앨범에 올린 사진만 지워요. 앨범과 친구 사진은 남아요. 캡처는 그대로예요(KAN-52).
   const deleteAll = async () => {
-    if (!DEMO_MODE) {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      if (DEMO_MODE) {
+        const rooms = await getRooms();
+        await Promise.all(rooms.map((r) => clearLinking(r.id)));
+      } else {
+        await deleteMyPhotos();
+      }
       setConfirm(null);
-      comingSoon('서버에 올린 사진의 삭제는 아직 준비 중이에요.');
-      return;
+      setStats(await loadStats().catch(() => stats));
+      Alert.alert('사진을 지웠어요', '앨범에 올린 내 사진을 모두 지웠어요.');
+    } catch (error) {
+      setConfirm(null);
+      Alert.alert('사진을 지우지 못했어요', error?.message || '잠시 후 다시 시도해 주세요.');
+    } finally {
+      setDeleting(false);
     }
-    const rooms = await getRooms();
-    await Promise.all(rooms.map((r) => clearLinking(r.id)));
-    setConfirm(null);
-    setStats(await loadStats());
   };
 
   const name = me?.nickname || '나';
@@ -142,8 +154,9 @@ export default function MyInfoScreen({ navigation }) {
       <ConfirmDialog
         visible={confirm !== null}
         title="올린 사진을 모두 삭제할까요?"
-        body="[지워지는 범위, 보관 정책 합의 후]"
-        okLabel="모두 삭제"
+        body={'모든 앨범에 올린 내 사진을 지워요. 되돌릴 수 없어요.\n앨범과 친구 사진은 그대로 남아요. 같은 순간으로 확인한 카드에는 친구 사진만 남고, 아직 확인 중이던 앨범은 사진 고르기로 돌아가요.\n캡처는 지우지 않아요.'}
+        okLabel={deleting ? '지우는 중…' : '모두 삭제'}
+        danger
         onOk={deleteAll}
         onCancel={() => setConfirm(null)}
       />

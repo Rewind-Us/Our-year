@@ -1,28 +1,34 @@
-import * as MediaLibrary from 'expo-media-library/legacy';
-import { useEffect, useMemo, useState } from 'react';
-import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-import { UPLOAD } from '../art/icons';
-import Button from '../components/Button';
+import SketchPill from '../components/SketchPill';
 import Icon from '../components/Icon';
+import { UPLOAD } from '../art/icons';
+import Svg, { Path } from 'react-native-svg';
+import { Asset } from 'expo-asset';
+import * as MediaLibrary from 'expo-media-library/legacy';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useAuth } from '../auth/AuthProvider';
+import Button from '../components/Button';
+import ConfirmDialog from '../components/ConfirmDialog';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
-import SketchPill from '../components/SketchPill';
 import YearbookGallery from '../components/YearbookGallery';
+import YearbookSuggestions from '../components/YearbookSuggestions';
+import { DEMO_MODE } from '../config';
+import { seedYearbookTestBook, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
-import { fillYearbookMonths } from '../photos/yearbookPicking';
+import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
+import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
 import { yearbookPhotos } from '../photos/yearbookPhotos';
-import { myPhoto, recapItems } from '../rooms/linkingView';
+import { loadYearbook, updateYearbook, yearbookKey } from '../photos/yearbookStore';
+import { friendPhoto, myPhoto, partnerConfirmDone, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color, font } from '../theme';
 
-// 07.8 이어북 (각자 버전)
-// 이어북은 두 사람이 같이 보는 게 아니라 각자 하나씩 가져요. 그래서 제목에는 내 이름만 넣어요.
-// 달마다 한 장씩, 열두 달을 이어서 보여 줘요.
-// 1순위: 이 방에서 둘 다 「맞아요」한 순간 / 2순위: 그 달 내 앨범에서 자동으로 고른 사진 / 없으면 빈 달
+// 이어북은 내 사진으로 먼저 만들고, 방에서 공개된 잇기 사진을 달별로 적용할 수 있어요.
 // 내 앨범 사진은 휴대폰 안에서만 고르고 서버로 보내지 않아요.
 const FRAME_MS = 2500;
+const EMPTY_BOOK = blankYearbook();
 const emptyMessages = {
   pending: '이 달의 사진을 고르는 중이에요',
   no_photos: '이 달은 사진이 없어요',
@@ -32,51 +38,105 @@ const emptyMessages = {
 };
 
 export default function YearbookScreen({ navigation, route }) {
-  const { roomId } = route.params ?? {};
-  const { data, now, loaded, myName, friendName } = useLinking(roomId, { poll: true });
+  const { roomId, personalFirst, returnTo, returnKind, offerLinks } = route.params ?? {};
+  const testRoomOpen = DEMO_MODE && roomId === YEARBOOK_TEST_ROOM;
+  const [scenario, setScenario] = useState('matched');
+  const [revokedMonth, setRevokedMonth] = useState(null);
+  const linking = useLinking(testRoomOpen ? null : roomId, { poll: true, tickMs: 1000 });
+  const { now, loaded, myName, friendName } = linking;
+  const { session, me } = useAuth();
   const { loadScorer, loadPersonDetector, modelView } = useYearbookScorer();
+  const rankMonthPhotos = useCallback(async (photos, isCancelled) => {
+    const score = await loadScorer().catch(() => null);
+    if (!score || isCancelled()) return [];
+    const detectPerson = loadPersonDetector ? await loadPersonDetector().catch(() => null) : null;
+    const result = await pickYearbookPhoto(photos, score, isCancelled, undefined, {
+      detectPerson, rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
+    });
+    return result?.candidates ?? [];
+  }, [loadScorer, loadPersonDetector]);
   const year = new Date().getFullYear();
+  const fixture = useMemo(() => testRoomOpen ? yearbookTestRoom(year, [
+    [
+      require('../../assets/yearbook/test-room/04-bus-window-portrait.jpg'),
+      require('../../assets/yearbook/test-room/05-last-coffee-square.jpg'),
+      require('../../assets/yearbook/test-room/06-two-mugs-wide.jpg'),
+    ],
+    [
+      require('../../assets/yearbook/test-room/13-tangerine-square.jpg'),
+      require('../../assets/yearbook/test-room/17-winter-lights-wide.jpg'),
+      require('../../assets/yearbook/test-room/18-first-snow-portrait.jpg'),
+    ],
+  ].map((photos) => photos.map((photo) => Asset.fromModule(photo).uri)), { scenario, revokedMonth })
+    : null, [testRoomOpen, year, scenario, revokedMonth]);
+  const data = fixture?.data ?? linking.data;
+  const name = fixture ? 'KAN-87 테스트 방' : roomId ? myName : me?.nickname || myName;
+  const storageRoomId = fixture && scenario !== 'matched' ? `${roomId}-${scenario}` : roomId;
+  const storeKey = yearbookKey(fixture ? 'kan-87-local-test' : session?.user.id ?? 'demo', year, storageRoomId);
   const [album, setAlbum] = useState({});
+  const [savedBook, setSavedBook] = useState(null);
+  const [photoIndex, setPhotoIndex] = useState(() => new Map());
+  const [bookReady, setBookReady] = useState(false);
+  const [editMonth, setEditMonth] = useState(null);
+  const [showSuggestions, setShowSuggestions] = useState(Boolean(offerLinks));
+  const [askReset, setAskReset] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const [savingBook, setSavingBook] = useState(false);
+  const writing = useRef(false);
   const [emptyStatus, setEmptyStatus] = useState('pending');
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(testRoomOpen);
   const [scan, setScan] = useState(0);
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [limited, setLimited] = useState(false);
   const [selection, setSelection] = useState(null);
   const [photosDone, setPhotosDone] = useState(0);
+  const [yearPhotoCount, setYearPhotoCount] = useState(null);
   const opensGallery = route.params?.pickFromLibrary && Platform.OS === 'ios' && !yearbookPhotos;
   const [picking, setPicking] = useState(Boolean(opensGallery));
   const [pickerError, setPickerError] = useState('');
-
-  const linked = useMemo(() => {
-    const months = {};
-    for (const moment of data ? recapItems(data, now) : []) {
-      const capturedAt = myPhoto(moment).captured_at;
-      if (!capturedAt) continue;
-      const date = new Date(capturedAt);
-      if (date.getFullYear() !== year) continue;
-      const month = date.getMonth() + 1;
-      if (!months[month]) months[month] = moment;
-    }
-    return months;
-  }, [data, now, year]);
-  const confirmedKey = Object.keys(linked).join(',');
+  const links = useMemo(() => approvedYearbookLinks(data ? recapItems(data, now) : [], year, myPhoto, friendPhoto), [data, now, year]);
+  const linksRef = useRef(links);
+  useEffect(() => { linksRef.current = links; }, [links]);
+  const linksKey = Object.keys(links.byId).sort().join(',');
+  const linksKnown = !roomId || Boolean(data);
+  const book = savedBook?.key === storeKey ? savedBook.book : EMPTY_BOOK;
+  const proposals = yearbookProposals(book, links);
+  const pages = useMemo(() => Object.fromEntries(YEARBOOK_MONTHS.map((month) => [
+    month, resolveYearbookPage(month, book.months[month], links, photoIndex),
+  ])), [book, links, photoIndex]);
 
   useEffect(() => {
     if (!loaded || picking) return undefined;
     let alive = true;
-    const confirmedMonths = new Set(confirmedKey ? confirmedKey.split(',').map(Number) : []);
     setAlbum({});
     setPhotosDone(0);
+    setYearPhotoCount(null);
     setEmptyStatus('pending');
     setLimited(false);
+    setBookReady(false);
     setIndex(0);
     (async () => {
-      if (confirmedMonths.size === 12) return;
       try {
-        let months = selection?.months;
-        if (!months) {
+        if (fixture) {
+          const persisted = await updateYearbook(storeKey, (current) => {
+            return alive ? seedYearbookTestBook(current, fixture, linksRef.current) : current;
+          });
+          if (alive) {
+            setPhotoIndex(fixture.sources);
+            setEmptyStatus('no_photos');
+            setSavedBook({ key: storeKey, book: persisted });
+            setIndex(revokedMonth ?? fixture.months[0]);
+          }
+          return;
+        }
+        const existing = await loadYearbook(storeKey);
+        if (!alive) return;
+        const approval = linksRef.current;
+        let library = [];
+        let fullAccess = false;
+        let mayReadPhotos = true;
+        {
           let perm = await MediaLibrary.getPermissionsAsync(false, ['photo']);
           if (!alive) return;
           if (!perm.granted && perm.canAskAgain && Platform.OS !== 'web') {
@@ -86,31 +146,63 @@ export default function YearbookScreen({ navigation, route }) {
           if (!perm.granted) {
             setCanAskAgain(perm.canAskAgain && Platform.OS !== 'web');
             setEmptyStatus('no_permission');
-            return;
+            mayReadPhotos = false;
           }
+          fullAccess = perm.granted && perm.accessPrivileges !== 'limited';
           setLimited(perm.accessPrivileges === 'limited');
-          months = await loadYear(year, Infinity, () => !alive);
+          library = mayReadPhotos ? await loadYear(year, Infinity, () => !alive) : [];
         }
         if (!alive) return;
+        const months = selection?.months ?? library;
+        const byId = new Map(library.flatMap(({ photos }) => photos.map((photo) => [photo.id, photo])));
+        setPhotoIndex(byId);
+        if (mayReadPhotos) setYearPhotoCount(byId.size);
+        const policy = { fullAccess, linksKnown };
+        const base = reconcileYearbook(existing ?? EMPTY_BOOK, byId, approval, policy);
+        setSavedBook({ key: storeKey, book: base });
         const photosByMonth = new Map(months.map(({ month, photos }) => [month, photos]));
-        await fillYearbookMonths({
+        const confirmedMonths = new Set(YEARBOOK_MONTHS.filter((month) => {
+          const entry = base.months[month];
+          if (selection && entry?.source === 'auto' && photosByMonth.has(month)) return false;
+          return Boolean(entry);
+        }));
+        const newPages = {};
+        if (mayReadPhotos) await fillYearbookMonths({
           confirmedMonths,
           loadMonth: async (month) => photosByMonth.get(month) ?? [],
           loadScorer,
           loadPersonDetector,
           pickFallback: pickForMonth,
-          onMonth: (month, result) => setAlbum((previous) => ({ ...previous, [month]: result })),
+          rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
+          onMonth: (month, result) => {
+            setAlbum((previous) => ({ ...previous, [month]: result }));
+            if (result.photo) newPages[month] = albumPage(result.photo, 'auto', result.candidates);
+          },
           onPhotoDone: selection ? () => setPhotosDone((count) => count + 1) : undefined,
           isCancelled: () => !alive,
         });
+        if (alive) {
+          const persisted = await updateYearbook(storeKey, (current) => {
+            if (!alive) return current;
+            const hydrated = current.updatedAt ? reconcileYearbook(current, byId, approval, policy) : base;
+            return mergeYearbookRecommendations(hydrated, base, newPages, Boolean(selection));
+          });
+          if (alive) setSavedBook({ key: storeKey, book: persisted });
+        }
       } catch {
-        if (alive) setEmptyStatus('unavailable');
+        if (alive) {
+          setEmptyStatus('unavailable');
+          setSaveMessage('이어북을 읽거나 저장하지 못했어요. 다시 열어 주세요.');
+        }
+      } finally {
+        if (alive) setBookReady(true);
       }
     })();
     return () => {
       alive = false;
     };
-  }, [loaded, confirmedKey, roomId, scan, year, loadScorer, loadPersonDetector, selection, picking]);
+  }, [loaded, linksKey, linksKnown, personalFirst, scan, storeKey, year, loadScorer, loadPersonDetector,
+    selection, picking, fixture, revokedMonth]);
 
   useEffect(() => {
     if (emptyStatus !== 'no_permission' || canAskAgain || Platform.OS === 'web') return undefined;
@@ -125,25 +217,26 @@ export default function YearbookScreen({ navigation, route }) {
 
   const frames = useMemo(() => {
     const list = [{ kind: 'intro' }];
-    for (let month = 1; month <= 12; month += 1) {
-      const l = linked[month];
+    for (const month of YEARBOOK_MONTHS) {
+      const page = pages[month];
       const a = album[month]?.photo;
-      if (l) list.push({ kind: 'photo', month, uri: myPhoto(l).preview_url, date: new Date(myPhoto(l).captured_at), linked: true });
-      else if (a) list.push({ kind: 'photo', month, uri: a.uri, date: new Date(a.creationTime), linked: false });
-      else list.push({ kind: 'empty', month, status: album[month]?.status ?? emptyStatus });
+      if (page.uri) list.push({ kind: 'photo', ...page, date: new Date(page.date), linked: page.source === 'linked' });
+      else if (a && !bookReady) list.push({ kind: 'photo', month, uri: a.uri, date: new Date(a.creationTime), linked: false });
+      else list.push({ kind: 'empty', month, status: album[month]?.status ?? (bookReady && emptyStatus === 'pending' ? 'no_photos' : emptyStatus) });
     }
     return list;
-  }, [linked, album, emptyStatus]);
+  }, [pages, album, emptyStatus, bookReady]);
 
   const nextPending = frames[(index + 1) % frames.length].status === 'pending';
+  const hasPendingMonths = frames.some((frame) => frame.status === 'pending');
+  const holdFrame = !bookReady;
   useEffect(() => {
-    if (paused || nextPending) return undefined;
+    if (paused || nextPending || holdFrame) return undefined;
     const timer = setTimeout(() => setIndex((i) => (i + 1) % frames.length), FRAME_MS);
     return () => clearTimeout(timer);
-  }, [index, paused, nextPending, frames.length]);
+  }, [index, paused, nextPending, frames.length, holdFrame]);
 
   const f = frames[index];
-
   const confirmPhotos = (result) => {
     const months = groupYearPhotos(result.photos, year);
     const yearCount = months.reduce((total, month) => total + month.photos.length, 0);
@@ -169,13 +262,42 @@ export default function YearbookScreen({ navigation, route }) {
     }
   };
 
+  const changeBook = async (edit) => {
+    if (writing.current) return false;
+    writing.current = true;
+    setSavingBook(true);
+    setSaveMessage('');
+    try {
+      const persisted = await updateYearbook(storeKey, edit);
+      setSavedBook({ key: storeKey, book: persisted });
+      return true;
+    } catch {
+      setSaveMessage('이어북을 저장하지 못했어요. 다시 시도해 주세요.');
+      return false;
+    } finally {
+      writing.current = false;
+      setSavingBook(false);
+    }
+  };
+
+  const returnToRoom = () => {
+    if (returnTo) navigation.popTo(returnTo, { roomId, ...(returnKind ? { kind: returnKind } : {}) });
+    else if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Home');
+  };
+  const selectedMonth = f.month;
+  const ownEntry = book.months[selectedMonth];
+  const canEditPage = bookReady && selectedMonth && !savingBook;
+  const linkedCount = Object.values(pages).filter((page) => page.source === 'linked').length;
+  const recapReady = data ? partnerConfirmDone(data, now) : false;
+
   return (
     <Screen
       backgroundColor="#FFFFFF"
-      onBack={navigation.canGoBack() ? navigation.goBack : undefined}
+      onBack={navigation.canGoBack() || returnTo ? returnToRoom : undefined}
       eyebrow={`${year} 이어북`}
-      title={`${myName}의 올해`}
-      footer={roomId ? (
+      title={`${name}의 올해`}
+      footer={roomId && !fixture ? (
         <>
           <Button onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook' })}>
             <View style={styles.shareRow}>
@@ -183,22 +305,87 @@ export default function YearbookScreen({ navigation, route }) {
               <Text style={styles.shareLabel}>공유하기</Text>
             </View>
           </Button>
-          <Button label="앨범으로" variant="secondary" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })} />
+          {returnTo
+            ? <Button label="방으로 돌아가기" variant="secondary" onPress={returnToRoom} />
+            : <Button label="앨범으로" variant="secondary" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })} />}
         </>
       ) : null}
     >
       {modelView}
+      {fixture && bookReady ? (
+        <View style={styles.offer}>
+          <Text style={styles.offerTitle}>테스트 상황</Text>
+          <View style={styles.editActions}>
+            {YEARBOOK_TEST_SCENARIOS.map(({ id, label }) => (
+              <Button key={id} label={label} variant={scenario === id ? 'primary' : 'secondary'}
+                disabled={savingBook}
+                onPress={() => {
+                  setShowSuggestions(false);
+                  setRevokedMonth(null);
+                  setScenario(id);
+                }} />
+            ))}
+          </View>
+          <Text accessibilityLiveRegion="polite" style={styles.loading}>
+            {revokedMonth ? `${revokedMonth}월 친구 사진의 공개를 취소한 상태예요.`
+              : scenario === 'waiting' ? '친구가 사진을 아직 제출하지 않았어요.'
+                : scenario === 'empty' ? '분석 결과가 0건이에요.' : '두 달의 잇기 결과가 있어요.'}
+          </Text>
+          <View style={styles.editActions}>
+            {fixture.months.map((month) => (
+              <Button key={month} label={`${month}월 보기`} variant="secondary" onPress={() => {
+                setPaused(true);
+                setIndex(month);
+              }} />
+            ))}
+          </View>
+        </View>
+      ) : null}
       {picking && !yearbookPhotos ? (
         <YearbookGallery year={year} onConfirm={confirmPhotos} onCancel={() => {
           if (opensGallery && !selection && navigation.canGoBack()) navigation.goBack();
           else setPicking(false);
         }} />
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="다음 장면" onPress={() => setIndex((index + 1) % frames.length)} style={styles.frame}>
+      {editMonth ? (
+        <YearbookGallery year={year} month={editMonth}
+          candidates={book.months[editMonth]?.candidates ?? book.months[editMonth]?.previous?.candidates}
+          rankPhotos={rankMonthPhotos}
+          onCancel={() => setEditMonth(null)} onConfirm={async ({ photos: [photo], recommendations }) => {
+            if (!photo) return;
+            const saved = await changeBook((current) => ({
+              ...current,
+              months: { ...current.months, [editMonth]: albumPage(photo, 'manual', recommendations) },
+              dismissed: links.byMonth[editMonth] ? { ...current.dismissed, [editMonth]: links.byMonth[editMonth].id } : current.dismissed,
+            }));
+            if (saved) {
+              setPhotoIndex((previous) => new Map(previous).set(photo.id, photo));
+              setEditMonth(null);
+              setIndex(editMonth);
+            }
+          }} />
+      ) : null}
+      {showSuggestions && bookReady && proposals.length ? (
+        <YearbookSuggestions proposals={proposals} pages={pages} friendName={friendName} busy={savingBook}
+          onClose={() => setShowSuggestions(false)} onApply={async (chosen) => {
+            if (await changeBook((current) => applyYearbookProposals(current,
+              proposals.filter((pair) => linksRef.current.byId[pair.id]), chosen))) setShowSuggestions(false);
+          }} />
+      ) : null}
+      {bookReady && proposals.length > 0 ? (
+        <View style={styles.offer}>
+          <Text style={styles.offerTitle}>{friendName}님과 함께한 달이 {proposals.length}개 있어요.</Text>
+          <Button label="이어북에 넣을 달 고르기" variant="secondary" onPress={() => setShowSuggestions(true)} />
+        </View>
+      ) : !fixture && roomId && personalFirst && (data?.status === 'reviewing' || recapReady) ? (
+        <Button label="친구와 찾은 순간 보기" variant="text"
+          onPress={() => navigation.navigate(recapReady ? 'Recap' : 'Approve', { roomId })} />
+      ) : null}
+      <Pressable accessibilityRole="button" accessibilityLabel="다음 장면" disabled={holdFrame} onPress={() => setIndex((index + 1) % frames.length)} style={styles.frame}>
         {f.kind === 'intro' ? (
           <View style={styles.intro}>
             <Text style={styles.introYear}>{year}</Text>
-            <Text style={styles.introTitle}>{myName}</Text>
+            <Text style={styles.introTitle}>{name}</Text>
             <Text style={styles.introSub}>열두 달, 열두 장</Text>
           </View>
         ) : f.kind === 'empty' ? (
@@ -208,9 +395,14 @@ export default function YearbookScreen({ navigation, route }) {
           </View>
         ) : (
           <>
-            <PhotoBox uri={f.uri} radius={0} style={StyleSheet.absoluteFill} />
+            {f.friendUri ? (
+              <View style={styles.pair}>
+                <PhotoBox uri={f.uri} radius={0} style={styles.pairPhoto} />
+                <PhotoBox uri={f.friendUri} radius={0} style={styles.pairPhoto} />
+              </View>
+            ) : <PhotoBox uri={f.uri} radius={0} style={StyleSheet.absoluteFill} />}
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>{f.month}월{f.linked ? `, ${friendName}님과` : ''}</Text>
+              <Text style={styles.badgeText}>{f.month}월{f.linked ? `, ${friendName}님과` : f.source === 'manual' ? ', 직접 고른 사진' : ''}</Text>
             </View>
             <View style={styles.caption}>
               <Text style={styles.captionText}>{f.month}월 {f.date.getDate()}일</Text>
@@ -223,6 +415,7 @@ export default function YearbookScreen({ navigation, route }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={paused ? '재생' : '일시정지'}
+          disabled={holdFrame}
           onPress={() => setPaused((p) => !p)}
           style={styles.play}
         >
@@ -241,9 +434,31 @@ export default function YearbookScreen({ navigation, route }) {
           ))}
         </View>
       </View>
-      {frames.some((frame) => frame.status === 'pending')
-        ? <Text accessibilityLiveRegion="polite" style={styles.loading}>올해 사진을 월별로 고르는 중 · {Object.keys(album).length + Object.keys(linked).length}/12개월</Text>
+      {canEditPage ? (
+        <View style={styles.editActions}>
+          {!fixture ? <Button label={`${selectedMonth}월 사진 바꾸기`} variant="text" onPress={() => {
+            setPaused(true);
+            setEditMonth(selectedMonth);
+          }} /> : null}
+          {fixture && ownEntry?.source === 'linked' ? (
+            <Button label="친구 공개 철회 (시연)" variant="secondary" onPress={() => setRevokedMonth(selectedMonth)} />
+          ) : null}
+          {ownEntry?.source === 'linked' ? (
+            <Button label="원래대로" variant="text" onPress={async () => {
+              if (await changeBook((current) => undoYearbookLink(current, selectedMonth)) && !ownEntry.previous) setScan((value) => value + 1);
+            }} />
+          ) : null}
+        </View>
+      ) : null}
+      {hasPendingMonths
+        ? <Text accessibilityLiveRegion="polite" style={styles.loading}>
+          {!selection && yearPhotoCount === null ? '올해 사진 전체를 불러오는 중이에요.'
+            : `월별 대표사진을 고르는 중이에요 (${frames.slice(1).filter((frame) => frame.status !== 'pending').length}/12개월).`}
+        </Text>
         : null}
+      {!selection && yearPhotoCount !== null ? (
+        <Text style={styles.loading}>올해 사진 {yearPhotoCount}장 불러왔어요.</Text>
+      ) : null}
       {selection ? (
         <Text accessibilityLiveRegion="polite" style={styles.loading}>
           선택 {selection.selectedCount}장, 올해 사진 {selection.yearCount}장
@@ -252,11 +467,11 @@ export default function YearbookScreen({ navigation, route }) {
         </Text>
       ) : null}
       {limited ? <Text style={styles.loading}>허용한 사진으로 골라요. 올해 사진 전체를 보려면 설정에서 전체 접근을 허용해 주세요.</Text> : null}
-      {Platform.OS === 'ios' && loaded && Object.keys(linked).length < 12 && emptyStatus !== 'no_permission' ? (
+      {!fixture && Platform.OS === 'ios' && loaded && linkedCount < 12 && emptyStatus !== 'no_permission' ? (
         <>
-          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={choosePhotos} disabled={picking} style={styles.pick} />
+          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={choosePhotos} disabled={picking} />
           {selection ? (
-            <Button label="올해 사진 전체에서 고르기" variant="text" onPress={() => {
+            <Button label="올해 사진 전체로 만들기" variant="secondary" onPress={() => {
               setSelection(null);
               setPickerError('');
             }} />
@@ -268,13 +483,24 @@ export default function YearbookScreen({ navigation, route }) {
         <Button
           label={canAskAgain ? '사진 접근 허용' : '설정에서 사진 접근 허용'}
           variant="secondary"
-          style={styles.pick}
           onPress={() => canAskAgain ? setScan((value) => value + 1) : Linking.openSettings().catch(() => {})}
         />
       ) : null}
       {Object.values(album).some((result) => result.status === 'fallback')
         ? <Text style={styles.loading}>이 환경에서는 촬영일을 기준으로 사진을 골랐어요.</Text>
         : null}
+      {bookReady && Object.keys(book.months).length > 0 ? (
+        <Button label="처음부터 다시 고르기" variant="text" disabled={savingBook} onPress={() => setAskReset(true)} />
+      ) : null}
+      {saveMessage ? <Text accessibilityLiveRegion="polite" style={styles.loading}>{saveMessage}</Text> : null}
+      <ConfirmDialog visible={askReset} title="이어북을 다시 고를까요?" body="이 이어북의 달별 선택을 비우고 올해 사진으로 다시 골라요."
+        okLabel="다시 고르기" onCancel={() => setAskReset(false)} onOk={async () => {
+          setAskReset(false);
+          if (await changeBook(() => blankYearbook())) {
+            if (fixture) setRevokedMonth(null);
+            setScan((value) => value + 1);
+          }
+        }} />
     </Screen>
   );
 }
@@ -299,4 +525,10 @@ const styles = StyleSheet.create({
   segFill: { height: 4, backgroundColor: color.text },
   pick: { marginTop: 18 },
   loading: { marginTop: 12, padding: 8, borderRadius: 6, backgroundColor: '#F2F2F2', textAlign: 'center', fontSize: 13, fontWeight: '500', color: '#595959' },
+  playText: { color: color.onPrimary, fontSize: 13, fontWeight: '900' },
+  offer: { borderWidth: 1, borderColor: color.line, borderRadius: 16, padding: 12, gap: 8, marginTop: 12, backgroundColor: color.background },
+  offerTitle: { fontSize: 14, color: color.ink, fontWeight: '700' },
+  pair: { ...StyleSheet.absoluteFill, flexDirection: 'row', gap: 3, backgroundColor: color.background },
+  pairPhoto: { flex: 1 },
+  editActions: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 4 },
 });

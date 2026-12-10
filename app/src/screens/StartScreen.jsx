@@ -6,6 +6,7 @@ import AppleButton from '../components/AppleButton';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
 import { DEMO_MODE } from '../config';
+import { YEARBOOK_TEST_ROOM } from '../dev/yearbookTestRoom';
 import { color, font } from '../theme';
 
 // 01 시작 화면
@@ -34,6 +35,8 @@ export default function StartScreen({ navigation }) {
       footer={
         <>
           {DEMO_MODE ? <Button label="이어북 만들기" onPress={() => navigation.navigate('Yearbook', { pickFromLibrary: true })} /> : null}
+          {DEMO_MODE ? <Button label="KAN-87 테스트 방" variant="secondary"
+            onPress={() => navigation.navigate('Yearbook', { roomId: YEARBOOK_TEST_ROOM })} /> : null}
           <Text style={styles.loginRow}>
             이미 계정이 있나요?{' '}
             <Text accessibilityRole="link" style={styles.loginLink} onPress={() => navigation.navigate('Login')}>

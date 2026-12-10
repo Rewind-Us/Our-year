@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
@@ -53,7 +53,12 @@ class Settings(BaseSettings):
     shot_max_edge: int = Field(default=2560, ge=0, le=10000)
     # 한 사용자가 보관할 수 있는 캡처 수. 같은 캡처를 다시 보내는 요청은 세지 않아요.
     shot_upload_limit: int = Field(default=2000, ge=1)
+    # 캡처 분석 방법(KAN-60).
+    #   mock:  이미지 바이트로 고르는 가상 결과. 모델 없이 돌아요.
+    #   model: 캡처 모델 final-ens-v1. 분석 워커에서 써요. requirements-model.txt와 SHOT_MODEL_DIR이 필요해요.
     shot_analyzer: Literal["mock", "model"] = "mock"
+    # 캡처 모델 파일을 둔 폴더. scripts/download_shot_model.py가 채워요.
+    shot_model_dir: Path | None = None
     # 모델이 캡처를 숨기는 기준. 점수가 기준과 같아도 숨겨요(KAN-57).
     shot_hide_threshold: float = Field(default=0.38, ge=0, le=1)
 
@@ -70,8 +75,14 @@ class Settings(BaseSettings):
     linking_device: str = "cpu"
     # 모델이 쓸 CPU 스레드 수. 0이면 torch 기본값(코어 수)이에요.
     linking_threads: int = Field(default=0, ge=0, le=256)
-    # Hugging Face 토큰. 모델 저장소가 공개라 지금은 비워 둬도 돼요.
+    # Hugging Face 토큰. 잇기 모델은 공개라 비워 둬도 돼요. 캡처 모델(비공개)을 받을 때 필요해요.
     hf_token: SecretStr | None = None
+
+    @field_validator("shot_model_dir", mode="before")
+    @classmethod
+    def _empty_dir_is_none(cls, value):
+        # .env의 "SHOT_MODEL_DIR="(빈 값)이 현재 폴더로 읽히지 않게 해요.
+        return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def _model_only_in_worker(self):
