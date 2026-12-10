@@ -7,6 +7,7 @@ import BootScreen from '../screens/BootScreen';
 import DevMenuScreen from '../screens/DevMenuScreen';
 import PlaceholderScreen from '../screens/PlaceholderScreen';
 import { parseInviteCode } from '../invite/pendingInvite';
+import { usePushNavigation } from '../push/usePushNavigation';
 import { navigationRef } from './navigationRef';
 import { routes } from './routes';
 
@@ -50,6 +51,9 @@ export default function RootNavigator() {
     open();
     return undefined;
   }, [url, ready]);
+
+  // 알림을 누르면 그 방 화면으로 가요. 동의, 프로필을 마친 뒤에만 열어요.
+  usePushNavigation(status === 'signedIn' && entryRoute === 'Home');
 
   if (!ready) return <BootScreen />;
 
