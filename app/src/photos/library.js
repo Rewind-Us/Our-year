@@ -18,7 +18,7 @@ async function loadPhotos(createdAfter, createdBefore, maxPages, isCancelled = (
     });
     assets.push(...page.assets);
     if (!page.hasNextPage || assets.length >= limit || i + 1 >= maxPages) break;
-    // An incomplete scan cannot certify that a saved asset was deleted.
+    // 부분 결과만으로 기기에 저장된 이어북 사진의 삭제 여부를 판단하지 않아요.
     if (!page.endCursor || cursors.has(page.endCursor)) throw new Error('Incomplete photo library scan');
     cursors.add(page.endCursor);
     after = page.endCursor;
@@ -32,6 +32,13 @@ export async function loadYear(year, maxPages = 6, isCancelled, limit = Infinity
   const createdBefore = new Date(year + 1, 0, 1).getTime();
   const assets = await loadPhotos(createdAfter - 1, createdBefore, maxPages, isCancelled, limit);
   return groupYearPhotos(assets, year);
+}
+
+export async function loadMonth(year, month, isCancelled) {
+  const start = new Date(year, month - 1, 1).getTime();
+  const next = new Date(year, month, 1).getTime();
+  return (await loadPhotos(start - 1, next, Infinity, isCancelled))
+    .filter(({ creationTime }) => creationTime >= start && creationTime < next);
 }
 
 export function groupYearPhotos(assets, year) {

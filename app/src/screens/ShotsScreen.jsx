@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, SvgXml } from 'react-native-svg';
+import { getBucket as getServerBucket } from '../api/bucket';
 import { getAllShots, getShotCategories } from '../api/shots';
 import { listHiddenShots } from '../api/shotsHidden';
 import { RINGS, SHOTS_BOX } from '../art/drawings';
@@ -34,10 +35,12 @@ function useScreenshotCount() {
 }
 
 async function readDashboard(options) {
-  const [catalog, shots, hidden] = await Promise.all([
+  const [catalog, shots, hidden, bucket] = await Promise.all([
     getShotCategories(options),
     getAllShots({}, options),
     getAllShots({ hidden_only: true }, options),
+    // 버킷리스트를 못 불러와도 캡처 화면은 보여 줘요.
+    getServerBucket(options).catch(() => null),
   ]);
   const counts = new Map();
   for (const shot of shots) {
@@ -50,6 +53,7 @@ async function readDashboard(options) {
     hiddenCount: hidden.length,
     pendingCount: shots.filter((shot) => shot.status === 'queued' || shot.status === 'analyzing').length,
     visibleCount: shots.length,
+    bucketCount: bucket ? bucket.items.length : null,
   };
 }
 
@@ -101,6 +105,19 @@ function Heading({ total, onReview }) {
         ) : null}
       </View>
     </>
+  );
+}
+
+function BucketCard({ count, navigation }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Bucket')} style={styles.bucket}>
+      <SketchBorder corner={24} />
+      <View style={styles.bucketText}>
+        <Text style={styles.bucketTitle}>{year + 1} 버킷리스트</Text>
+        <Text style={styles.bucketSub}>다시 해 보고 싶은 것 {count}개</Text>
+      </View>
+      <Icon paths={ARROW} size={24} strokeWidth={2.4} />
+    </Pressable>
   );
 }
 
@@ -171,14 +188,6 @@ function RealShots({ navigation }) {
     }
   };
 
-  const openHidden = () => {
-    if (navigation.getState().routeNames.includes(HIDDEN_SHOTS_ROUTE)) {
-      navigation.navigate(HIDDEN_SHOTS_ROUTE);
-    } else {
-      setNotice('숨긴 캡처 화면은 준비 중이에요.');
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Snow />
@@ -195,7 +204,7 @@ function RealShots({ navigation }) {
           <Button label="전체 캡처 보기" variant="text" onPress={() => navigation.navigate('ShotCategory')} />
         ) : null}
         {data?.hiddenCount ? (
-          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={openHidden} />
+          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE)} />
         ) : null}
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
@@ -205,6 +214,7 @@ function RealShots({ navigation }) {
         {!data && !error ? <Text style={styles.heroLabel}>불러오는 중이에요.</Text> : null}
         {error ? <Button label="다시 불러오기" variant="text" onPress={reload} /> : null}
         <CategoryGrid categories={data?.categories ?? []} navigation={navigation} />
+        {data && data.bucketCount !== null ? <BucketCard count={data.bucketCount} navigation={navigation} /> : null}
       </ScrollView>
       <TabBar navigation={navigation} current="Shots" />
       <ConfirmDialog
@@ -246,14 +256,7 @@ function DemoShots({ navigation }) {
           <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
         </View>
         <CategoryGrid categories={categories} navigation={navigation} />
-        <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Bucket')} style={styles.bucket}>
-          <SketchBorder corner={24} />
-          <View style={styles.bucketText}>
-            <Text style={styles.bucketTitle}>{year + 1} 버킷리스트</Text>
-            <Text style={styles.bucketSub}>다시 해 보고 싶은 것 {bucketCount}개</Text>
-          </View>
-          <Icon paths={ARROW} size={24} strokeWidth={2.4} />
-        </Pressable>
+        <BucketCard count={bucketCount} navigation={navigation} />
       </ScrollView>
       <TabBar navigation={navigation} current="Shots" />
     </SafeAreaView>

@@ -153,9 +153,9 @@ def test_failed_analysis_retry_preserves_user_edits(
 
 def test_model_selection_fails_with_clear_code(client, wookyung, worker_settings, storage, db_sessionmaker):
     shot_id = upload_id(client, wookyung)
-    settings = worker_settings.model_copy(update={"shot_analyzer": "model"})
+    settings = worker_settings.model_copy(update={"shot_analyzer": "model", "shot_model_dir": None})
     assert worker.run_once(db_sessionmaker, settings, storage=storage)
-    assert capture(client, wookyung, shot_id)["error_code"] == "shot_model_not_implemented"
+    assert capture(client, wookyung, shot_id)["error_code"] == "shot_model_not_configured"
 
 
 @pytest.mark.parametrize("state", ["queued", "processing"])

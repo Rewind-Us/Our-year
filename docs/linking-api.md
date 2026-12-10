@@ -91,6 +91,7 @@
 | `GET /rooms/{room_id}/recap` | 없음 | 회고 |
 | `GET /rooms/{room_id}/photos/{photo_id}/preview` | 없음 | 미리보기 이미지 |
 | `POST /rooms/{room_id}/leave` | 없음 | `room_id`, `closed`(KAN-48, 12/10 규칙 변경) |
+| `DELETE /me/photos` | 없음 | `deleted_photos`, `rooms`(KAN-52, 내 사진만 지우고 앨범에 남음) |
 | `DELETE /me` | `apple_authorization_code`(Apple 가입자만, 선택) | `deleted`, `closed_rooms`, `apple_revoke`(KAN-48) |
 | `POST /me/push-tokens` | `token`, `platform` | `token`, `platform`, `registered`(KAN-48) |
 | `DELETE /me/push-tokens` | `token` | `token`, `platform`, `registered: false`(KAN-48) |
@@ -273,6 +274,12 @@
 - **분석이 시작된 뒤** 나갔으면, 두 사람이 모두 「맞아요」한 회고 카드만 남기고(남은 사람 사진만, `photos`에 내 사진만 있음) 끝나지 않은 후보와 분석 작업은 지워요. 방 상태는 `recap_ready`(남은 카드 있음) 또는 `no_candidates`이고, 방 응답의 **`partner_left`가 `true`** 예요. 이 방은 보기만 할 수 있어요. 사진 올리기, 제출, 공개·확인 답, 다시 분석, 다시 고르기는 409 `partner_left`이고, 새 사람도 들어올 수 없어요(409 `room_full`).
 - 방장이 나가면 남은 사람이 방장이 돼요(초대 미리보기의 `owner_nickname`).
 - 410 `room_closed`는 12/10 전에 닫힌 방에만 남아 있어요. 앱은 404와 같이 "이 방은 더 이상 볼 수 없어요"로 보고 목록에서 빼요.
+
+- `DELETE /me/photos` → 200 `{"deleted_photos": 12, "rooms": 2}`. 내 정보 「올린 사진 모두 삭제」예요(KAN-52, 12/10 대흠 결정). **내가 모든 앨범에 올린 사진(Storage 포함), 제출, 분석 동의만 지우고 나는 앨범에 그대로 남아요.** 친구 사진과 제출은 그대로이고, 친구에게 푸시는 안 가요. 캡처(저장만 했던 올해)는 지우지 않아요.
+  - 두 사람이 모두 「맞아요」한 이번 회차 회고 카드는 친구 사진만으로 남고 방은 `recap_ready`예요.
+  - 남는 카드가 없으면 끝나지 않은 후보와 분석 작업을 지우고 방이 `awaiting_submission`(사진 고르기)으로 돌아가요. 분석이 시작된 뒤였으면 `round`가 1 늘어요(다시 고르기와 같아요). 친구의 기존 제출로 다시 분석할 수 있어요.
+  - 친구가 이미 나간 방(`partner_left: true`)은 보기만 할 수 있어서 `no_candidates`가 돼요.
+  - 파일을 못 지우면 503 `storage_unavailable`이고 아무것도 안 지워져요. 다시 부르면 지울 게 없어 `{"deleted_photos": 0, "rooms": 0}`이에요.
 
 - `DELETE /me` → 200 `{"deleted": true, "closed_rooms": 1, "apple_revoke": "revoked"}`. 내가 들어간 방마다 위처럼 나가고(`closed_rooms`는 나간 방 수), 닉네임, 약관 동의 기록, 푸시 토큰, Supabase 로그인 계정을 지워요. 친구에게는 `friend_left` 푸시가 가요.
 - Apple로 가입한 사람은 앱이 삭제 직전에 Apple 로그인을 한 번 더 해서 받은 `authorizationCode`를 `{"apple_authorization_code": "..."}`로 보내요. 서버가 Apple 로그인 연결을 끊어요(애플 심사 기준). `apple_revoke`는 `revoked`, `not_apple_user`, `no_code`, `not_configured`, `failed` 중 하나이고, Apple이 실패해도 계정은 지워져요.

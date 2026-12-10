@@ -66,6 +66,8 @@ export default function EmptyScreen({ navigation, route }) {
       footer={
         <View style={styles.actions}>
           <FormMessage>{message}</FormMessage>
+          <Button label="내 사진으로 이어북 만들기" variant="secondary" disabled={busy || !roomId}
+            onPress={() => navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Empty', returnKind: kind })} />
           <View style={styles.row}>
             <Button label="앨범으로" variant="outline" onPress={home} disabled={busy} style={styles.half} />
             <Button
