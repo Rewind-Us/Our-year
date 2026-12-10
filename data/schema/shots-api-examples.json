@@ -57,6 +57,7 @@
     "category_version": 1,
     "p_skip": null,
     "model_hidden": false,
+    "title_candidates": [],
     "user_title": null,
     "user_activity": null,
     "user_restored": false,
@@ -83,6 +84,11 @@
         "category_version": 1,
         "p_skip": 0.38,
         "model_hidden": true,
+        "title_candidates": [
+          "별빛 빵집",
+          "소금빵",
+          "성수동 빵집 지도"
+        ],
         "user_title": null,
         "user_activity": null,
         "user_restored": false,
@@ -109,6 +115,9 @@
     "category_version": 1,
     "p_skip": 0.38,
     "model_hidden": true,
+    "title_candidates": [
+      "별빛 빵집"
+    ],
     "user_title": "주말 빵집 나들이",
     "user_activity": "신메뉴 먹어 보기",
     "user_restored": true,
@@ -132,6 +141,9 @@
     "category_version": 1,
     "p_skip": 0.38,
     "model_hidden": true,
+    "title_candidates": [
+      "별빛 빵집"
+    ],
     "user_title": "주말 빵집 나들이",
     "user_activity": "신메뉴 먹어 보기",
     "user_restored": true,

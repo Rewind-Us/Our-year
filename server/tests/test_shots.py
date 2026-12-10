@@ -321,3 +321,23 @@ def test_account_deletion_removes_only_owners_capture(client, wookyung, minji, s
     assert client.get(f"/shots/{shot_id}", headers=wookyung).status_code == 404
     assert client.get(f"/shots/{other}/preview", headers=minji).status_code == 200
     assert len(storage.files) == 1
+
+
+def test_title_candidates_put_target_first_and_keep_three(client, wookyung, shot_id, db_sessionmaker):
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).json()["title_candidates"] == []
+    with db_sessionmaker.begin() as session:
+        session.get(Shot, shot_id).apply_analysis_result(
+            target=" 별빛 빵집 ",
+            activity=None,
+            action_type="EAT",
+            category_id="food",
+            category_version=2,
+            p_skip=0.1,
+            title_candidates=("소금빵", "별빛 빵집", " ", "소금빵", "성수동 지도", "네 번째"),
+        )
+    item = client.get(f"/shots/{shot_id}", headers=wookyung).json()
+    assert item["title_candidates"] == ["별빛 빵집", "소금빵", "성수동 지도"]
+
+    # 앱이 후보를 고르면 user_title로 저장하고, 후보 목록은 그대로예요.
+    picked = client.patch(f"/shots/{shot_id}", headers=wookyung, json={"user_title": "소금빵"}).json()
+    assert (picked["display_title"], picked["title_candidates"][0]) == ("소금빵", "별빛 빵집")

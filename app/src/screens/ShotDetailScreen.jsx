@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getAuthorizationHeaders } from '../api/client';
 import { getShot, getShots, retryShot, updateShot } from '../api/shots';
 import Button from '../components/Button';
@@ -109,6 +109,35 @@ function Linked({ text }) {
   );
 }
 
+// 모델이 고른 제목 후보(최대 3개, 점수순). 하나를 누르면 그 제목으로 저장해요(KAN-59).
+function TitleCandidates({ shot, disabled, onPick }) {
+  const candidates = shot.title_candidates ?? [];
+  if (shot.status !== 'done' || candidates.length < 2) return null;
+  return (
+    <View style={styles.section}>
+      <Text style={styles.note}>어떤 제목이 맞나요? 고르면 바로 저장해요.</Text>
+      <View style={styles.chips} accessibilityRole="radiogroup">
+        {candidates.map((candidate) => {
+          const selected = candidate === shot.display_title;
+          return (
+            <Pressable
+              key={candidate}
+              accessibilityRole="radio"
+              accessibilityState={{ selected, disabled }}
+              disabled={disabled || selected}
+              onPress={() => onPick(candidate)}
+              style={({ pressed }) => [styles.chip, selected && styles.chipSelected, pressed && styles.chipPressed]}
+            >
+              <SketchBorder corner={18} />
+              <Text style={[styles.chipText, selected && styles.chipTextSelected]} numberOfLines={2}>{candidate}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function ShotCard({ shot, label, authorization, position, total, onBack, onNext, onSave, onRetry, onDecision, error }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -174,6 +203,7 @@ function ShotCard({ shot, label, authorization, position, total, onBack, onNext,
       {needsTitle || failed ? <Text style={styles.note}>캡처를 보며 제목과 활동을 직접 적을 수 있어요.</Text> : null}
       {failed && onRetry ? <Button label="다시 분석" variant="outline" disabled={busy} onPress={() => run(onRetry)} /> : null}
 
+      {!draft ? <TitleCandidates shot={shot} disabled={busy} onPick={(title) => run(() => onSave({ user_title: title }), '제목을 골랐어요.')} /> : null}
       <View style={styles.section}>
         <Text style={styles.activity}>활동: {shot.user_activity ?? shot.activity ?? '아직 없어요'}</Text>
         {draft ? (
@@ -285,4 +315,10 @@ const styles = StyleSheet.create({
   activity: { fontSize: 16, fontWeight: '700', color: color.text },
   row: { flexDirection: 'row', gap: 8 },
   half: { flex: 1, minHeight: 54 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 44, maxWidth: '100%', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 18, backgroundColor: color.background, justifyContent: 'center' },
+  chipSelected: { backgroundColor: color.soft },
+  chipPressed: { opacity: 0.7 },
+  chipText: { fontSize: 15, fontWeight: '600', color: color.text },
+  chipTextSelected: { fontWeight: '800' },
 });

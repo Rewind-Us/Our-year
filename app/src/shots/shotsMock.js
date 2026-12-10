@@ -29,7 +29,8 @@ export const categoryIcon = (iconKey) => ICONS[iconKey] || '•';
 export const categoryOf = (categoryId) => categoryOfShot(CATEGORY_RESPONSE, categoryId);
 
 // 예시 캡처. GET /shots 의 items 모양이에요. linked(잇기 앨범에서 찾은 관련 사진)는 아직 계약에 없는 예시 전용 값이에요.
-const s = (shot_id, category_id, title, month, saved_count = 1, linked = '') => ({
+// candidates는 모델이 고른 제목 후보 예시예요(계약의 title_candidates, KAN-59).
+const s = (shot_id, category_id, title, month, saved_count = 1, linked = '', candidates = []) => ({
   shot_id,
   category_id,
   client_shot_id: shot_id,
@@ -41,6 +42,7 @@ const s = (shot_id, category_id, title, month, saved_count = 1, linked = '') => 
   error_code: null,
   p_skip: 0.1,
   model_hidden: false,
+  title_candidates: [title, ...candidates.filter((c) => c !== title)].slice(0, 3),
   hidden: false,
   user_title: null,
   user_activity: null,
@@ -54,9 +56,9 @@ const s = (shot_id, category_id, title, month, saved_count = 1, linked = '') => 
 });
 export const SHOTS = [
   s('t1', 'travel', '교토 료칸 정보', 3, 3, '8월 사진에서 교토 여행을 찾았어요'),
-  s('c1', 'culture', '재즈 페스티벌 라인업', 5, 2),
+  s('c1', 'culture', '재즈 페스티벌 라인업', 5, 2, '', ['서울재즈페스티벌', '올림픽공원 88잔디마당']),
   s('h1', 'hobby', '클라이밍 원데이 클래스', 9),
-  s('f1', 'food', '성수동 빵집', 4, 4),
+  s('f1', 'food', '성수동 빵집', 4, 4, '', ['소금빵', '성수동 빵지순례 코스']),
   s('t2', 'travel', '제주 한 달 살기', 7, 3),
   s('s1', 'study', '토익 단어장', 2),
   s('f2', 'food', '을지로 노포', 2),

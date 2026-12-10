@@ -35,6 +35,8 @@ class ShotResult:
     action_type: ShotActionType | None
     category_id: str | None
     p_skip: float
+    # 제목 후보(점수순, 최대 3개). target이 있으면 맨 앞에 두어요.
+    title_candidates: tuple[str, ...] = ()
 
 
 class ShotAnalyzer(Protocol):
@@ -48,7 +50,7 @@ class ShotAnalysisError(Exception):
 
 
 MOCK_RESULTS = (
-    ShotResult("별빛 빵집", "빵 맛보기", "EAT", "food", 0.10),
+    ShotResult("별빛 빵집", "빵 맛보기", "EAT", "food", 0.10, ("별빛 빵집", "소금빵", "성수동 빵집 지도")),
     ShotResult(None, "전시 보기", "WATCH", "culture", 0.12),
     ShotResult(None, None, None, None, 0.15),
     ShotResult("가상 지도", None, None, "other", 0.38),
@@ -166,6 +168,7 @@ def run_shot_analysis(
                 category_version=CATALOG.category_version,
                 p_skip=result.p_skip,
                 hide_threshold=settings.shot_hide_threshold,
+                title_candidates=result.title_candidates,
             )
             job.status = "succeeded"
             job.progress_done = 1

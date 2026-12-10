@@ -63,6 +63,9 @@ def test_inline_analyzes_after_returning_queued(client, wookyung, db_sessionmake
         shot_analysis.ShotInput(FAKE_PNG, "image/png", utc_now())
     )
     assert (item["target"], item["activity"], item["p_skip"]) == (expected.target, expected.activity, expected.p_skip)
+    assert item["title_candidates"] == ([expected.target] if expected.target else []) + [
+        c for c in expected.title_candidates if c != expected.target
+    ][: 3 - (1 if expected.target else 0)]
     assert upload(client, wookyung).json() == item
     with db_sessionmaker() as session:
         job = session.scalars(select(Job)).one()

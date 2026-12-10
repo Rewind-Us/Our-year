@@ -33,6 +33,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Date,
@@ -51,6 +52,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.config import get_settings
@@ -392,6 +394,8 @@ ShotActionType = Literal[
     "BUY", "LEARN", "ACHIEVE", "APPLY", "DO", "OTHER",
 ]
 SHOT_TEXT_MAX_LENGTH = 200
+# 앱이 고르게 보여 주는 제목 후보 수(KAN-59). 모델이 점수 높은 순으로 줘요.
+SHOT_TITLE_CANDIDATES = 3
 
 
 class Shot(Base):
@@ -428,6 +432,10 @@ class Shot(Base):
     category_version: Mapped[int | None] = mapped_column(Integer)
     p_skip: Mapped[float | None] = mapped_column(Float)
     model_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # 모델이 고른 제목 후보(최대 3개, 점수순). 첫 값은 보통 target과 같아요(0012).
+    title_candidates: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=list, server_default=text("'[]'")
+    )
 
     user_title: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
     user_activity: Mapped[str | None] = mapped_column(String(SHOT_TEXT_MAX_LENGTH))
@@ -444,9 +452,16 @@ class Shot(Base):
         category_version: int | None,
         p_skip: float,
         hide_threshold: float | None = None,
+        title_candidates: tuple[str, ...] | list[str] = (),
     ) -> None:
         """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
         self.target = (target or "").strip() or None
+        candidates: list[str] = []
+        for value in ([self.target] if self.target else []) + list(title_candidates):
+            value = (value or "").strip()[:SHOT_TEXT_MAX_LENGTH]
+            if value and value not in candidates:
+                candidates.append(value)
+        self.title_candidates = candidates[:SHOT_TITLE_CANDIDATES]
         self.activity = (activity or "").strip() or None
         self.action_type = action_type
         self.category_id = category_id
