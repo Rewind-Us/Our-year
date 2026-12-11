@@ -34,8 +34,12 @@ async function loadStats() {
   let shown = 0;
   let moments = 0;
   let firstRoom = null;
-  for (const r of rooms) {
-    const d = await (DEMO_MODE ? loadLinking(r.id).then((result) => result.data) : readLinking(r)).catch(() => null);
+  // 앨범마다 따로 불러요. 한 앨범이 실패해도 나머지 숫자는 보여 줘요.
+  const loaded = await Promise.all(
+    rooms.map((r) => (DEMO_MODE ? loadLinking(r.id).then((result) => result.data) : readLinking(r)).catch(() => null)),
+  );
+  for (const [k, r] of rooms.entries()) {
+    const d = loaded[k];
     if (!d) continue;
     // 친구에게 보이는 건 후보에 들어간 사진 중 공개한 것뿐이에요.
     const own = candidateItems(d, now).filter((c) => c.viewer_visibility === 'approved').length;
@@ -49,7 +53,8 @@ async function loadStats() {
 
 export default function MyInfoScreen({ navigation }) {
   const { me, signOut } = useAuth();
-  const [stats, setStats] = useState({ albums: 0, shown: 0, moments: 0 });
+  // 불러오기 전이나 실패했을 때는 0 대신 「-」를 보여 줘요. 0이면 앨범이 없는 것처럼 보여요.
+  const [stats, setStats] = useState({ albums: null, shown: null, moments: null });
   const [photo, setPhoto] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -87,7 +92,7 @@ export default function MyInfoScreen({ navigation }) {
   const rows = [
     {
       label: '친구에게 공개한 사진',
-      value: `${stats.shown}장`,
+      value: stats.shown === null ? '-' : `${stats.shown}장`,
       onPress: () => (stats.firstRoom ? navigation.navigate('Approve', { roomId: stats.firstRoom, manage: true }) : showNotice('아직 공개한 사진이 없어요.')),
     },
   ];
@@ -111,7 +116,7 @@ export default function MyInfoScreen({ navigation }) {
           {[['앨범', stats.albums], ['같이 보낸 순간', stats.moments]].map(([label, value]) => (
             <SketchCard key={label} corner={24} style={styles.stat}>
               <Text style={styles.statLabel}>{label}</Text>
-              <Text style={styles.statValue}>{value}</Text>
+              <Text style={styles.statValue}>{value ?? '-'}</Text>
             </SketchCard>
           ))}
         </View>
@@ -142,6 +147,8 @@ export default function MyInfoScreen({ navigation }) {
 
         <Button variant="outline" label="올린 사진 모두 삭제" onPress={() => setConfirm('delete')} style={styles.danger} />
 
+        <View style={styles.spacer} />
+
         <View style={styles.links}>
           <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('terms').catch((error) => showNotice(error.message))}>이용약관</Text>
           <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('privacy').catch((error) => showNotice(error.message))}>개인정보 처리방침</Text>
@@ -165,27 +172,29 @@ export default function MyInfoScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  content: { paddingHorizontal: 20, paddingTop: 40, paddingBottom: 140 },
+  // 내용이 짧아도 위에 몰리지 않게 화면 높이만큼 늘리고, 약관과 로그아웃은 탭 바 바로 위로 내려요.
+  content: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 40, paddingBottom: 120 },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
-  profile: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16, paddingHorizontal: 18, borderRadius: 24, backgroundColor: color.background },
+  profile: { marginTop: 24, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16, paddingHorizontal: 18, borderRadius: 24, backgroundColor: color.background },
   photo: { width: 56, height: 56, borderRadius: 28 },
   profileText: { flex: 1, gap: 2 },
   name: { fontSize: 18, fontWeight: '800', color: color.text },
   sub: { fontSize: 13, color: color.muted },
-  stats: { marginTop: 12, flexDirection: 'row', gap: 10 },
-  stat: { flex: 1, gap: 4, paddingVertical: 16, paddingHorizontal: 18 },
-  statLabel: { fontSize: 12, color: color.subtle },
-  statValue: { fontSize: 22, fontWeight: '800', color: color.text },
-  section: { marginTop: 24, marginBottom: 10, fontSize: 18, fontWeight: '800', color: color.text },
+  stats: { marginTop: 14, flexDirection: 'row', gap: 10 },
+  stat: { flex: 1, gap: 6, paddingVertical: 22, paddingHorizontal: 20 },
+  statLabel: { fontSize: 13, color: color.subtle },
+  statValue: { fontSize: 28, fontWeight: '800', color: color.text },
+  section: { marginTop: 40, marginBottom: 12, fontSize: 18, fontWeight: '800', color: color.text },
   topLine: { position: 'absolute', left: 0, right: 0, top: 0 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 15 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 18 },
   rowText: { flex: 1, gap: 2 },
   rowLabel: { fontSize: 15, fontWeight: '600', color: color.text },
   rowSub: { fontSize: 12, color: color.muted },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowValue: { fontSize: 14, color: color.muted },
-  danger: { marginTop: 12, minHeight: 54 },
-  links: { marginTop: 20, flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, justifyContent: 'center' },
+  danger: { marginTop: 20, minHeight: 54 },
+  spacer: { flex: 1, minHeight: 32 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, justifyContent: 'center' },
   link: { fontSize: 13, color: color.muted, paddingVertical: 8 },
   underline: { textDecorationLine: 'underline' },
 });
