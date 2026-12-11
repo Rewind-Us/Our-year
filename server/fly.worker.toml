@@ -33,6 +33,8 @@ kill_timeout = 120
 
 [[vm]]
   # 모델 분석 때 메모리 최대 약 2.9GB라 4GB예요(KAN-44 측정).
-  # 분석이 느려지면 size = "performance-1x"(전용 CPU)로 바꿔요. 메모리는 그대로 4gb.
-  size = "shared-cpu-2x"
+  # 전용 CPU예요(KAN-118). 공유 CPU(shared-cpu-2x)는 잠깐 뒤 기본 성능의 6%로 묶여
+  # 캡처 한 장에 30~70초가 걸렸어요. CPU 2개라 LINKING_THREADS = "2"와 맞아요.
+  # 기계 수는 여기 말고 `fly scale count 3 -c fly.worker.toml`로 정해요(docs/deploy.md).
+  size = "performance-2x"
   memory = "4gb"

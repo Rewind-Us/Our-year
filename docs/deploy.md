@@ -26,7 +26,7 @@ flowchart LR
 flowchart LR
     App[아이폰 앱] -- HTTPS --> API[our-year-api<br/>shared-cpu-1x 512MB<br/>fly.toml]
     API -- 작업 넣기 --> DB[(Supabase DB<br/>jobs)]
-    W[our-year-worker<br/>shared-cpu-2x 4GB<br/>fly.worker.toml] -- 작업 가져가기 --> DB
+    W[our-year-worker<br/>performance-2x 4GB, 최대 3대<br/>fly.worker.toml] -- 작업 가져가기 --> DB
     W -- 사진 받기 --> S[(Supabase Storage)]
     API -. 꺼져 있으면 켜기<br/>Fly Machines API .-> W
 ```
@@ -34,7 +34,7 @@ flowchart LR
 | 앱 | 설정 파일 | 이미지 | 기계 | 바깥 주소 | 켜지는 때 | 월 비용(대략) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `our-year-api` | `server/fly.toml` | `server/Dockerfile` | shared-cpu-1x, 512MB | `https://our-year-api.fly.dev` | 앱 요청이 오면 Fly가 켬, 몇 분 조용하면 멈춤 | 켜진 시간만 (항상 켜면 약 $5) |
-| `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x, 4GB | 없음 | API가 작업을 넣을 때 켬, 줄이 5분 비면 스스로 끝남 | 켜진 시간만 (항상 켜면 약 $33) |
+| `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | performance-2x(전용 CPU 2개), 4GB, 3대 | 없음 | API가 작업을 넣을 때 멈춘 기계를 모두 켬, 줄이 5분 비면 각자 끝남 | 켜진 시간만 (한 대 시간당 약 $0.09, 항상 켜면 한 대 월 약 $66) |
 
 - **베타 예상: 월 약 $1~3.** 예: 방 100개 x (분석 1분 + 기다림 5분) = 약 10시간 x 시간당 약 $0.045 ≈ $0.5, API 몇 시간, 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.3. **Fly에는 무료 사용량이나 월 구독료가 없어요**(2026-12 확인, 새 조직은 쓴 만큼 카드 청구).
 - 계산 근거(2026-10 가격): shared-cpu-1x 512MB 월 $3.69, shared-cpu-2x 4GB 월 약 $25.4(CPU $1.39 + RAM 4GB x $6), 도쿄 약 1.3배 → API 약 $4.8, 워커 약 $33. 멈춘 기계는 디스크(rootfs)값 GB당 월 $0.15만 내요.
@@ -55,7 +55,7 @@ fly secrets list -a our-year-api       # FLY_API_TOKEN이 있어야 워커를 �
 
 - **GPU는 필요 없어요.** 60장x2명 분석이 4코어 CPU 약 33초, 2코어 약 58초, 메모리 최대 약 2.9GB예요(KAN-44 측정). 분석 제한 10분 안이에요.
 - 워커 이미지는 만들 때 모델(약 920MB)을 미리 받아 둬요. 그래서 워커가 다시 켜져도 Hugging Face에서 다시 받지 않고, 이미지가 약 2GB예요.
-- 분석이 자주 느려지면 `fly.worker.toml`의 `size`를 `performance-1x`(전용 CPU, 메모리는 4gb 그대로)로 바꿔요. 월 약 $59예요.
+- 워커는 전용 CPU(performance-2x)예요(KAN-118, 2026-12-12 대흠 결정). 공유 CPU에서는 몇 분 뒤 기본 성능의 6%로 묶여 캡처 한 장에 30~70초가 걸렸어요. 기계는 `fly scale count 3 -c fly.worker.toml`로 3대를 둬요. 줄은 `SKIP LOCKED`로 꺼내서 여러 대가 같은 작업을 잡지 않아요.
 
 ### Fly.io로 올리기
 
@@ -135,10 +135,10 @@ from jobs;
 | 이럴 때 | 이렇게 |
 | --- | --- |
 | **하루 방이 100개를 넘기 시작함** 또는 연말(12/20~1/5) 앞두고 | **항상 켜 두기로 바꾸기**(위 표). 분석이 바로 시작되고 첫 요청도 빨라요 |
-| **가장 오래 기다린 작업이 10분 넘음** 또는 기다리는 작업 10개 넘음 | 워커 1대 늘리기: `fly scale count 2 -c fly.worker.toml` (필요할 때만 켜기여도 API가 멈춘 기계를 모두 켜요) |
-| 그래도 10분 넘게 기다림 | 3대, 4대로 늘리기. 5대 넘게 필요하면 Supabase 연결 수부터 확인 |
-| 분석 하나가 3분 넘음(공유 CPU가 느려짐) | `size = "performance-1x"`로 바꾸고 `fly deploy -c fly.worker.toml` |
-| 몰림이 끝남(줄이 하루 넘게 거의 빔) | `fly scale count 1 -c fly.worker.toml`, 필요할 때만 켜기로 되돌리기 |
+| **가장 오래 기다린 작업이 10분 넘음** 또는 기다리는 작업 10개 넘음 | 워커 늘리기: `fly scale count 5 -c fly.worker.toml` (필요할 때만 켜기여도 API가 멈춘 기계를 모두 켜요) |
+| 그래도 10분 넘게 기다림 | 5대 넘게 늘리기 전에 Supabase 연결 수부터 확인 |
+| 분석 하나가 3분 넘음 | `fly logs -c fly.worker.toml`에서 처리 시간을 보고, 3대로도 모자라면 `fly scale count 5 -c fly.worker.toml` |
+| 몰림이 끝남(줄이 하루 넘게 거의 빔) | `fly scale count 3 -c fly.worker.toml`, 필요할 때만 켜기로 되돌리기 |
 
 - 워커를 여러 대 띄워도 작업 하나는 한 대만 처리해요(KAN-43 `SKIP LOCKED`). 1시간 넘게 시작 못 한 작업은 실패(`analysis_timeout`)로 바뀌니까 **기다림이 30분을 넘기 전에 늘려요.**
 - 워커 1대가 DB 연결을 1~2개 써요. Supabase 무료 플랜 연결 수 안에서 5대 정도까지는 괜찮아요.
