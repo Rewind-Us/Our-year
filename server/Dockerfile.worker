@@ -32,7 +32,17 @@ COPY app ./app
 #    그래서 워커가 다시 켜질 때마다 Hugging Face에서 다시 받지 않아요.
 RUN python -c "from app.linking_v1.model import load_model; load_model('cpu')"
 
-# 4) 켜질 때는 Hugging Face에 접속하지 않고 이미지 안 캐시만 써요. 캐시가 없으면 받지 않고 바로 멈춰요.
+# 4) 캡처 모델 final-ens-v1(KAN-60, 약 170MB)도 미리 받아요(KAN-103). 비공개 저장소라 빌드 비밀 HF_TOKEN이 필요해요.
+#    fly deploy -c fly.worker.toml --build-secret HF_TOKEN=hf_...  토큰은 이 단계에서만 읽고 이미지에 남지 않아요.
+#    한국어 OCR 모델(RapidOCR PP-OCRv5)은 처음 쓸 때 패키지 폴더로 받아서, 여기서 한 번 불러 미리 받아 둬요.
+#    (실행 사용자 worker는 패키지 폴더에 쓸 수 없어요.)
+ENV SHOT_MODEL_DIR=/srv/models/shots-v1
+COPY scripts/__init__.py scripts/download_shot_model.py ./scripts/
+RUN --mount=type=secret,id=HF_TOKEN \
+    HF_TOKEN="$(cat /run/secrets/HF_TOKEN)" python -m scripts.download_shot_model \
+    && python -c "from pathlib import Path; from app.shot_model.pipeline import get_pipeline; get_pipeline(Path('/srv/models/shots-v1'))"
+
+# 5) 켜질 때는 Hugging Face에 접속하지 않고 이미지 안 캐시만 써요. 캐시가 없으면 받지 않고 바로 멈춰요.
 ENV HF_HUB_OFFLINE=1
 
 # root가 아닌 사용자로 돌려요. 모델 캐시는 읽기만 하면 돼요.
