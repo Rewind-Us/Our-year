@@ -401,6 +401,11 @@ export default function YearbookScreen({ navigation, route }) {
     const page = f?.kind === 'photo' ? f : frames.find((frame) => frame.kind === 'photo');
     return page ? { coverUri: page.uri, coverFriendUri: page.friendUri } : {};
   };
+  // 이어북 영상에 넣을 달 사진(KAN-88). 사진이 있는 달만 순서대로예요.
+  const videoParams = () => ({
+    videoTitle: `${name}의 올해`,
+    videoPages: frames.filter((frame) => frame.kind === 'photo').map(({ month, uri, friendUri }) => ({ month, uri, friendUri })),
+  });
 
   return (
     <Screen
@@ -410,7 +415,7 @@ export default function YearbookScreen({ navigation, route }) {
       title={`${name}의 올해`}
       footer={roomId && !fixture ? (
         <>
-          <Button onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook', ...storyCover() })}>
+          <Button onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook', ...storyCover(), ...videoParams() })}>
             <View style={styles.shareRow}>
               <Icon paths={UPLOAD} size={18} stroke={color.onPrimary} />
               <Text style={styles.shareLabel}>공유하기</Text>

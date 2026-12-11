@@ -17,10 +17,10 @@ import { canShareToStory, shareToStory, STORY_SIZE } from '../share/instagramSto
 import { shareLinkError, shareLinkNotice, shareLinkResult } from '../share/shareLinkView';
 import { useLinking } from '../rooms/useLinking';
 import { color, font, radius, space } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
+import { useYearbookVideo } from '../share/useYearbookVideo';
 
 // 09 공유 시트 (이어북, 회고 카드, 앨범에서 열려요)
-// 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상 만들기는 다음 단계예요.
+// 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상은 휴대폰 안에서 세로 MP4로 만들어 저장, 공유해요(KAN-88).
 // 인스타그램 스토리는 9:16 스토리 이미지를 만들어 보내요. 인스타가 없으면 아이폰 공유 창으로 보내요.
 // 카카오톡, 메시지는 아이폰 공유 창을 열어요.
 // 링크 복사는 회고 공유 링크를 만들어요(KAN-89). 두 사람이 모두 동의해야 열리고, 열린 링크만 복사해요.
@@ -32,7 +32,7 @@ const TARGETS = [
 ];
 
 export default function ExportScreen({ navigation, route }) {
-  const { roomId, from = 'yearbook', momentId, coverUri, coverFriendUri } = route.params;
+  const { roomId, from = 'yearbook', momentId, coverUri, coverFriendUri, videoPages, videoTitle } = route.params;
   const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const [format, setFormat] = useState(from === 'yearbook' ? 'video' : 'image');
   const [saved, setSaved] = useState('');
@@ -51,6 +51,7 @@ export default function ExportScreen({ navigation, route }) {
     return () => { active = false; };
   }, [roomId]);
   const year = new Date().getFullYear();
+  const video = useYearbookVideo({ pages: videoPages, year, title: videoTitle || `${myName}의 올해` });
 
   const moments = data ? recapItems(data, now) : [];
   const moment = moments.find((m) => m.candidate_id === momentId) || moments[0];
@@ -100,6 +101,9 @@ export default function ExportScreen({ navigation, route }) {
     if (format === 'image' && Platform.OS === 'ios') {
       return exportImage((url) => Share.share({ url }), '회고 카드를 공유하지 못했어요.');
     }
+    if (format === 'video' && video.available) {
+      return withVideo((uri) => Share.share({ url: uri }), '영상을 공유하지 못했어요.');
+    }
     const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${title}, ${when}`;
     return Share.share({ message: `올해 우리는\n${text}` }).catch(() => {});
   };
@@ -144,11 +148,37 @@ export default function ExportScreen({ navigation, route }) {
     }
   };
 
+  // 영상은 처음 한 번 만들고(사진 12장 기준 수 초) 저장과 공유에 다시 써요.
+  const withVideo = async (useFile, failure) => {
+    if (exporting.current) return;
+    exporting.current = true;
+    setBusy(true);
+    setSaved('영상을 만들고 있어요. 잠시만 기다려 주세요.');
+    try {
+      const uri = await video.make();
+      setSaved('');
+      await useFile(uri);
+    } catch {
+      setSaved(failure);
+    } finally {
+      exporting.current = false;
+      setBusy(false);
+    }
+  };
+
   const save = async () => {
     setSaved('');
     if (format === 'video') {
-      comingSoon('이어북 영상 저장은 다음 단계에서 만들어요.');
-      return;
+      if (!video.available) {
+        setSaved(videoPages?.length ? '이 버전에서는 영상을 만들 수 없어요. 앱을 업데이트해 주세요.' : '이어북에 사진을 넣으면 영상을 만들 수 있어요.');
+        return;
+      }
+      return withVideo(async (uri) => {
+        const perm = await MediaLibrary.requestPermissionsAsync(true);
+        if (!perm.granted) return setSaved('사진 저장 권한을 확인해 주세요.');
+        await MediaLibrary.saveToLibraryAsync(uri);
+        setSaved('사진 앱에 영상을 저장했어요');
+      }, '영상을 저장하지 못했어요.');
     }
     return exportImage(async (uri) => {
       const perm = await MediaLibrary.requestPermissionsAsync(true);
@@ -216,6 +246,7 @@ export default function ExportScreen({ navigation, route }) {
           )}
         </View>
 
+        {video.element}
         {/* 인스타 스토리로 보낼 9:16 이미지. 화면 밖에 그려 두고 캡처해요. */}
         <View ref={storyRef} collapsable={false} style={styles.story} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <View style={styles.storyPhotos}>
