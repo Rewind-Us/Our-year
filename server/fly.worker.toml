@@ -33,8 +33,9 @@ kill_timeout = 120
 
 [[vm]]
   # 모델 분석 때 메모리 최대 약 2.9GB라 4GB예요(KAN-44 측정).
-  # 전용 CPU예요(KAN-118). 공유 CPU(shared-cpu-2x)는 잠깐 뒤 기본 성능의 6%로 묶여
-  # 캡처 한 장에 30~70초가 걸렸어요. CPU 2개라 LINKING_THREADS = "2"와 맞아요.
+  # 공유 CPU예요. 오래 바쁘면 기본 성능으로 묶여 캡처 한 장에 30~70초가 걸려서(KAN-118)
+  # 기계를 3대로 늘려 나눠 처리해요. 전용 CPU(performance-2x)는 Fly 무료 플랜에서 못 써요.
+  # 유료 종량제로 바꾸면 performance-2x로 바꿔요. CPU 2개라 LINKING_THREADS = "2"와 맞아요.
   # 기계 수는 여기 말고 `fly scale count 3 -c fly.worker.toml`로 정해요(docs/deploy.md).
-  size = "performance-2x"
+  size = "shared-cpu-2x"
   memory = "4gb"
