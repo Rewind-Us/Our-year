@@ -1,6 +1,7 @@
 """한 장씩 캡처를 분석해 jobs와 shots에 결과를 함께 저장해요."""
 
 import logging
+import traceback
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -140,6 +141,12 @@ def expire_stale_shot_jobs(
         session.commit()
 
 
+def error_location(exc: BaseException, depth: int = 4) -> str:
+    """예외가 난 곳에 가까운 프레임 몇 개를 "파일:줄 함수" 꼴로 돌려줘요. 예외 메시지와 변수 값은 넣지 않아요."""
+    frames = traceback.extract_tb(exc.__traceback__)[-depth:]
+    return " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(frames)) or "?"
+
+
 def run_shot_analysis(
     make_session: Callable[[], Session], job_id: str, settings: Settings, storage: PhotoStorage | None = None
 ) -> None:
@@ -167,9 +174,10 @@ def run_shot_analysis(
         error_code = exc.code
     except (StorageError, HTTPException):
         error_code = "storage_unavailable"
-    except Exception:
-        # 분석기의 예외 메시지에 캡처 내용이 포함될 수 있어 작업 ID만 기록해요.
-        logger.warning("캡처 분석 작업 %s 실패", job_id)
+    except Exception as exc:
+        # 분석기의 예외 메시지에는 캡처 속 글자가 들어갈 수 있어 메시지는 남기지 않아요.
+        # 원인을 찾을 수 있게 예외 종류와 일어난 위치(파일:줄 함수)만 기록해요.
+        logger.warning("캡처 분석 작업 %s 실패: %s at %s", job_id, type(exc).__name__, error_location(exc))
 
     with make_session() as session:
         job = session.get(Job, job_id, with_for_update=True)
