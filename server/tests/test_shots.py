@@ -341,3 +341,16 @@ def test_title_candidates_put_target_first_and_keep_three(client, wookyung, shot
     # 앱이 후보를 고르면 user_title로 저장하고, 후보 목록은 그대로예요.
     picked = client.patch(f"/shots/{shot_id}", headers=wookyung, json={"user_title": "소금빵"}).json()
     assert (picked["display_title"], picked["title_candidates"][0]) == ("소금빵", "별빛 빵집")
+
+
+def test_preview_width_returns_small_thumbnail(client, wookyung, storage):
+    """KAN-106: 전체 캡처 목록은 줄인 그림을 받아요. width가 없으면 원본 그대로예요."""
+    with BytesIO() as out, Image.new("RGB", (1200, 2400), "white") as image:
+        image.save(out, "PNG")
+        shot = upload(client, wookyung, image=out.getvalue()).json()
+    path = f"/shots/{shot['shot_id']}/preview"
+    with Image.open(BytesIO(client.get(path, headers=wookyung, params={"width": 360}).content)) as thumb:
+        assert max(thumb.size) == 360
+    with Image.open(BytesIO(client.get(path, headers=wookyung).content)) as full:
+        assert full.size == (1200, 2400)
+    assert client.get(path, headers=wookyung, params={"width": 10}).status_code == 422
