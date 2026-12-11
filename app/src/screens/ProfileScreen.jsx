@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { joinRoomByCode, updateProfile } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
+import { takeAppleName } from '../auth/appleSignIn';
 import Svg, { Circle, Path } from 'react-native-svg';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
@@ -36,6 +37,10 @@ export default function ProfileScreen({ navigation }) {
   useEffect(() => {
     loadPendingInvite().then(setInvite);
     getProfilePhoto().then(setPhoto);
+    // Apple로 처음 가입하면 Apple이 준 이름을 닉네임 기본값으로 넣어요(KAN-82). 사용자가 바꿀 수 있어요.
+    takeAppleName().then((name) => {
+      if (name) setNickname((current) => current || name.slice(0, NICKNAME_MAX_LENGTH));
+    });
   }, []);
 
   const pickPhoto = async () => {

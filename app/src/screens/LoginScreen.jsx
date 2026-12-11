@@ -8,7 +8,8 @@ import Screen from '../components/Screen';
 import { SvgXml } from 'react-native-svg';
 import { LOGIN_DOOR } from '../art/drawings';
 import { color, font, space } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
+import { useAppleSignIn } from '../auth/useAppleSignIn';
+import AppleButton, { useAppleAvailable } from '../components/AppleButton';
 
 // 01.1 기존 계정 로그인
 // 로그인에 성공하면 AuthProvider가 GET /me로 첫 화면(동의, 프로필, 홈)을 정해요.
@@ -17,6 +18,8 @@ export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [appleSignIn, appleBusy] = useAppleSignIn();
+  const appleAvailable = useAppleAvailable();
   const [message, setMessage] = useState(isConfigured ? '' : 'Supabase 설정이 없어요. app/.env를 확인해 주세요.');
 
   const ready = email.trim().includes('@') && password.length > 0 && isConfigured;
@@ -53,14 +56,16 @@ export default function LoginScreen({ navigation }) {
       }
     >
       <View style={styles.form}>
-        <Button variant="secondary" onPress={() => comingSoon('Apple 로그인은 개발자 계정이 생기면 붙여요.')}>
-          <Text style={styles.option}><Text style={styles.optionStrong}>Apple</Text>로 로그인</Text>
-        </Button>
-        <View style={styles.divider}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>또는 이메일로</Text>
-          <View style={styles.dividerLine} />
-        </View>
+        {appleAvailable ? (
+          <>
+            <AppleButton type="signIn" onPress={appleSignIn} disabled={appleBusy || busy} />
+            <View style={styles.divider}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>또는 이메일로</Text>
+              <View style={styles.dividerLine} />
+            </View>
+          </>
+        ) : null}
         <FieldGroup>
           <Field
             label="이메일"

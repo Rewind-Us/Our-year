@@ -6,7 +6,7 @@
 
 | 화면 | 서버 연결 |
 | --- | --- |
-| 01 시작, 01.1 로그인, 01.3 이메일 가입 | Supabase 가입, 로그인 (Apple 로그인은 개발자 계정이 생기면) |
+| 01 시작, 01.1 로그인, 01.3 이메일 가입 | Supabase 가입, 로그인, Apple 로그인(아이폰 개발 빌드에서만 버튼이 보여요, KAN-82) |
 | 01.2 동의, 사진 권한 | `POST /me/consents`, 아이폰 사진 권한 요청 |
 | 01.5 프로필 | `PATCH /me` (프로필 사진은 아직 저장하지 않음) |
 | 02 홈, 02.2 새 앨범 시트 | `POST /rooms`, 초대 코드로 참여(`GET /invites/{코드}` → `POST /rooms/{id}/join`) |
@@ -197,3 +197,11 @@ try {
 
 - 로그인 토큰은 `AuthProvider`가 등록해 `Authorization: Bearer` 헤더에 자동으로 붙어요.
 - 서버 오류는 `error.code`(예: `invite_not_found`, `room_full`)로 구분해요. 서버에 닿지 못하면 `network_error`예요.
+
+## Apple 로그인 (KAN-82)
+
+- 아이폰에서만 공식 Apple 버튼이 보여요. 웹, 안드로이드, 예시 모드, Expo Go에서는 숨겨요.
+- `expo-apple-authentication`으로 받은 identityToken과 nonce를 `supabase.auth.signInWithIdToken({ provider: 'apple' })`에 넘겨요(`src/auth/appleSignIn.js`).
+- Apple은 이름을 처음 가입할 때만 줘서, 휴대폰에 잠깐 기억했다가 프로필(01.5) 닉네임 기본값으로 한 번 넣어요.
+- 탈퇴(13)할 때 Apple 가입자면 Apple 창을 한 번 더 띄워 받은 `authorizationCode`를 `DELETE /me`에 보내 서버가 Apple 연결을 끊어요. 창을 닫으면 코드 없이 탈퇴해요.
+- 동작하려면 먼저 해야 할 것: developer.apple.com에서 `com.rewindus.ouryear`에 Sign in with Apple 켜기, Supabase Auth > Providers > Apple 켜고 Client IDs에 `com.rewindus.ouryear`, 서버 Fly secrets `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`(연결 끊기용). `app.json`의 `ios.usesAppleSignIn`이 켜져 있어서 다음 EAS 빌드부터 권한이 들어가요.

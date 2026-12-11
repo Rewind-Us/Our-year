@@ -10,11 +10,13 @@ const MESSAGES = {
   over_email_send_rate_limit: '잠시 후에 다시 시도해 주세요.',
   over_request_rate_limit: '잠시 후에 다시 시도해 주세요.',
   signup_disabled: '지금은 가입할 수 없어요.',
+  apple_canceled: '',
+  provider_disabled: 'Apple 로그인을 지금은 쓸 수 없어요. 이메일로 가입해 주세요.',
 };
 
 export function authErrorMessage(error) {
   if (!error) return '';
-  if (error.code && MESSAGES[error.code]) return MESSAGES[error.code];
+  if (error.code && error.code in MESSAGES) return MESSAGES[error.code];
   if (error.name === 'AuthRetryableFetchError' || error.status === 0) {
     return '인터넷 연결을 확인해 주세요.';
   }

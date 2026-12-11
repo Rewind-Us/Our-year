@@ -1,15 +1,17 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, SvgXml } from 'react-native-svg';
 import { LOGO, START_COUPLE } from '../art/drawings';
+import { useAppleSignIn } from '../auth/useAppleSignIn';
+import AppleButton from '../components/AppleButton';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
 import { DEMO_MODE } from '../config';
 import { YEARBOOK_TEST_ROOM } from '../dev/yearbookTestRoom';
 import { color, font } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
 
 // 01 시작 화면
 export default function StartScreen({ navigation }) {
+  const [appleSignIn, appleBusy] = useAppleSignIn();
   return (
     <Screen
       scroll={false}
@@ -41,9 +43,7 @@ export default function StartScreen({ navigation }) {
               로그인
             </Text>
           </Text>
-          <Button variant="secondary" style={styles.option56} onPress={() => comingSoon('Apple 로그인은 개발자 계정이 생기면 붙여요.')}>
-            <Text style={styles.option}><Text style={styles.optionStrong}>Apple</Text>로 계속하기</Text>
-          </Button>
+          <AppleButton type="continue" onPress={appleSignIn} disabled={appleBusy} />
           <Button variant="secondary" style={styles.option56} onPress={() => navigation.navigate('EmailSignup')}>
             <Text style={styles.option}><Text style={styles.optionStrong}>이메일</Text>로 가입하기</Text>
           </Button>
