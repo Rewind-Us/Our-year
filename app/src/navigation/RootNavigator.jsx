@@ -65,7 +65,8 @@ export default function RootNavigator() {
           key={route.name}
           name={route.name}
           component={route.component || PlaceholderScreen}
-          options={{ title: route.title, presentation: route.presentation || 'card' }}
+          // 아래 탭(앨범, 캡처, 내 정보)끼리는 보통 앱처럼 밀리지 않고 바로 바뀌어요(KAN-104). 탭 바가 화면과 같이 밀려가지 않아요.
+          options={{ title: route.title, presentation: route.presentation || 'card', ...(route.tab ? { animation: 'none' } : null) }}
         />
       ))}
       {__DEV__ ? <Stack.Screen name="DevMenu" component={DevMenuScreen} options={{ presentation: 'modal' }} /> : null}

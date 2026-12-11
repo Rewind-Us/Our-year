@@ -43,7 +43,7 @@ export const routes = [
   { name: 'EmailSignup', wireframe: '01.3', title: '이메일 가입', component: EmailSignupScreen },
   { name: 'Consent', wireframe: '01.2', title: '개인정보 동의, 사진 접근 권한', component: ConsentScreen },
   { name: 'Profile', wireframe: '01.5', title: '프로필 설정', component: ProfileScreen },
-  { name: 'Home', wireframe: '02, 08', title: '홈, 앨범 목록', component: HomeScreen },
+  { name: 'Home', tab: true, wireframe: '02, 08', title: '홈, 앨범 목록', component: HomeScreen },
   { name: 'JoinCode', wireframe: '02.2', title: '새 앨범 시트', component: JoinCodeScreen, presentation: 'transparentModal' },
 
   // 2줄: 초대, 방 대기, 사진 고르기, 분석 상태
@@ -65,13 +65,13 @@ export const routes = [
   // 4줄: 앨범, 내 정보, 탈퇴
   { name: 'AlbumDetail', wireframe: '08.5', title: '앨범 상세', component: AlbumDetailScreen, needsRoom: true },
   { name: 'AlbumMenu', wireframe: '08.6', title: '앨범 옵션', component: AlbumMenuScreen, needsRoom: true, presentation: 'transparentModal' },
-  { name: 'MyInfo', wireframe: '10', title: '내 정보', component: MyInfoScreen },
+  { name: 'MyInfo', tab: true, wireframe: '10', title: '내 정보', component: MyInfoScreen },
   { name: 'ProfileEdit', wireframe: '10.2', title: '프로필 수정', component: ProfileEditScreen },
   { name: 'Withdraw', wireframe: '13', title: '회원 탈퇴', component: WithdrawScreen },
   { name: 'WithdrawDone', wireframe: '13.1', title: '탈퇴 완료', component: WithdrawDoneScreen },
 
   // 5줄: 저장만 했던 올해(캡처), 내년 버킷리스트
-  { name: 'Shots', wireframe: '11', title: '저장만 했던 올해', component: ShotsScreen },
+  { name: 'Shots', tab: true, wireframe: '11', title: '저장만 했던 올해', component: ShotsScreen },
   { name: 'ShotCategory', wireframe: '11.2', title: '관심사별 모아 보기', component: ShotCategoryScreen, devParams: { cat: 'travel' } },
   { name: 'ShotDetail', wireframe: '11.5', title: '관심사 다시 보기', component: ShotDetailScreen },
   { name: 'HiddenShots', wireframe: '11.6', title: '숨긴 캡처', component: HiddenShotsScreen },
