@@ -16,6 +16,7 @@ import YearbookSuggestions from '../components/YearbookSuggestions';
 import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
 import { seedYearbookTestBook, YEARBOOK_TEST_IMAGES, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
+import { withoutScreenshots } from '../photos/screenshotFilter';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
 import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
@@ -174,7 +175,8 @@ export default function YearbookScreen({ navigation, route }) {
           library = mayReadPhotos ? await loadYear(year, Infinity, () => !alive) : [];
         }
         if (!alive) return;
-        const months = selection?.months ?? library;
+        // 사진 보관함에서 직접 고른 사진은 그대로 쓰고, 자동 추천은 캡처를 빼고 골라요.
+        const months = selection?.months ?? withoutScreenshots(library);
         const byId = new Map(library.flatMap(({ photos }) => photos.map((photo) => [photo.id, photo])));
         setPhotoIndex(byId);
         if (mayReadPhotos) setYearPhotoCount(byId.size);
