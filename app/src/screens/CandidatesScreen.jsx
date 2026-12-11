@@ -96,6 +96,23 @@ export default function CandidatesScreen({ navigation, route }) {
     }
   };
 
+  // 내가 고른 답은 후보가 잠겨도(둘 다 답해서 확정) 칠한 채로 둬서, 무엇을 골랐는지 보이게 해요.
+  const answerButton = (label, decision) => {
+    const chosen = mine === decision;
+    return (
+      <Button
+        label={label}
+        variant={chosen ? 'primary' : 'outline'}
+        onPress={() => {
+          if (!locked && !chosen) say(decision);
+        }}
+        disabled={locked && !chosen}
+        accessibilityLabel={chosen ? `${label}, 내가 고른 답` : label}
+        style={styles.half}
+      />
+    );
+  };
+
   // 마지막 답을 보내면 서버가 상태를 정해요. 확인을 마쳤다는 요청은 따로 없어요.
   const finish = () => {
     if (data.server && data.status === 'recap_ready') navigation.replace('Recap', { roomId });
@@ -142,8 +159,8 @@ export default function CandidatesScreen({ navigation, route }) {
         <>
           <FormMessage>{message || loadMessage}</FormMessage>
           <View style={styles.answerRow}>
-            <Button label="아니에요" variant={mine === 'different_moment' ? 'primary' : 'outline'} onPress={() => say('different_moment')} disabled={locked} style={styles.half} />
-            <Button label="맞아요" variant={mine === 'same_moment' ? 'primary' : 'outline'} onPress={() => say('same_moment')} disabled={locked} style={styles.half} />
+            {answerButton('아니에요', 'different_moment')}
+            {answerButton('맞아요', 'same_moment')}
           </View>
           {!data.server && mine === 'different_moment' ? (
             <Text style={styles.noHint}>다른 순간이었나요? 그날 사진을 다시 골라 다시 찾을 수 있어요.</Text>
