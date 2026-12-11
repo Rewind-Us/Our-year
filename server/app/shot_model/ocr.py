@@ -1,7 +1,7 @@
 """캡처를 긴 변 960px로 맞추고 RapidOCR(PP-OCRv5 mobile, 한국어)로 글자를 읽어요.
 
 글자 상자를 찾은 뒤, 읽기 전에 상태바와 탭바 자리, 아주 작은 글자를 버려요(학습 OCR과 같은 기준).
-RapidOCR은 처음 쓸 때 PP-OCRv5 모델 파일을 받아 설치 폴더에 저장해요.
+RapidOCR은 처음 쓸 때 PP-OCRv5 모델 파일을 받아 설치 폴더에 저장해요. LineReader를 만들 때 det, rec 둘 다 미리 불러요.
 """
 
 import io
@@ -46,6 +46,10 @@ class LineReader:
                 "Rec.ocr_version": OCRVersion.PPOCRV5,
             }
         )
+        # RapidOCR은 글자 상자 찾기(det) 모델을 처음 부를 때에야 받아요. 운영 워커는 패키지 폴더에 쓸 수 없어서(USER worker)
+        # 첫 캡처에서 받기가 실패하고 모든 캡처 분석이 실패했어요(12/12). 그래서 여기서 미리 올려,
+        # 이미지를 만들 때(Dockerfile.worker의 get_pipeline) det, rec 모델이 모두 받아지게 해요.
+        self._engine._load_det_model()
         self._recognize = self._engine._load_rec_model()
 
     def read(self, image: np.ndarray) -> list[dict]:
