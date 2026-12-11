@@ -2,6 +2,13 @@ import { albumPage, reconcileYearbook } from '../photos/yearbookBook.js';
 
 export const YEARBOOK_TEST_ROOM = 'kan-87-yearbook-fixture';
 
+// 테스트 사진은 앱에 넣지 않고(출시 앱 용량, KAN-95) 공개 저장소에서 받아요. 예시 모드에서만 써요.
+const TEST_IMAGE_BASE = 'https://raw.githubusercontent.com/Rewind-Us/Our-year/develop/app/assets/yearbook/test-room/';
+export const YEARBOOK_TEST_IMAGES = [
+  ['04-bus-window-portrait.jpg', '05-last-coffee-square.jpg', '06-two-mugs-wide.jpg'],
+  ['13-tangerine-square.jpg', '17-winter-lights-wide.jpg', '18-first-snow-portrait.jpg'],
+].map((names) => names.map((name) => TEST_IMAGE_BASE + name));
+
 export const YEARBOOK_TEST_SCENARIOS = [
   { id: 'matched', label: '잇기 결과 있음', status: 'recap_ready' },
   { id: 'waiting', label: '친구 미제출', status: 'awaiting_submission' },

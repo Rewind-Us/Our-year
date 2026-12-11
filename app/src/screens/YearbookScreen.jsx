@@ -3,7 +3,6 @@ import SketchPill from '../components/SketchPill';
 import Icon from '../components/Icon';
 import { UPLOAD } from '../art/icons';
 import Svg, { Path } from 'react-native-svg';
-import { Asset } from 'expo-asset';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -15,7 +14,7 @@ import Screen from '../components/Screen';
 import YearbookGallery from '../components/YearbookGallery';
 import YearbookSuggestions from '../components/YearbookSuggestions';
 import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
-import { seedYearbookTestBook, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
+import { seedYearbookTestBook, YEARBOOK_TEST_IMAGES, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
@@ -65,18 +64,7 @@ export default function YearbookScreen({ navigation, route }) {
     return result?.candidates ?? [];
   }, [loadScorer, loadPersonDetector]);
   const year = new Date().getFullYear();
-  const fixture = useMemo(() => testRoomOpen ? yearbookTestRoom(year, [
-    [
-      require('../../assets/yearbook/test-room/04-bus-window-portrait.jpg'),
-      require('../../assets/yearbook/test-room/05-last-coffee-square.jpg'),
-      require('../../assets/yearbook/test-room/06-two-mugs-wide.jpg'),
-    ],
-    [
-      require('../../assets/yearbook/test-room/13-tangerine-square.jpg'),
-      require('../../assets/yearbook/test-room/17-winter-lights-wide.jpg'),
-      require('../../assets/yearbook/test-room/18-first-snow-portrait.jpg'),
-    ],
-  ].map((photos) => photos.map((photo) => Asset.fromModule(photo).uri)), { scenario, revokedMonth })
+  const fixture = useMemo(() => testRoomOpen ? yearbookTestRoom(year, YEARBOOK_TEST_IMAGES, { scenario, revokedMonth })
     : null, [testRoomOpen, year, scenario, revokedMonth]);
   const data = fixture?.data ?? linking.data;
   const name = fixture ? 'KAN-87 테스트 방' : roomId ? myName : me?.nickname || myName;

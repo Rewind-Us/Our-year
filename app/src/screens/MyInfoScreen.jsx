@@ -21,7 +21,7 @@ import { clearLinking } from '../rooms/linkingMock';
 import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/linkingView';
 import { getRooms } from '../rooms/roomStore';
 import { color } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
+import { showNotice } from '../utils/notice';
 import { openPolicy } from '../utils/policyLinks';
 
 // 10 내 정보
@@ -88,7 +88,7 @@ export default function MyInfoScreen({ navigation }) {
     {
       label: '친구에게 공개한 사진',
       value: `${stats.shown}장`,
-      onPress: () => (stats.firstRoom ? navigation.navigate('Approve', { roomId: stats.firstRoom, manage: true }) : comingSoon('아직 공개한 사진이 없어요.')),
+      onPress: () => (stats.firstRoom ? navigation.navigate('Approve', { roomId: stats.firstRoom, manage: true }) : showNotice('아직 공개한 사진이 없어요.')),
     },
   ];
 
@@ -144,8 +144,8 @@ export default function MyInfoScreen({ navigation }) {
         <Button variant="outline" label="올린 사진 모두 삭제" onPress={() => setConfirm('delete')} style={styles.danger} />
 
         <View style={styles.links}>
-          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('terms').catch((error) => comingSoon(error.message))}>이용약관</Text>
-          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('privacy').catch((error) => comingSoon(error.message))}>개인정보 처리방침</Text>
+          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('terms').catch((error) => showNotice(error.message))}>이용약관</Text>
+          <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => openPolicy('privacy').catch((error) => showNotice(error.message))}>개인정보 처리방침</Text>
           <Text accessibilityRole="link" style={[styles.link, styles.underline]} onPress={() => signOut()}>로그아웃</Text>
           <Text accessibilityRole="button" style={styles.link} onPress={() => navigation.navigate('Withdraw')}>탈퇴하기</Text>
         </View>
