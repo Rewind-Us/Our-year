@@ -150,6 +150,10 @@ export default function ExportScreen({ navigation, route }) {
                 <PhotoBox uri={mySource} onLoad={() => markLoaded(mySource)} radius={12} style={styles.pairPhoto} />
                 <PhotoBox uri={friendSource} onLoad={() => markLoaded(friendSource)} radius={12} style={styles.pairPhoto} label={`${friendName}의 사진`} />
               </View>
+              <View style={styles.cardFoot}>
+                <Text style={styles.cardBrand}>{year}</Text>
+                <Text style={styles.cardBrand}>rewind us</Text>
+              </View>
             </View>
           )}
         </View>
@@ -208,11 +212,14 @@ const styles = StyleSheet.create({
   preview: { marginTop: 18, alignItems: 'center', backgroundColor: color.background },
   videoCard: { width: 96, height: 170, borderRadius: 16, backgroundColor: '#EDEDED', alignItems: 'center', justifyContent: 'center' },
   imageCard: { width: 240, borderRadius: 18, padding: 12, gap: 6, backgroundColor: color.background },
-  cardEyebrow: { fontSize: 11, color: color.muted },
-  cardTitle: { fontSize: 16, fontWeight: '900', color: color.text },
+  cardEyebrow: { marginTop: 3, fontSize: 11, color: color.muted },
+  cardTitle: { marginTop: -4, fontSize: 16, fontWeight: '900', color: color.text },
   playBadge: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
   pair: { flexDirection: 'row', gap: 6 },
   pairPhoto: { flex: 1, height: 130 },
+  // 저장, 공유한 카드 맨 아래. 왼쪽은 연도, 오른쪽은 앱 이름. 날짜처럼 회색으로 아주 작게 둬요.
+  cardFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: -2 },
+  cardBrand: { fontSize: 5.5, lineHeight: 5, letterSpacing: -0.1, color: color.muted },
   story: { position: 'absolute', left: -10000, top: 0, width: 270, height: 480, padding: 20, gap: 6, backgroundColor: '#FFFFFF' },
   storyEyebrow: { marginTop: 24, fontSize: 12, color: color.muted },
   storyTitle: { fontSize: 22, fontWeight: '900', color: color.text },
