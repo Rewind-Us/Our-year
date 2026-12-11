@@ -5,7 +5,7 @@ import { UPLOAD } from '../art/icons';
 import Svg, { Path } from 'react-native-svg';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import Button from '../components/Button';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -83,6 +83,7 @@ export default function YearbookScreen({ navigation, route }) {
   const [emptyStatus, setEmptyStatus] = useState('pending');
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(testRoomOpen);
+  const { height: windowHeight } = useWindowDimensions();
   const [scan, setScan] = useState(0);
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [limited, setLimited] = useState(false);
@@ -395,6 +396,8 @@ export default function YearbookScreen({ navigation, route }) {
     videoPages: frames.filter((frame) => frame.kind === 'photo').map(({ month, uri, friendUri }) => ({ month, uri, friendUri })),
   });
 
+  const frameSize = yearbookFrameSize(windowHeight, bookReady && proposals.length > 0);
+
   return (
     <Screen
       backgroundColor="#FFFFFF"
@@ -485,7 +488,7 @@ export default function YearbookScreen({ navigation, route }) {
         <Button label="친구와 찾은 순간 보기" variant="text"
           onPress={() => navigation.navigate(recapReady ? 'Recap' : 'Approve', { roomId })} />
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="다음 장면" disabled={holdFrame || isMeasuring} onPress={() => setIndex((index + 1) % frames.length)} style={styles.frame}>
+      <Pressable accessibilityRole="button" accessibilityLabel="다음 장면" disabled={holdFrame || isMeasuring} onPress={() => setIndex((index + 1) % frames.length)} style={[styles.frame, frameSize]}>
         {f.kind === 'intro' ? (
           <View style={styles.intro}>
             <Text style={styles.introYear}>{year}</Text>
@@ -524,7 +527,7 @@ export default function YearbookScreen({ navigation, route }) {
         )}
       </Pressable>
 
-      <View style={styles.controls}>
+      <View style={[styles.controls, { width: frameSize.width }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={paused ? '재생' : '일시정지'}
@@ -674,6 +677,18 @@ export default function YearbookScreen({ navigation, route }) {
         }} />
     </Screen>
   );
+}
+
+// 첫 화면에서 재생 버튼까지 하단 버튼에 가리지 않게, 화면 높이에 맞춰 9:16 프레임을 줄여요.
+const FRAME_MAX = { width: 246, height: 437 };
+const FRAME_MIN_HEIGHT = 320;
+const FRAME_RESERVED = 360;
+const OFFER_HEIGHT = 120;
+
+export function yearbookFrameSize(windowHeight, hasOffer) {
+  const room = windowHeight - FRAME_RESERVED - (hasOffer ? OFFER_HEIGHT : 0);
+  const height = Math.round(Math.max(FRAME_MIN_HEIGHT, Math.min(FRAME_MAX.height, room)));
+  return { width: Math.round((height * FRAME_MAX.width) / FRAME_MAX.height), height };
 }
 
 const styles = StyleSheet.create({
