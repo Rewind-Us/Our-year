@@ -179,3 +179,26 @@ def test_inline_mode_still_runs_without_worker(client, full_room, wookyung, minj
     both_submit(client, full_room, wookyung, minji)
 
     assert read_room(client, wookyung, full_room)["status"] == "reviewing"
+
+
+def test_background_preload_does_not_block_and_stops_on_failure():
+    """KAN-100: 잇기 모델은 뒤에서 불러요. 불러오는 동안 바로 돌아오고, 실패하면 워커를 멈추게 해요."""
+    release = threading.Event()
+    stop = threading.Event()
+    calls = []
+
+    def slow_load():
+        calls.append("start")
+        release.wait(5)
+
+    failed = worker.start_background_preload(slow_load, stop)
+    assert not stop.is_set() and not failed.is_set()  # 불러오기를 기다리지 않고 바로 돌아와요.
+    release.set()
+
+    def broken_load():
+        raise RuntimeError("sha256이 달라요")
+
+    stop2 = threading.Event()
+    failed2 = worker.start_background_preload(broken_load, stop2)
+    assert stop2.wait(5) and failed2.is_set()
+    assert calls == ["start"]
