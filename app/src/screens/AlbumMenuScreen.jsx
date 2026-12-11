@@ -8,7 +8,7 @@ import { DEMO_MODE } from '../config';
 import { clearLinking } from '../rooms/linkingMock';
 import { removeRoom } from '../rooms/roomStore';
 import { color, space } from '../theme';
-import { comingSoon } from '../utils/comingSoon';
+import { showNotice } from '../utils/notice';
 
 // 08.6 앨범 옵션 (앨범 상세에서 ··· 눌렀을 때)
 // 앨범에서 나가면 서버(POST /rooms/{id}/leave)가 내 사진만 지우고, 앨범은 친구에게 남아요(12/10 대흠 결정).
@@ -29,7 +29,7 @@ export default function AlbumMenuScreen({ navigation, route }) {
       if (!gone) {
         setBusy(false);
         setConfirm(false);
-        comingSoon(error.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요.' : '지금은 앨범에서 나가지 못했어요. 잠시 후 다시 시도해 주세요.');
+        showNotice(error.status === 0 ? '인터넷 연결을 확인하고 다시 시도해 주세요.' : '지금은 앨범에서 나가지 못했어요. 잠시 후 다시 시도해 주세요.');
         return;
       }
     }
