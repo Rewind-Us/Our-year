@@ -7,7 +7,8 @@ import { countScreenshots, readScreenshots, requestScreenshotPermission, uploadS
 // 캡처 화면은 useShotUpload()로 진행 상태만 보여 줘요. 한 번에 하나만 돌아요.
 const CONCURRENCY = 4;
 
-let state = { busy: false, notice: '', total: null };
+// owner는 올리기를 시작한 계정이에요. 다른 계정으로 다시 로그인하면 이전 계정의 안내 문구를 보여 주지 않아요.
+let state = { busy: false, notice: '', total: null, owner: null };
 const listeners = new Set();
 let running = null;
 
@@ -16,7 +17,7 @@ function update(patch) {
   listeners.forEach((listener) => listener(state));
 }
 
-export function useShotUpload() {
+export function useShotUpload(owner) {
   const [current, setCurrent] = useState(state);
   useEffect(() => {
     listeners.add(setCurrent);
@@ -25,11 +26,12 @@ export function useShotUpload() {
       listeners.delete(setCurrent);
     };
   }, []);
-  return current;
+  return current.owner === owner ? current : { busy: current.busy, notice: '', total: null, owner };
 }
 
-export function startShotUpload(year) {
+export function startShotUpload(year, owner) {
   if (!running) {
+    update({ owner });
     running = upload(year).finally(() => {
       running = null;
       update({ busy: false });
