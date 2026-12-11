@@ -32,13 +32,18 @@ export async function registerPushToken() {
 }
 
 // 로그아웃하기 전에 불러요. 로그인 토큰이 있어야 서버가 지워 줘요.
+// 로그아웃 버튼이 멈춰 보이지 않게 서버 응답은 최대 3초만 기다려요.
+// 늦은 요청은 뒤에서 계속 가고, 실패해도 다음 로그인 때 서버가 토큰 주인을 바꿔요.
+const UNREGISTER_WAIT_MS = 3000;
+
 export async function unregisterPushToken() {
   if (!pushSupported()) return;
   const token = await AsyncStorage.getItem(LAST_TOKEN_KEY).catch(() => null);
   if (!token) return;
-  try {
-    await api.delete('/me/push-tokens', { token });
-  } finally {
-    await AsyncStorage.removeItem(LAST_TOKEN_KEY).catch(() => {});
-  }
+  await AsyncStorage.removeItem(LAST_TOKEN_KEY).catch(() => {});
+  const request = api.delete('/me/push-tokens', { token }).catch(() => {});
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, UNREGISTER_WAIT_MS); });
+  await Promise.race([request, timeout]);
+  clearTimeout(timer);
 }
