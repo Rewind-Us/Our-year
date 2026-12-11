@@ -99,3 +99,13 @@ def test_model_revision_is_pinned_to_commit_hash():
     source = (SERVER / "app" / "linking_v1" / "model.py").read_text(encoding="utf-8")
     for name in ("MODEL_REVISION", "BASE_REVISION"):
         assert re.search(rf'^{name} = "[0-9a-f]{{40}}"$', source, flags=re.M), name
+
+
+def test_worker_runs_real_shot_model():
+    """KAN-103: 운영 워커가 가짜 캡처 결과(mock)를 내지 않게 해요."""
+    env = _toml("fly.worker.toml")["env"]
+    assert env["SHOT_ANALYZER"] == "model"
+    dockerfile = (SERVER / "Dockerfile.worker").read_text(encoding="utf-8")
+    assert f"SHOT_MODEL_DIR={env['SHOT_MODEL_DIR']}" in dockerfile
+    assert "--mount=type=secret,id=HF_TOKEN" in dockerfile
+    assert "scripts.download_shot_model" in dockerfile
