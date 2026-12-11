@@ -15,6 +15,13 @@ export function useLinking(roomId, { tickMs, poll = false } = {}) {
   const [message, setMessage] = useState('');
   const pending = useRef(null);
 
+  // 다른 방으로 바뀌면 이전 방 내용을 비워요.
+  useEffect(() => {
+    setRoom(null);
+    setData(null);
+    setLoaded(false);
+  }, [roomId]);
+
   const reload = useCallback(async () => {
     if (!roomId) return null;
     pending.current?.abort();
@@ -33,7 +40,7 @@ export function useLinking(roomId, { tickMs, poll = false } = {}) {
       return result.data;
     } catch (error) {
       if (controller.signal.aborted) return null;
-      setData(null);
+      // 잠깐 실패해도(503, 네트워크) 이미 보이던 앨범과 회고를 비우지 않아요. 처음부터 실패면 그대로 null이에요.
       setMessage(error.message || '후보를 불러오지 못했어요.');
       return null;
     } finally {
@@ -53,7 +60,7 @@ export function useLinking(roomId, { tickMs, poll = false } = {}) {
       active = false;
       clearTimeout(timer);
       pending.current?.abort();
-      if (!DEMO_MODE) setData(null);
+      // 다른 화면(앨범 옵션, 공유 시트 등)을 위에 띄워도 뒤 화면 내용은 그대로 둬요. 돌아오면 바로 새로 불러요.
     };
   }, [poll, reload]));
 
