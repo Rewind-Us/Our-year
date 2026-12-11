@@ -134,10 +134,9 @@ export default function MyInfoScreen({ navigation }) {
           ))}
           <View style={styles.row}>
             <View style={styles.rowText}>
-              <Text style={styles.rowLabel}>사진 보관 기간</Text>
-              <Text style={styles.rowSub}>분석이 끝난 사진은 이 기간 뒤 자동으로 지워요</Text>
+              <Text style={styles.rowLabel}>사진 보관</Text>
+              <Text style={styles.rowSub}>앨범 사진은 앨범을 나가면, 캡처까지 모든 사진은 탈퇴하면 지워요</Text>
             </View>
-            <Text style={styles.rowValue}>[합의 후]</Text>
           </View>
         </View>
 
