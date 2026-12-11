@@ -139,7 +139,7 @@ def get_linking_engine(settings: Settings) -> LinkingEngine:
 def preload(settings: Settings) -> None:
     """워커 시작 때 모델을 미리 불러요. 가중치를 못 받거나 sha256이 다르면 여기서 멈춰요."""
     if settings.linking_engine == "model":
-        logger.info("잇기 모델 v1을 불러와요(처음에는 Hugging Face에서 약 920MB를 받아요).")
+        logger.info("잇기 모델 v1(약 920MB)을 불러와요. 이미지에 들어 있으면 받지 않고 디스크에서 읽어요.")
         get_linking_engine(settings)
         logger.info("잇기 모델 v1 준비 끝")
 

@@ -1,7 +1,7 @@
 """분석 워커(KAN-43): jobs 줄에서 작업을 가져가 분석해요.
 
 API 서버와 따로 띄워요. 모델(MegaLoc, KAN-44)은 워커에만 올라가서 API 서버는 가볍게 남아요.
-LINKING_ENGINE=model이면 시작할 때 잇기 모델 v1을 불러 두고(app/linking.py), 아니면 가짜 분석으로 돌아요.
+LINKING_ENGINE=model이면 시작할 때 잇기 모델 v1을 뒤에서 불러 두고(app/linking.py, KAN-100), 아니면 가짜 분석으로 돌아요.
 워커를 여러 개 띄워도 작업 하나는 한 워커만 가져가요(app/analysis.py claim_next_job).
 
     python -m app.worker           계속 돌면서 작업을 처리해요. Ctrl+C 또는 SIGTERM이면 지금 작업을 끝내고 멈춰요.
@@ -135,6 +135,22 @@ def run_forever(make_session: Callable[[], Session], settings: Settings, stop: t
         stop.wait(settings.worker_poll_seconds)
 
 
+def start_background_preload(load: Callable[[], None], stop: threading.Event) -> threading.Event:
+    """load()를 뒤에서 돌려요. 실패하면 오류를 남기고 stop을 켜서 워커를 끝내요. 실패했는지 알려 주는 Event를 돌려줘요."""
+    failed = threading.Event()
+
+    def target() -> None:
+        try:
+            load()
+        except Exception:
+            logger.exception("잇기 모델을 불러오지 못했어요. 워커를 오류로 끝내요.")
+            failed.set()
+            stop.set()
+
+    threading.Thread(target=target, name="linking-preload", daemon=True).start()
+    return failed
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="올해 우리는 분석 워커")
     parser.add_argument("--once", action="store_true", help="작업을 하나만 처리하고 끝내요")
@@ -145,16 +161,19 @@ def main(argv: list[str] | None = None) -> None:
 
     settings = get_settings()
     make_session = _cached_sessionmaker()  # DATABASE_URL이 비어 있으면 여기서 RuntimeError로 멈춰요.
-    # LINKING_ENGINE=model이면 잇기 모델을 미리 불러요(KAN-44). 못 받거나 sha256이 다르면 작업을 가져가기 전에 멈춰요.
     from app.linking import preload
 
-    preload(settings)
     if args.once:
+        # 확인용이라 모델을 먼저 다 불러요. 못 받거나 sha256이 다르면 작업을 가져가기 전에 멈춰요.
+        preload(settings)
         if not run_once(make_session, settings):
             logger.info("줄에 작업이 없어요.")
         return
 
     stop = threading.Event()
+    # LINKING_ENGINE=model이면 잇기 모델(KAN-44)을 뒤에서 불러요(KAN-100). 불러오는 데 약 70초 걸려서,
+    # 그동안 캡처 분석은 바로 처리하고 잇기 작업만 모델 준비를 기다려요(app/linking.py get_linking_engine 잠금).
+    preload_failed = start_background_preload(lambda: preload(settings), stop)
 
     def request_stop(signum, _frame):
         logger.info("멈춤 신호(%s)를 받았어요. 지금 작업을 끝내고 멈춰요.", signal.Signals(signum).name)
@@ -170,6 +189,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     run_forever(make_session, settings, stop)
     logger.info("분석 워커 멈춤")
+    if preload_failed.is_set():
+        # 오류 종료라 Fly가 다시 켜요(fly.worker.toml restart on-failure).
+        sys.exit(1)
 
 
 if __name__ == "__main__":
