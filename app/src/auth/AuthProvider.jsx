@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, setTokenProvider } from '../api/client';
+import { registerPushToken, unregisterPushToken } from '../push/pushTokens';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 // 로그인 상태를 앱 전체에 알려 줘요.
@@ -45,6 +46,8 @@ export function AuthProvider({ children }) {
       setMe(data);
       setEntryRoute(entryRouteFor(data));
       setStatus('signedIn');
+      // 토큰이 바뀔 수 있어서 로그인할 때마다 다시 등록해요. 실패해도 로그인은 그대로예요.
+      registerPushToken().catch(() => {});
       return data;
     } catch (error) {
       setMeError(error);
@@ -101,6 +104,8 @@ export function AuthProvider({ children }) {
   // next는 로그아웃한 뒤 보여 줄 화면이에요. 탈퇴한 뒤에는 서버에 계정이 없어서 이 휴대폰의 로그인만 지워요(local).
   const signOut = useCallback(async ({ next = 'Start', scope } = {}) => {
     signedOutRouteRef.current = next;
+    // 이 휴대폰이 알림을 더 받지 않게 로그인 토큰이 있을 때 먼저 지워요. 탈퇴한 뒤에는 서버가 이미 지웠어요.
+    if (scope !== 'local') await unregisterPushToken().catch(() => {});
     if (supabase) await supabase.auth.signOut(scope ? { scope } : undefined);
   }, []);
 

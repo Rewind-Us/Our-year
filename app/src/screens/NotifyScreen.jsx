@@ -4,11 +4,12 @@ import { StyleSheet, Text, View } from 'react-native';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
+import { registerPushToken } from '../push/pushTokens';
 import { color, space } from '../theme';
 
 // 04.5 알림 권한
 // 아직 알림 권한을 묻지 않았을 때만 보여 줘요. 이미 정했으면 바로 분석 상태로 넘어가요.
-// 실제 푸시 발송은 Apple 개발자 계정과 서버 작업 뒤에 붙여요.
+// 허용하면 푸시 토큰을 서버에 등록해요(KAN-83). 실제 발송에는 EAS에 올린 Apple 푸시 키가 필요해요.
 const EXAMPLES = [
   { time: '지금', text: '친구가 사진을 다 골랐어요. 분석을 시작할게요.' },
   // 후보 수는 분석이 끝나야 알 수 있어요(최대 24개). 예시라서 개수는 적지 않아요.
@@ -35,7 +36,9 @@ export default function NotifyScreen({ navigation, route }) {
   const allow = async () => {
     setBusy(true);
     try {
-      await Notifications.requestPermissionsAsync();
+      const result = await Notifications.requestPermissionsAsync();
+      // 허용하면 바로 토큰을 등록해요. 실패해도 다음 로그인 때 다시 등록해요.
+      if (result.granted) registerPushToken().catch(() => {});
     } catch {
       // 권한 창을 못 띄워도 넘어가요.
     }
