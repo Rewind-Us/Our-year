@@ -155,7 +155,7 @@ function RealShots({ navigation }) {
           <Button label="전체 캡처 보기" variant="text" onPress={() => navigation.navigate('ShotCategory')} />
         ) : null}
         {data?.hiddenCount ? (
-          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE)} />
+          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: data.hiddenCount })} />
         ) : null}
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
@@ -200,7 +200,7 @@ function DemoShots({ navigation }) {
       <ScrollView contentContainerStyle={styles.content}>
         <Heading total={total ?? SAMPLE_TOTAL} onReview={() => navigation.navigate('ShotDetail')} />
         {hiddenCount ? (
-          <Button label={`숨긴 캡처 ${hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE)} />
+          <Button label={`숨긴 캡처 ${hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hiddenCount })} />
         ) : null}
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>

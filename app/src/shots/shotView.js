@@ -39,3 +39,14 @@ export function groupSameTitle(shots) {
   return cards;
 }
 export const savedMonth = (shot) => new Date(shot.saved_at).getMonth() + 1;
+
+// 머리말 숫자예요. 목록은 30장씩 받아서, 캡처 탭이 알려 준 전체 수에서 되돌린 수를 빼요.
+// 전체 수를 모르면 받은 만큼만 세고, 더 있으면 「넘게」를 붙여요.
+export function hiddenCountLabel({ total, restored, loadedCount, hasMore }) {
+  if (Number.isFinite(total)) {
+    const left = Math.max(total - restored, loadedCount);
+    return left > 0 ? `${left}장을 숨겨 뒀어요.` : undefined;
+  }
+  if (loadedCount <= 0) return undefined;
+  return hasMore ? `${loadedCount}장 넘게 숨겨 뒀어요.` : `${loadedCount}장을 숨겨 뒀어요.`;
+}
