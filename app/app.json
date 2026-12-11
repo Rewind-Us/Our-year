@@ -92,7 +92,10 @@
           }
         ]
       },
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "associatedDomains": [
+        "applinks:our-year-api.fly.dev"
+      ]
     },
     "plugins": [
       [

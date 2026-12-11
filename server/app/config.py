@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     public_base_url: str | None = None
     # 공유 페이지의 「앱으로 만들기」 버튼이 여는 주소.
     app_store_url: str = "https://apps.apple.com/kr/app/id6845486393"
+    # 초대 링크(KAN-90)를 앱으로 여는 연결 파일에 들어가는 Apple 팀 ID. 비어 있으면 연결 파일은 404예요.
+    apple_team_id: str | None = None
 
     # App Store 심사용 가상 친구(KAN-85, app/demo_reviewer.py). 비어 있으면 꺼져요. 일반 사용자 ID는 절대 넣지 않아요.
     demo_reviewer_user_ids: str | None = None
