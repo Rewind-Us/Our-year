@@ -10,12 +10,14 @@ import Icon from '../components/Icon';
 import PhotoBox from '../components/PhotoBox';
 import SketchBorder from '../components/SketchBorder';
 import { formatWhen, friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
+import { canShareToStory, shareToStory, STORY_SIZE } from '../share/instagramStory';
 import { useLinking } from '../rooms/useLinking';
 import { color, font, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
 
 // 09 공유 시트 (이어북, 회고 카드, 앨범에서 열려요)
-// 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상 만들기와 인스타그램 스토리 공유는 다음 단계예요.
+// 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상 만들기는 다음 단계예요.
+// 인스타그램 스토리는 9:16 스토리 이미지를 만들어 보내요. 인스타가 없으면 아이폰 공유 창으로 보내요.
 // 카카오톡, 메시지는 아이폰 공유 창을 열어요.
 const TARGETS = [
   { key: 'insta', label: '인스타그램\n스토리', icon: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM17.5 6.5v.01' },
@@ -25,11 +27,12 @@ const TARGETS = [
 ];
 
 export default function ExportScreen({ navigation, route }) {
-  const { roomId, from = 'yearbook', momentId } = route.params;
+  const { roomId, from = 'yearbook', momentId, coverUri, coverFriendUri } = route.params;
   const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const [format, setFormat] = useState(from === 'yearbook' ? 'video' : 'image');
   const [saved, setSaved] = useState('');
   const cardRef = useRef(null);
+  const storyRef = useRef(null);
   const exporting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [loadedPhotos, setLoadedPhotos] = useState({});
@@ -45,15 +48,18 @@ export default function ExportScreen({ navigation, route }) {
   const sourceKey = (source) => typeof source === 'string' ? source : source?.uri;
   const cardReady = Boolean(moment) && [mySource, friendSource].every((source) => !source || loadedPhotos[sourceKey(source)]);
   const markLoaded = (source) => setLoadedPhotos((prev) => ({ ...prev, [sourceKey(source)]: true }));
+  // 스토리 이미지: 이어북 탭은 이어북 사진, 회고 카드 탭은 그 순간의 두 사진이에요.
+  const storyPhotos = (format === 'video' ? [coverUri, coverFriendUri] : [mySource, friendSource]).filter(Boolean);
+  const storyReady = (format === 'video' || cardReady) && storyPhotos.every((source) => loadedPhotos[sourceKey(source)]);
 
-  const exportImage = async (useFile, failure) => {
-    if (exporting.current || !cardReady || !cardRef.current) return;
+  const exportImage = async (useFile, failure, { ref = cardRef, ready = cardReady, options } = {}) => {
+    if (exporting.current || !ready || !ref.current) return;
     exporting.current = true;
     setBusy(true);
     setSaved('');
     let uri;
     try {
-      uri = await captureRef(cardRef.current, { format: 'png', quality: 1 });
+      uri = await captureRef(ref.current, { format: 'png', quality: 1, ...options });
       await useFile(uri);
     } catch {
       setSaved(failure);
@@ -65,7 +71,13 @@ export default function ExportScreen({ navigation, route }) {
   };
 
   const share = async (key) => {
-    if (key === 'insta') return comingSoon('인스타그램 스토리 공유는 다음 단계에서 붙여요.');
+    if (key === 'insta') {
+      const story = { ref: storyRef, ready: storyReady, options: STORY_SIZE };
+      return exportImage(async (url) => {
+        if (await canShareToStory()) await shareToStory(url);
+        else await Share.share({ url });
+      }, '인스타그램으로 공유하지 못했어요.', story);
+    }
     if (key === 'link') return comingSoon('공유 링크는 웹 페이지가 생기면 붙여요.');
     if (format === 'image' && Platform.OS === 'ios') {
       return exportImage((url) => Share.share({ url }), '회고 카드를 공유하지 못했어요.');
@@ -142,9 +154,21 @@ export default function ExportScreen({ navigation, route }) {
           )}
         </View>
 
+        {/* 인스타 스토리로 보낼 9:16 이미지. 화면 밖에 그려 두고 캡처해요. */}
+        <View ref={storyRef} collapsable={false} style={styles.story} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={styles.storyEyebrow}>{format === 'video' ? `${year} 이어북` : when}</Text>
+          <Text style={styles.storyTitle}>{title}</Text>
+          <View style={styles.storyPhotos}>
+            {storyPhotos.map((source) => (
+              <PhotoBox key={sourceKey(source)} uri={source} onLoad={() => markLoaded(source)} radius={14} style={styles.storyPhoto} />
+            ))}
+          </View>
+          <Text style={styles.storyBrand}>올해 우리는</Text>
+        </View>
+
         <View style={styles.targets}>
           {TARGETS.map((t) => (
-            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
+            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (t.key === 'insta' ? !storyReady : format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
               <View style={styles.targetIcon}>
                 <SketchBorder corner={28} />
                 <View><Icon paths={[t.icon]} size={22} strokeWidth={1.8} /></View>
@@ -189,6 +213,12 @@ const styles = StyleSheet.create({
   playBadge: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.text, alignItems: 'center', justifyContent: 'center' },
   pair: { flexDirection: 'row', gap: 6 },
   pairPhoto: { flex: 1, height: 130 },
+  story: { position: 'absolute', left: -10000, top: 0, width: 270, height: 480, padding: 20, gap: 6, backgroundColor: '#FFFFFF' },
+  storyEyebrow: { marginTop: 24, fontSize: 12, color: color.muted },
+  storyTitle: { fontSize: 22, fontWeight: '900', color: color.text },
+  storyPhotos: { flex: 1, marginTop: 12, gap: 8 },
+  storyPhoto: { flex: 1 },
+  storyBrand: { marginTop: 12, textAlign: 'center', fontSize: 12, fontWeight: '700', color: color.muted },
   targets: { flexDirection: 'row', gap: 4, marginTop: 18 },
   target: { flex: 1, alignItems: 'center', gap: 8 },
   targetIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
