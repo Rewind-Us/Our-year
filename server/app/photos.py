@@ -34,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import demo_reviewer
 from app.analysis import expire_stale_analysis, run_fake_analysis
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
@@ -393,6 +394,7 @@ def submit_photos(
     session: SessionDep,
     settings: SettingsDep,
     make_session: SessionMakerDep,
+    storage: StorageDep,
 ) -> RoomResponse:
     """고른 사진을 제출해요. 마지막 사람이 제출하면 분석 작업을 하나 만들고 방이 analyzing이 돼요."""
     # 방 줄을 잠가서 같은 방의 제출을 한 번에 하나씩 처리해요.
@@ -441,6 +443,10 @@ def submit_photos(
     session.flush()  # submission_photos가 가리킬 제출 줄을 먼저 넣어요.
     session.add_all(SubmissionPhoto(room_id=room.id, user_id=user.id, photo_id=photo_id) for photo_id in wanted)
     session.flush()
+    try:
+        demo_reviewer.submit_copies(session, storage, room, user.id, wanted)  # 심사 계정만(KAN-85)
+    except StorageError as exc:
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
 
     new_job_id = None
     member_count = session.scalar(select(func.count()).select_from(RoomMember).where(RoomMember.room_id == room.id))

@@ -39,6 +39,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import demo_reviewer
 from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.candidates import _load_states
@@ -193,6 +194,9 @@ def create_share_link(
         response.status_code = status.HTTP_201_CREATED
     else:
         _accept(session, link, user.id)
+    friend = demo_reviewer.friend_in_room(session, room, user.id)
+    if friend is not None:
+        _consent(session, link, friend)  # 심사 계정이면 가상 친구도 동의해요(KAN-85).
     out = _link_out(session, request, link, user.id)
     session.commit()
     return out
