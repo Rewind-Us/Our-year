@@ -29,6 +29,9 @@ export async function routeForPush(data, loadRoom = getRoom) {
   if (data.type === 'recap_ready') return { name: 'Recap', params: { roomId } };
   if (data.type === 'friend_submitted') return { name: 'Status', params: { roomId } };
   if (data.type === 'friend_left') return { name: 'AlbumDetail', params: { roomId } };
+  // 친구가 공유 링크를 만들면 공유 시트에서 동의해요(KAN-89). 열리면 회고로 가요.
+  if (data.type === 'share_requested') return { name: 'Export', params: { roomId, from: 'recap' } };
+  if (data.type === 'share_ready') return { name: 'Recap', params: { roomId } };
   if (data.type === 'analysis_finished' || data.type === 'friend_reviewed') {
     const room = await loadRoom(roomId).catch(() => null);
     return routeForRoom(roomId, room);
