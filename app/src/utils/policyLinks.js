@@ -1,8 +1,11 @@
 import { Linking } from 'react-native';
+import { API_URL } from '../config';
 
-const POLICY_URLS = {
-  terms: process.env.EXPO_PUBLIC_TERMS_URL,
-  privacy: process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL,
+// 약관과 개인정보 처리방침은 API 서버의 /terms, /privacy 웹페이지예요(KAN-70, server/app/web).
+// 다른 주소에 올리면 EXPO_PUBLIC_TERMS_URL, EXPO_PUBLIC_PRIVACY_POLICY_URL로 바꿔요.
+export const POLICY_URLS = {
+  terms: process.env.EXPO_PUBLIC_TERMS_URL || `${API_URL}/terms`,
+  privacy: process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL || `${API_URL}/privacy`,
 };
 
 export async function openPolicy(type) {
