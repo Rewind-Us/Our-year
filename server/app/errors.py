@@ -9,10 +9,16 @@
 앱은 `code`로만 화면을 나누고 `message`는 그대로 보여 줘도 되는 안내 문구예요.
 """
 
+import logging
+
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
 
 # 우리 코드가 code를 정하지 않은 오류(FastAPI, Starlette가 직접 낸 오류)에 붙이는 code와 문구
 DEFAULT_ERRORS: dict[int, tuple[str, str]] = {
@@ -49,6 +55,16 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     return JSONResponse(body, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
+async def db_busy_handler(request: Request, exc: Exception) -> JSONResponse:
+    # 요청이 몰려 DB 연결 풀이 다 찼거나(PoolTimeoutError) DB 연결이 잠깐 끊긴 경우(OperationalError)예요(KAN-107).
+    # 앱이 잠시 뒤 다시 시도할 수 있게 500 대신 503과 Retry-After를 보내요. 예외 메시지는 접속 정보가 섞일 수 있어 종류만 남겨요.
+    logger.warning("DB 바쁨 %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    body = error_body("server_busy", "사람이 많아 잠시 느려요. 조금 뒤에 다시 시도해 주세요.")
+    return JSONResponse(body, status_code=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "2"})
+
+
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(PoolTimeoutError, db_busy_handler)
+    app.add_exception_handler(OperationalError, db_busy_handler)
