@@ -10,7 +10,7 @@ import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
 import Svg, { Path } from 'react-native-svg';
 import { API_URL, DEMO_MODE } from '../config';
-import { savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
+import { cleanTitle, savedMonth, shotStatusText, shotTitle, titleCandidates } from '../shots/shotView';
 import { categoryOf, decide, editMockShot, getMockShot, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color, radius } from '../theme';
@@ -112,14 +112,14 @@ function Linked({ text }) {
 
 // 모델이 고른 제목 후보(최대 3개, 점수순). 하나를 누르면 그 제목으로 저장해요(KAN-59).
 function TitleCandidates({ shot, disabled, onPick }) {
-  const candidates = shot.title_candidates ?? [];
+  const candidates = titleCandidates(shot);
   if (shot.status !== 'done' || candidates.length < 2) return null;
   return (
     <View style={styles.section}>
       <Text style={styles.note}>어떤 제목이 맞나요? 고르면 바로 저장해요.</Text>
       <View style={styles.chips} accessibilityRole="radiogroup">
         {candidates.map((candidate) => {
-          const selected = candidate === shot.display_title;
+          const selected = candidate === cleanTitle(shot.display_title);
           return (
             <Pressable
               key={candidate}

@@ -1,3 +1,4 @@
+import * as WebBrowser from 'expo-web-browser';
 import { Linking } from 'react-native';
 import { API_URL } from '../config';
 
@@ -11,5 +12,10 @@ export const POLICY_URLS = {
 export async function openPolicy(type) {
   const url = POLICY_URLS[type];
   if (!url?.startsWith('https://')) throw new Error('문서 링크를 준비하고 있어요.');
-  await Linking.openURL(url);
+  // 앱 안에서 열어요. Safari 앱으로 나가면 돌아오기 어렵고 사용자의 탭이 섞여요(KAN-122).
+  try {
+    await WebBrowser.openBrowserAsync(url, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET });
+  } catch {
+    await Linking.openURL(url);
+  }
 }

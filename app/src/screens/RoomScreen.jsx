@@ -106,8 +106,6 @@ export default function RoomScreen({ navigation, route }) {
         </View>
       }
     >
-      <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
-        navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Room' })} />
       <SketchCard style={styles.card}>
         <View style={styles.person}>
           <Avatar name={me?.nickname} size={72} />
@@ -139,6 +137,12 @@ export default function RoomScreen({ navigation, route }) {
           </Pressable>
         </View>
       </SketchCard>
+      {/* 제목 바로 아래에 붙어 있던 버튼을 초대 코드 아래로 내렸어요(KAN-122). 친구를 기다리는 동안 할 다음 일이에요. */}
+      <View style={styles.yearbook}>
+        <Text style={styles.yearbookNote}>친구를 기다리는 동안 내 사진으로 올해를 먼저 묶어 볼 수 있어요.</Text>
+        <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
+          navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Room' })} />
+      </View>
       <FormMessage>{message}</FormMessage>
     </Screen>
   );
@@ -146,6 +150,8 @@ export default function RoomScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  yearbook: { marginTop: 28, gap: 10 },
+  yearbookNote: { fontSize: 14, lineHeight: 20, color: color.subtle, textAlign: 'center' },
   card: {
     marginTop: 28,
     flexDirection: 'row',

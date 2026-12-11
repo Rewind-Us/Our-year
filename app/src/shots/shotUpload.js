@@ -70,8 +70,9 @@ async function upload(year) {
         failed += 1;
       }
     });
-    if (failed) update({ notice: `${sent}장 올렸어요. ${failed}장은 다시 시도해 주세요.` });
-    else if (sent) update({ notice: `${sent}장 올렸어요.` });
+    if (failed) update({ notice: `새 캡처 ${sent}장을 올렸어요. ${failed}장은 다시 시도해 주세요.` });
+    // 다시 올리기 중이었으면 이번에 올린 수만 세요. 전체 수(168장)와 헷갈리지 않게 「새 캡처」라고 해요(KAN-122).
+    else if (sent) update({ notice: `새 캡처 ${sent}장을 올렸어요.` });
     else update({ notice: found ? '올릴 새 캡처가 없어요.' : '올해 저장한 캡처가 없어요.' });
   } catch (err) {
     const reason = err.message || '캡처를 올리지 못했어요.';

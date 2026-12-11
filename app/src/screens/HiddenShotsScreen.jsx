@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getAuthorizationHeaders } from '../api/client';
 import { listHiddenShots, restoreShot } from '../api/shotsHidden';
-import { hiddenCountLabel } from '../shots/shotView';
+import { cleanTitle, hiddenCountLabel } from '../shots/shotView';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
@@ -161,7 +161,7 @@ export default function HiddenShotsScreen({ navigation, route }) {
           {items.length > 0 ? (
             <SketchCard corner={24} style={styles.card}>
               {items.map((shot, index) => {
-                const title = shot.display_title || '제목 없음';
+                const title = cleanTitle(shot.display_title) || '제목 없음';
                 return (
                   <View key={shot.shot_id}>
                     <View style={styles.row}>
