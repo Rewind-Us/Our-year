@@ -5,9 +5,26 @@ export function isScreenshot(asset) {
   return Array.isArray(subtypes) ? subtypes.includes('screenshot') : subtypes === 'screenshot';
 }
 
-// [{ month, photos }] 에서 캡처를 빼요. 사진이 하나도 안 남은 달은 빼요.
+// 카메라는 PNG, GIF, WebP를 만들지 않아요. 이런 파일은 웹이나 메신저에서 저장한 그림이라 이어북 추천에서 빼요(KAN-122).
+const SAVED_IMAGE_EXTENSIONS = new Set(['png', 'gif', 'webp']);
+
+export function isSavedImage(asset) {
+  const extension = asset?.filename?.split('.').pop()?.toLowerCase();
+  return Boolean(extension && SAVED_IMAGE_EXTENSIONS.has(extension));
+}
+
+// 이어북 자동 추천에 쓰지 않는 사진: 화면 캡처, 저장한 그림.
+export function isNotCameraPhoto(asset) {
+  return isScreenshot(asset) || isSavedImage(asset);
+}
+
+export function cameraPhotos(photos) {
+  return (photos ?? []).filter((photo) => !isNotCameraPhoto(photo));
+}
+
+// [{ month, photos }] 에서 캡처와 저장한 그림을 빼요. 사진이 하나도 안 남은 달은 빼요.
 export function withoutScreenshots(months) {
   return months
-    .map(({ month, photos }) => ({ month, photos: photos.filter((photo) => !isScreenshot(photo)) }))
+    .map(({ month, photos }) => ({ month, photos: cameraPhotos(photos) }))
     .filter(({ photos }) => photos.length > 0);
 }

@@ -16,7 +16,7 @@ import YearbookSuggestions from '../components/YearbookSuggestions';
 import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
 import { seedYearbookTestBook, YEARBOOK_TEST_IMAGES, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
-import { withoutScreenshots } from '../photos/screenshotFilter';
+import { cameraPhotos, withoutScreenshots } from '../photos/screenshotFilter';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
 import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
@@ -59,7 +59,8 @@ export default function YearbookScreen({ navigation, route }) {
     const score = await loadScorer().catch(() => null);
     if (!score || isCancelled()) return [];
     const detectPerson = loadPersonDetector ? await loadPersonDetector().catch(() => null) : null;
-    const result = await pickYearbookPhoto(photos, score, isCancelled, undefined, {
+    // 사진 바꾸기 화면의 「추천 사진」에도 캡처와 저장한 그림은 넣지 않아요(KAN-122).
+    const result = await pickYearbookPhoto(cameraPhotos(photos), score, isCancelled, undefined, {
       detectPerson, rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
     });
     return result?.candidates ?? [];
@@ -574,7 +575,8 @@ export default function YearbookScreen({ navigation, route }) {
             : `월별 대표사진을 고르는 중이에요 (${frames.slice(1).filter((frame) => frame.status !== 'pending').length}/12개월).`}
         </Text>
         : null}
-      {!selection && yearPhotoCount !== null ? (
+      {/* 다 고른 뒤에는 이 안내를 숨겨요. 아래 「사진 보관함에서 고르기」가 공유 버튼 뒤로 반쯤 가려졌어요(KAN-122). */}
+      {!selection && yearPhotoCount !== null && hasPendingMonths ? (
         <Text style={styles.loading}>올해 사진 {yearPhotoCount}장 불러왔어요.</Text>
       ) : null}
       {selection ? (
@@ -684,7 +686,8 @@ export default function YearbookScreen({ navigation, route }) {
 // 첫 화면에서 재생 버튼까지 하단 버튼에 가리지 않게, 화면 높이에 맞춰 9:16 프레임을 줄여요.
 const FRAME_MAX = { width: 246, height: 437 };
 const FRAME_MIN_HEIGHT = 320;
-const FRAME_RESERVED = 360;
+// 제목, 달 버튼, 아래 고정 버튼 두 개(공유하기, 돌아가기) 자리를 빼요. 360이면 iPhone 17에서 아래 버튼이 가려졌어요(KAN-122).
+const FRAME_RESERVED = 460;
 const OFFER_HEIGHT = 120;
 
 export function yearbookFrameSize(windowHeight, hasOffer) {

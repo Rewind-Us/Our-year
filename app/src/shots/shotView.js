@@ -15,7 +15,44 @@ export function shotStatusText(shot) {
   }
 }
 
-export const shotTitle = (shot) => shot.display_title ?? '제목 없는 캡처';
+const PAIRS = { '[': ']', '(': ')', '<': '>', '「': '」', '『': '』', '"': '"', "'": "'", '“': '”', '‘': '’', '{': '}' };
+const CLOSERS = Object.fromEntries(Object.entries(PAIRS).map(([open, close]) => [close, open]));
+
+// OCR 제목에서 짝이 없는 괄호, 따옴표와 앞뒤 문장부호를 떼요(KAN-122). 예: 「[Pokemon Christmas Tree」 → 「Pokemon Christmas Tree」
+export function cleanTitle(text) {
+  let title = String(text ?? '').replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 4 && title; i += 1) {
+    const before = title;
+    const first = title[0];
+    if (PAIRS[first] && !title.slice(1).includes(PAIRS[first])) title = title.slice(1).trim();
+    const last = title[title.length - 1];
+    if (last && CLOSERS[last] && !title.slice(0, -1).includes(CLOSERS[last])) title = title.slice(0, -1).trim();
+    title = title.replace(/^[\s.,:;·\-_|~*#]+/, '').replace(/[\s,:;·\-_|~*#]+$/, '');
+    if (title === before) break;
+  }
+  return title;
+}
+
+// 글자(한글, 영문, 숫자)가 두 개 이상인 제목만 후보로 보여 줘요. 「Q.」 같은 조각은 빼요.
+export function usableTitle(text) {
+  const title = cleanTitle(text);
+  return (title.match(/[0-9A-Za-z\uAC00-\uD7A3]/g) ?? []).length >= 2 ? title : '';
+}
+
+export function titleCandidates(shot) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of shot.title_candidates ?? []) {
+    const title = usableTitle(raw);
+    if (title && !seen.has(title)) {
+      seen.add(title);
+      out.push(title);
+    }
+  }
+  return out;
+}
+
+export const shotTitle = (shot) => cleanTitle(shot.display_title) || '제목 없는 캡처';
 
 // 제목 비교용: 띄어쓰기, 대소문자, 문장부호 차이는 같은 곳으로 봐요.
 const titleKey = (title) => String(title).toLowerCase().replace(/[\s.,·・\-_'"!?()[\]]/g, '');
