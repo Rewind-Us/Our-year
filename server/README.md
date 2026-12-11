@@ -325,7 +325,7 @@ GET /me
 ## 캡처 올리기, 조회와 수정 (KAN-57, KAN-58)
 
 - `POST /shots`는 `multipart/form-data`로 `file` 한 장, `client_shot_id`, `consent=true`, 선택 `captured_at`을 받아요. 처음엔 201과 `queued` 캡처, 같은 사용자의 같은 ID 재전송에는 200과 기존 캡처를 돌려줘요. 약관과 사진 분석에 동의한 뒤 올려요. 사용자당 `SHOT_UPLOAD_LIMIT`(기본 2,000장)에 도달하면 새 ID는 422 `shot_count_out_of_range`를 받아요. 같은 ID의 재전송은 계속 200이에요.
-- 잇기 사진과 같은 파일 검사, 용량 제한(`PHOTO_MAX_BYTES`, 기본 5MB), EXIF 제거를 적용해요. 작은 글씨를 OCR에서 읽을 수 있도록 캡처의 긴 변은 `SHOT_MAX_EDGE`(기본 2560px)까지 줄여요. 0이면 축소하지 않아요. 파일은 기존 비공개 버킷의 `shots/{사용자 ID}/{캡처 ID}.{확장자}`에 보관해요. 미리보기(`GET /shots/{shot_id}/preview`)는 소유자만 열 수 있어요. 계정 삭제 때 캡처 파일도 지워요.
+- 잇기 사진과 같은 파일 검사, 용량 제한(`PHOTO_MAX_BYTES`, 기본 5MB), EXIF 제거를 적용해요. 작은 글씨를 OCR에서 읽을 수 있도록 캡처의 긴 변은 `SHOT_MAX_EDGE`(기본 3000px)까지 줄여요. 아이폰 캡처(세로 최대 2868px)는 줄이지 않아서, 업로드 때 서버가 PNG를 다시 압축하지 않아요(KAN-120). 0이면 축소하지 않아요. 파일은 기존 비공개 버킷의 `shots/{사용자 ID}/{캡처 ID}.{확장자}`에 보관해요. 미리보기(`GET /shots/{shot_id}/preview`)는 소유자만 열 수 있어요. 계정 삭제 때 캡처 파일도 지워요.
 - `GET /shots`는 최근 저장 시각부터 보여 줘요. 숨김까지 보려면 `include_hidden=true`, 숨긴 캡처만 보려면 `hidden_only=true`를 보내요. `limit`과 응답의 `next_cursor`로 다음 페이지를 받아요. `GET /shots/{shot_id}`는 캡처 하나를 돌려줘요.
 - `PATCH /shots/{shot_id}`로 `user_title`, `user_activity`, `user_restored`, `decision`을 저장해요. 제목과 활동은 공백을 지운 뒤 200자까지 받고 빈 값은 `null`로 저장해요. `display_title`은 사용자 제목, 모델 대상, 모델 활동 순으로 고르고 모두 비었으면 `null`이에요.
 - 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD`(기본 0.38) 이상이면 `model_hidden=true`예요. 사용자가 복구하면 목록에 다시 보여요.

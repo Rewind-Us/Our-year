@@ -91,13 +91,27 @@ def test_upload_uses_capture_resolution_for_ocr(client, wookyung, storage, monke
     monkeypatch.delenv("SHOT_MAX_EDGE", raising=False)
     get_settings.cache_clear()
 
-    with BytesIO() as out, Image.new("RGB", (3200, 1600), "white") as image:
+    with BytesIO() as out, Image.new("RGB", (3600, 1800), "white") as image:
         image.save(out, "PNG")
         response = upload(client, wookyung, image=out.getvalue())
     assert response.status_code == 201
     [(saved, _)] = storage.files.values()
     with Image.open(BytesIO(saved)) as image:
-        assert image.size == (2560, 1280)
+        assert image.size == (3000, 1500)
+
+
+def test_upload_keeps_iphone_screenshot_size(client, wookyung, storage, monkeypatch):
+    # 아이폰 캡처는 서버가 다시 줄이거나 압축하지 않아요(KAN-120, 업로드 속도).
+    monkeypatch.delenv("SHOT_MAX_EDGE", raising=False)
+    get_settings.cache_clear()
+
+    with BytesIO() as out, Image.new("RGB", (1206, 2622), "white") as image:
+        image.save(out, "PNG")
+        response = upload(client, wookyung, image=out.getvalue())
+    assert response.status_code == 201
+    [(saved, _)] = storage.files.values()
+    with Image.open(BytesIO(saved)) as image:
+        assert image.size == (1206, 2622)
 
 
 def test_upload_is_idempotent_per_owner_at_limit(client, wookyung, minji, storage, monkeypatch):

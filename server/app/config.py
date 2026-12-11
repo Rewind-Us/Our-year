@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     photo_bucket: str = "photos"
 
     # OCR에서 작은 글자가 뭉개지지 않도록 캡처는 사진보다 큰 해상도로 보관해요. 0이면 줄이지 않아요.
-    shot_max_edge: int = Field(default=2560, ge=0, le=10000)
+    shot_max_edge: int = Field(default=3000, ge=0, le=10000)  # 아이폰 캡처(세로 최대 2868px)는 줄이지 않아요(KAN-120).
     # 한 사용자가 보관할 수 있는 캡처 수. 같은 캡처를 다시 보내는 요청은 세지 않아요.
     shot_upload_limit: int = Field(default=2000, ge=1)
     # 캡처 분석 방법(KAN-60).

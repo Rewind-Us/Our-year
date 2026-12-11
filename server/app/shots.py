@@ -321,7 +321,7 @@ def preview_shot(
     except StorageError as exc:
         raise _error(503, "storage_unavailable", "캡처 이미지를 불러오지 못했어요.") from exc
     if width is not None:
-        # 전체 캡처 목록(KAN-106)은 수백 장을 한 번에 보여 줘서 원본(긴 변 2560px) 대신 줄인 그림을 보내요.
+        # 전체 캡처 목록(KAN-106)은 수백 장을 한 번에 보여 줘서 원본(긴 변 최대 3000px) 대신 줄인 그림을 보내요.
         data = shrink_image(data, shot.content_type, width)
     return Response(data, media_type=shot.content_type, headers={"Cache-Control": "private, no-store"})
 
