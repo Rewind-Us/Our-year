@@ -38,7 +38,30 @@ function readError(status, body) {
   return { code: status >= 500 ? 'server_error' : 'error' };
 }
 
-export async function request(path, { method = 'GET', body, auth = true, signal } = {}) {
+// 서버가 잠깐 바쁠 때(503 server_busy, KAN-107)나 연결이 끊겼을 때 조회(GET)만 두 번까지 다시 시도해요.
+// 사진 올리기처럼 같은 요청을 두 번 보내면 안 되는 요청은 다시 보내지 않아요.
+const GET_RETRY_DELAYS_MS = [1000, 2500];
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function request(path, options = {}) {
+  const method = options.method || 'GET';
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await requestOnce(path, options);
+    } catch (error) {
+      const retryable =
+        method === 'GET' &&
+        error instanceof ApiError &&
+        (error.status === 503 || error.code === 'network_error') &&
+        attempt < GET_RETRY_DELAYS_MS.length &&
+        !(options.signal && options.signal.aborted);
+      if (!retryable) throw error;
+      await wait(GET_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+async function requestOnce(path, { method = 'GET', body, auth = true, signal } = {}) {
   const headers = { Accept: 'application/json' };
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';

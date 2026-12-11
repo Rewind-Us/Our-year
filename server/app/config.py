@@ -25,6 +25,12 @@ class Settings(BaseSettings):
 
     # 비어 있어도 서버는 켜져요. DB와 Supabase를 쓰는 기능에서 값이 필요해요.
     database_url: SecretStr | None = None
+    # DB 연결 풀(KAN-107). 기본값은 SQLAlchemy 기본과 같아요(5 + 10).
+    # Supabase 풀러의 연결 한도를 넘지 않게, 머신 수 x (size + overflow) + 워커 연결이 한도 안인지 보고 바꿔요.
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=50)
+    # 풀이 다 찼을 때 기다리는 최대 초. 넘으면 500 대신 503(server_busy)으로 답해요.
+    db_pool_timeout: float = Field(default=10, gt=0, le=60)
     supabase_url: str | None = None
     # 키는 SecretStr로 감싸서 로그나 오류 메시지에 그대로 찍히지 않게 해요.
     supabase_anon_key: SecretStr | None = None

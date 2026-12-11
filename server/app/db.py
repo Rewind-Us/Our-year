@@ -40,6 +40,9 @@ def _cached_sessionmaker() -> sessionmaker[Session]:
     engine: Engine = create_engine(
         to_sqlalchemy_url(settings.database_url.get_secret_value()),
         pool_pre_ping=True,  # 오래 쉬어 끊긴 연결을 쓰기 전에 확인해요.
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout,
     )
     return sessionmaker(bind=engine, expire_on_commit=False)
 
