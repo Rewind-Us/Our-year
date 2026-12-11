@@ -27,6 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.analysis import as_utc, expire_stale_analysis, utc_now
+from app import demo_reviewer
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -299,6 +300,7 @@ def create_room(user: CurrentUserDep, session: SessionDep, settings: SettingsDep
             session.rollback()
             continue
         session.add(RoomMember(room_id=room.id, user_id=user.id, seat=OWNER_SEAT))
+        demo_reviewer.join_new_room(session, room, user.id, OWNER_SEAT + 1)  # 심사 계정만(KAN-85)
         session.commit()
         return _build_room(session, room, user.id)
     raise _error(

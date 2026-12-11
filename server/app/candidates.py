@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import demo_reviewer
 from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.db import get_session
@@ -341,6 +342,10 @@ def save_visibility(
     for candidate_id, approved in decisions.items():
         # 거뒀다가 다시 공개해도 같은 순간 답은 그대로 남아요. 두 사람 모두 same_moment였다면 바로 confirmed로 돌아가요.
         by_id[candidate_id].responses[user.id].visibility = "approved" if approved else "declined"
+    # 심사 계정이면 가상 친구도 같은 후보를 공개해요(KAN-85).
+    demo_reviewer.mirror_answers(
+        session, room, user.id, [by_id[cid] for cid in decisions], "visibility", lambda _: "approved"
+    )
     refresh_room_status(room, states)
     _notify_progress(session, room, user.id, status_before, open_before, _open_count(states, user.id))
     session.commit()
@@ -381,6 +386,7 @@ def save_confirmation(
 
     status_before, open_before = room.status, _open_count(states, user.id)
     mine.confirmation = body.decision
+    demo_reviewer.mirror_answers(session, room, user.id, [state], "confirmation", lambda value: value)  # KAN-85
     refresh_room_status(room, states)
     _notify_progress(session, room, user.id, status_before, open_before, _open_count(states, user.id))
     session.commit()

@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     # 공유 페이지의 「앱으로 만들기」 버튼이 여는 주소.
     app_store_url: str = "https://apps.apple.com/kr/app/id6845486393"
 
+    # App Store 심사용 가상 친구(KAN-85, app/demo_reviewer.py). 비어 있으면 꺼져요. 일반 사용자 ID는 절대 넣지 않아요.
+    demo_reviewer_user_ids: str | None = None
+    demo_friend_user_id: str | None = None
+
     # 잇기 분석 방법(KAN-44).
     #   fake:  촬영 시각만 보는 가짜 분석. 모델 없이 돌아서 테스트, CI, 로컬 개발, inline 모드에서 써요.
     #   model: 잇기 모델 v1(MegaLoc + LoRA). 분석 워커에서만 써요(ANALYSIS_RUNNER=worker 필요).
