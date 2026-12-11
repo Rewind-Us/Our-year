@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, SvgXml } from 'react-native-svg';
@@ -16,15 +16,14 @@ import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { DEMO_MODE } from '../config';
-import { CAN_READ_SCREENSHOTS, countScreenshots, readScreenshots, requestScreenshotPermission, uploadScreenshot } from '../photos/screenshots';
+import { CAN_READ_SCREENSHOTS, countScreenshots } from '../photos/screenshots';
+import { startShotUpload, useShotUpload } from '../shots/shotUpload';
 import { HIDDEN_SHOTS_ROUTE, categoryOfShot } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
-import { mapLimit } from '../photos/mapLimit';
 
 const year = new Date().getFullYear();
-const UPLOAD_CONCURRENCY = 4;
 
 function useScreenshotCount() {
   const [total, setTotal] = useState(null);
@@ -124,76 +123,17 @@ function BucketCard({ count, navigation }) {
 }
 
 function RealShots({ navigation }) {
-  const [total, setTotal] = useScreenshotCount();
+  const [counted] = useScreenshotCount();
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const transfer = useRef(null);
-  const { data, error, reload } = useShotQuery(readDashboard);
+  const upload = useShotUpload();
+  const { busy, notice } = upload;
+  const total = upload.total ?? counted;
+  // 올리는 동안은 5초마다 다시 부르지 않아요(업로드와 겹쳐 느려져요). 끝나면 poll이 바뀌며 한 번 새로 불러요.
+  const { data, error, reload } = useShotQuery(readDashboard, !busy);
 
-  useFocusEffect(useCallback(() => () => {
-    transfer.current?.abort();
-    transfer.current = null;
-    setBusy(false);
-  }, []));
-
-  const startUpload = async () => {
+  const startUpload = () => {
     setConfirming(false);
-    if (transfer.current) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    transfer.current = controller;
-    setBusy(true);
-    setNotice('');
-    let sent = 0;
-    let failed = 0;
-    let found = false;
-    try {
-      if (!(await requestScreenshotPermission())) {
-        if (!signal.aborted) setNotice('사진첩 접근을 허용해 주세요.');
-        return;
-      }
-      const count = await countScreenshots(year);
-      if (!signal.aborted) setTotal(count);
-      const shots = await getAllShots({ include_hidden: true }, { signal });
-      const knownIds = new Set(shots.map((shot) => shot.client_shot_id));
-      const pending = [];
-      for await (const asset of readScreenshots(year, signal)) {
-        found = true;
-        if (!knownIds.has(asset.id)) pending.push(asset);
-      }
-      // 한 장씩 차례로 올리면 수백 장이 오래 걸려서 최대 4장씩 동시에 올려요(KAN-102).
-      await mapLimit(pending, UPLOAD_CONCURRENCY, async (asset) => {
-        if (signal.aborted) return;
-        try {
-          await uploadScreenshot(asset, signal);
-          knownIds.add(asset.id);
-          sent += 1;
-          if (!signal.aborted) setNotice(`${sent}장 올렸어요.`);
-        } catch (err) {
-          if (signal.aborted) return;
-          if ([0, 401, 403, 503].includes(err.status) || err.code === 'shot_count_out_of_range') throw err;
-          failed += 1;
-        }
-      });
-      if (signal.aborted) return;
-      if (!signal.aborted) {
-        if (failed) setNotice(`${sent}장 올렸어요. ${failed}장은 다시 시도해 주세요.`);
-        else if (sent) setNotice(`${sent}장 올렸어요.`);
-        else setNotice(found ? '올릴 새 캡처가 없어요.' : '올해 저장한 캡처가 없어요.');
-      }
-    } catch (err) {
-      if (!signal.aborted) {
-        const reason = err.message || '캡처를 올리지 못했어요.';
-        setNotice(sent ? `${sent}장 올렸어요. ${reason}` : reason);
-      }
-    } finally {
-      if (transfer.current === controller) {
-        transfer.current = null;
-        setBusy(false);
-        reload();
-      }
-    }
+    startShotUpload(year);
   };
 
   return (

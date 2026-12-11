@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react';
+import { getAllShots } from '../api/shots';
+import { mapLimit } from '../photos/mapLimit';
+import { countScreenshots, readScreenshots, requestScreenshotPermission, uploadScreenshot } from '../photos/screenshots';
+
+// 캡처 올리기(KAN-102). 화면이 아니라 이 모듈이 올리기를 들고 있어서, 다른 탭으로 가도 멈추지 않고 이어서 올려요.
+// 캡처 화면은 useShotUpload()로 진행 상태만 보여 줘요. 한 번에 하나만 돌아요.
+const CONCURRENCY = 4;
+
+let state = { busy: false, notice: '', total: null };
+const listeners = new Set();
+let running = null;
+
+function update(patch) {
+  state = { ...state, ...patch };
+  listeners.forEach((listener) => listener(state));
+}
+
+export function useShotUpload() {
+  const [current, setCurrent] = useState(state);
+  useEffect(() => {
+    listeners.add(setCurrent);
+    setCurrent(state);
+    return () => {
+      listeners.delete(setCurrent);
+    };
+  }, []);
+  return current;
+}
+
+export function startShotUpload(year) {
+  if (!running) {
+    running = upload(year).finally(() => {
+      running = null;
+      update({ busy: false });
+    });
+  }
+  return running;
+}
+
+async function upload(year) {
+  update({ busy: true, notice: '' });
+  const signal = new AbortController().signal;
+  let sent = 0;
+  let failed = 0;
+  let found = false;
+  try {
+    if (!(await requestScreenshotPermission())) {
+      update({ notice: '사진첩 접근을 허용해 주세요.' });
+      return;
+    }
+    update({ total: await countScreenshots(year) });
+    const shots = await getAllShots({ include_hidden: true }, { signal });
+    const knownIds = new Set(shots.map((shot) => shot.client_shot_id));
+    const pending = [];
+    for await (const asset of readScreenshots(year, signal)) {
+      found = true;
+      if (!knownIds.has(asset.id)) pending.push(asset);
+    }
+    // 한 장씩 차례로 올리면 수백 장이 오래 걸려서 최대 4장씩 동시에 올려요.
+    await mapLimit(pending, CONCURRENCY, async (asset) => {
+      try {
+        await uploadScreenshot(asset, signal);
+        sent += 1;
+        update({ notice: `${sent} / ${pending.length}장 올렸어요.` });
+      } catch (err) {
+        if ([0, 401, 403, 503].includes(err.status) || err.code === 'shot_count_out_of_range') throw err;
+        failed += 1;
+      }
+    });
+    if (failed) update({ notice: `${sent}장 올렸어요. ${failed}장은 다시 시도해 주세요.` });
+    else if (sent) update({ notice: `${sent}장 올렸어요.` });
+    else update({ notice: found ? '올릴 새 캡처가 없어요.' : '올해 저장한 캡처가 없어요.' });
+  } catch (err) {
+    const reason = err.message || '캡처를 올리지 못했어요.';
+    update({ notice: sent ? `${sent}장 올렸어요. ${reason}` : reason });
+  }
+}
