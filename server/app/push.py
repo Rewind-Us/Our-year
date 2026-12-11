@@ -15,6 +15,8 @@
     recap_ready        회고 카드가 준비됐어요              → 방의 다른 사람(마지막으로 답한 사람은 화면을 보고 있어요)
 
     friend_left        친구가 앨범을 나갔어요(계정 삭제 포함) → 남은 사람(12/10 대흠 결정. 12/5에는 안 보내기로 했었어요)
+    share_requested    친구가 회고 공유 링크를 만들었어요(동의 필요) → 방의 다른 사람(app/share.py)
+    share_ready        모두 동의해서 공유 링크가 열렸어요      → 방의 다른 사람
 
 보내는 때: DB에 바뀐 내용이 저장(commit)된 뒤에만 보내요. 저장이 실패하면 알림도 안 가요.
 notify_after_commit()을 부르면 받을 사람의 토큰을 그 자리에서 읽어 두고, 커밋이 끝나면 보내요.
@@ -49,7 +51,9 @@ EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 EXPO_BATCH_SIZE = 100  # Expo는 요청 한 번에 메시지 100개까지 받아요.
 _PENDING_KEY = "kan48_pending_push"
 
-PushType = Literal["friend_submitted", "analysis_finished", "friend_reviewed", "recap_ready", "friend_left"]
+PushType = Literal[
+    "friend_submitted", "analysis_finished", "friend_reviewed", "recap_ready", "friend_left", "share_requested", "share_ready"
+]
 
 
 @dataclass(frozen=True)

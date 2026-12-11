@@ -60,6 +60,8 @@ from app.models import (
     Room,
     RoomClosure,
     RoomMember,
+    ShareLink,
+    ShareLinkConsent,
     Shot,
     Submission,
     SubmissionPhoto,
@@ -198,6 +200,7 @@ def remove_member(session: Session, room: Room, leaver_id: str, reason: ClosureR
     session.execute(delete(Photo).where(Photo.room_id == room_id, Photo.user_id == leaver_id))
     # 나간 사람이 앨범에서 "친구가 나갔어요" 표시를 받았던 줄도 지워요(둘 다 나간 경우는 위에서 방째 지움).
     session.execute(delete(RoomClosure).where(RoomClosure.room_id == room_id, RoomClosure.user_id == leaver_id))
+    _delete_share_links(session, room_id)
     session.execute(delete(RoomMember).where(RoomMember.room_id == room_id, RoomMember.user_id == leaver_id))
 
     session.refresh(room)
@@ -212,6 +215,13 @@ def remove_member(session: Session, room: Room, leaver_id: str, reason: ClosureR
     notify_after_commit(session, others, friend_left(room_id, nickname))
     logger.info("방 %s에서 한 사람이 나갔어요(%s, 남은 사람 %d명)", room_id, reason, len(others))
     return False
+
+
+def _delete_share_links(session: Session, room_id: str) -> None:
+    """방의 회고 공유 링크를 지워요(KAN-78). 한 사람이 나가면 그 사람이 동의했던 링크도 더는 열리면 안 돼요."""
+    link_ids = select(ShareLink.id).where(ShareLink.room_id == room_id).scalar_subquery()
+    session.execute(delete(ShareLinkConsent).where(ShareLinkConsent.link_id.in_(link_ids)))
+    session.execute(delete(ShareLink).where(ShareLink.room_id == room_id))
 
 
 def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: ClosureReason) -> list[str]:
@@ -237,6 +247,7 @@ def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: Closu
     # rooms.job_id와 jobs.room_id가 서로 가리켜서, 방의 작업 연결을 먼저 끊어요.
     session.execute(update(Room).where(Room.id == room_id).values(job_id=None))
     session.execute(delete(Job).where(Job.room_id == room_id))
+    _delete_share_links(session, room_id)
     session.execute(delete(RoomMember).where(RoomMember.room_id == room_id))
     session.execute(delete(Room).where(Room.id == room_id))
     # 친구가 먼저 나가 남아 있던 "친구가 나갔어요" 표시도 지워요. 방이 없으니 아무도 볼 일이 없어요.
