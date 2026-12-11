@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getAuthorizationHeaders } from '../api/client';
 import { listHiddenShots, restoreShot } from '../api/shotsHidden';
+import { hiddenCountLabel } from '../shots/shotView';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
@@ -60,7 +61,9 @@ function ShotThumb({ source }) {
   );
 }
 
-export default function HiddenShotsScreen({ navigation }) {
+export default function HiddenShotsScreen({ navigation, route }) {
+  const total = route?.params?.total;
+  const [restored, setRestored] = useState(0);
   const [items, setItems] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [headers, setHeaders] = useState({});
@@ -123,6 +126,7 @@ export default function HiddenShotsScreen({ navigation }) {
     setItems((current) => current.filter((item) => item.shot_id !== shot.shot_id));
     try {
       await restoreShot(shot.shot_id);
+      setRestored((count) => count + 1);
     } catch (error) {
       setItems((current) => {
         if (current.some((item) => item.shot_id === shot.shot_id)) return current;
@@ -137,7 +141,7 @@ export default function HiddenShotsScreen({ navigation }) {
   return (
     <Screen
       onBack={navigation.goBack}
-      eyebrow={loaded && items.length > 0 ? `${items.length}장을 숨겨 뒀어요.` : undefined}
+      eyebrow={loaded ? hiddenCountLabel({ total, restored, loadedCount: items.length, hasMore: Boolean(nextCursor) }) : undefined}
       title="숨긴 캡처"
       titleStyle={styles.title}
       description="버킷리스트와 관련 없어 보여서 숨긴 캡처예요. 잘못 숨겨졌으면 되돌려 주세요."
