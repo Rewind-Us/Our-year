@@ -396,6 +396,12 @@ export default function YearbookScreen({ navigation, route }) {
   const linkedCount = Object.values(pages).filter((page) => page.source === 'linked').length;
   const recapReady = data ? partnerConfirmDone(data, now) : false;
 
+  // 인스타 스토리에 넣을 이어북 사진: 지금 보고 있는 달, 없으면 첫 사진 달이에요(KAN-93).
+  const storyCover = () => {
+    const page = f?.kind === 'photo' ? f : frames.find((frame) => frame.kind === 'photo');
+    return page ? { coverUri: page.uri, coverFriendUri: page.friendUri } : {};
+  };
+
   return (
     <Screen
       backgroundColor="#FFFFFF"
@@ -404,7 +410,7 @@ export default function YearbookScreen({ navigation, route }) {
       title={`${name}의 올해`}
       footer={roomId && !fixture ? (
         <>
-          <Button onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook' })}>
+          <Button onPress={() => navigation.navigate('Export', { roomId, from: 'yearbook', ...storyCover() })}>
             <View style={styles.shareRow}>
               <Icon paths={UPLOAD} size={18} stroke={color.onPrimary} />
               <Text style={styles.shareLabel}>공유하기</Text>
