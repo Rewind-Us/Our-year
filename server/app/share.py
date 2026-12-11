@@ -324,8 +324,8 @@ def share_page(token: str, request: Request, session: SessionDep) -> HTMLRespons
     if not moments:
         return _not_found(request)
 
-    names = [escape(_nickname(session, uid) or "친구") for uid in sorted(_member_ids(session, room.id))]
-    title = " & ".join(names)
+    raw_title = " & ".join(_nickname(session, uid) or "친구" for uid in sorted(_member_ids(session, room.id)))
+    title = escape(raw_title)
     year = moments[-1][0][:4]
     base = _base_url(request)
     photo_url = lambda photo: f"{base}/s/{token}/photos/{photo.id}"  # noqa: E731
@@ -335,10 +335,10 @@ def share_page(token: str, request: Request, session: SessionDep) -> HTMLRespons
         + "</div></section>"
         for day, photos in moments
     )
-    description = f"{year}년, {title}이 같은 곳에서 보낸 순간 {len(moments)}개"
+    description = escape(f"{year}년, {raw_title}이 같은 곳에서 보낸 순간 {len(moments)}개")
     head = (
         f'<meta property="og:title" content="{title}의 올해">'
-        f'<meta property="og:description" content="{escape(description)}">'
+        f'<meta property="og:description" content="{description}">'
         f'<meta property="og:image" content="{photo_url(moments[0][1][0])}">'
         '<meta property="og:type" content="website">'
         "<style>.card{margin:20px 0}.date{color:#8A817A;font-size:13px;margin:0 0 6px}"
@@ -354,7 +354,7 @@ def share_page(token: str, request: Request, session: SessionDep) -> HTMLRespons
         '<p class="meta">이 페이지는 두 사람이 모두 동의해서 공개됐어요. 둘 중 한 사람이 언제든 끌 수 있어요. '
         '문제가 있는 페이지는 <a href="mailto:rewindus.team@gmail.com">rewindus.team@gmail.com</a>으로 알려 주세요.</p>'
     )
-    response = page(f"{title}의 올해", body, head=head, noindex=True)
+    response = page(f"{raw_title}의 올해", body, head=head, noindex=True)
     response.headers.update(_NO_STORE)
     return response
 
