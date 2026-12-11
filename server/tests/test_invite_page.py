@@ -1,0 +1,50 @@
+"""초대 링크 웹 쪽 (KAN-90)."""
+
+from app.config import get_settings
+
+
+def test_invite_page_opens_without_login(client, room):
+    code = room["invite_code"]
+    response = client.get(f"/i/{code}")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "우경님이 초대했어요." in response.text
+    assert "같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요." in response.text
+    assert code in response.text
+    assert 'og:title" content="우경님이 초대했어요."' in response.text
+    assert get_settings().app_store_url in response.text
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_invite_page_accepts_code_without_dash(client, room):
+    response = client.get(f"/i/{room['invite_code'].replace('-', '').lower()}")
+    assert response.status_code == 200
+
+
+def test_unknown_invite_page_is_404(client):
+    response = client.get("/i/ZZZZ-ZZZZ")
+    assert response.status_code == 404
+    assert "찾을 수 없어요" in response.text
+
+
+def test_app_site_association_needs_team_id(client):
+    assert client.get("/.well-known/apple-app-site-association").status_code == 404
+
+
+def test_app_site_association(client, monkeypatch):
+    monkeypatch.setenv("APPLE_TEAM_ID", "ABCDE12345")
+    get_settings.cache_clear()
+    response = client.get("/.well-known/apple-app-site-association")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+    detail = response.json()["applinks"]["details"][0]
+    assert detail["appIDs"] == ["ABCDE12345.com.rewindus.ouryear"]
+    assert detail["components"] == [{"/": "/i/*"}]
+    get_settings.cache_clear()
+
+
+def test_invite_pages_are_not_in_api_docs(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "/i/{invite_code}" not in paths

@@ -85,7 +85,7 @@ export default function RoomScreen({ navigation, route }) {
   const share = () => {
     const link = inviteLink(room.invite_code);
     Share.share({
-      message: `올해 우리는에서 같이 보낸 순간을 찾아봐요.\n초대 코드: ${room.invite_code}\n${link}`,
+      message: `${me?.nickname ? `${me.nickname}님이` : '친구가'} 초대했어요.\n같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요.\n초대 코드: ${room.invite_code}\n${link}`,
     }).catch(() => {});
   };
 
