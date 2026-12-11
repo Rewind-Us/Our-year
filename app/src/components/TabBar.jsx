@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { color } from '../theme';
 import SketchBorder from './SketchBorder';
+import { tabReset } from '../navigation/tabSwitch';
 
 // 아래 떠 있는 탭(앨범, 캡처, 내 정보).
 // 아이콘은 최종 디자인의 손그림 선이에요.
@@ -37,7 +38,7 @@ const TABS = [
 export default function TabBar({ navigation, current }) {
   const go = (key) => {
     if (key === current) return;
-    navigation.reset({ index: 0, routes: [{ name: key }] });
+    navigation.reset(tabReset(key));
   };
   return (
     <View style={styles.bar}>

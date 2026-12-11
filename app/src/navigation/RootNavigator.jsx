@@ -10,6 +10,7 @@ import { parseInviteCode } from '../invite/pendingInvite';
 import { usePushNavigation } from '../push/usePushNavigation';
 import { navigationRef } from './navigationRef';
 import { routes } from './routes';
+import { tabSwitchOptions } from './tabSwitch';
 
 const Stack = createNativeStackNavigator();
 
@@ -65,7 +66,11 @@ export default function RootNavigator() {
           key={route.name}
           name={route.name}
           component={route.component || PlaceholderScreen}
-          options={{ title: route.title, presentation: route.presentation || 'card' }}
+          options={({ route: current }) => ({
+            title: route.title,
+            presentation: route.presentation || 'card',
+            ...tabSwitchOptions(current.params),
+          })}
         />
       ))}
       {__DEV__ ? <Stack.Screen name="DevMenu" component={DevMenuScreen} options={{ presentation: 'modal' }} /> : null}
