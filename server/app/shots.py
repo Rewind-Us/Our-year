@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
 from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
@@ -155,54 +155,71 @@ def upload_shot(
     consent: Annotated[bool, Form(description="캡처 분석에 동의하면 true")] = False,
 ) -> ShotResponse:
     """캡처 한 장을 올려요. 같은 기기 캡처 ID로 다시 보내면 기존 캡처를 돌려줘요."""
-    # 같은 사용자 업로드와 계정 삭제는 PostgreSQL에서 프로필 행을 잠가 차례로 처리해요.
-    profile = session.get(Profile, user.id, with_for_update=True)
+    # 이미 올린 캡처면 이미지를 다시 읽지 않고 바로 돌려줘요.
     existing = _find_upload(session, user.id, client_shot_id)
     if existing is not None:
         response.status_code = 200
         return _shot_response(existing)
 
     needs_consent, _ = onboarding_state(session, user.id)
-    if profile is None or needs_consent or not consent:
+    if needs_consent or not consent:
         raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
 
-    count = session.scalar(select(func.count()).select_from(Shot).where(Shot.user_id == user.id))
-    if count >= settings.shot_upload_limit:
-        raise _error(
-            422,
-            "shot_count_out_of_range",
-            f"캡처는 한 사람당 {settings.shot_upload_limit}장까지 올릴 수 있어요.",
-        )
-
+    # 이미지 변환(장당 약 0.5초)과 저장소 업로드는 잠금 밖에서 해요. 잠금 안에서 하면 같은 사람이
+    # 동시에 보낸 캡처가 한 장씩 줄을 서서, 168장 올리기에 몇 분이 걸렸어요(KAN-116).
     saved_at = parse_captured_at(captured_at) or utc_now()
     data, content_type, extension = prepare_photo(file, settings, max_edge=settings.shot_max_edge)
     shot_id = str(uuid.uuid4())
     path = f"shots/{user.id}/{shot_id}.{extension}"
-    shot = Shot(
-        id=shot_id,
-        user_id=user.id,
-        client_shot_id=client_shot_id,
-        storage_path=path,
-        content_type=content_type,
-        saved_at=saved_at,
-    )
-    session.add(shot)
-    try:
-        # 파일을 올리기 전에 DB에서 중복을 확인해요.
-        session.flush()
-    except IntegrityError:
-        session.rollback()
-        existing = _find_upload(session, user.id, client_shot_id)
-        if existing is None:
-            raise
-        response.status_code = 200
-        return _shot_response(existing)
     try:
         storage.upload(path, data, content_type)
     except StorageError as exc:
-        session.rollback()
         _remove_upload(storage, path)
         raise _error(503, "storage_unavailable", "캡처를 저장하지 못했어요. 다시 시도해 주세요.") from exc
+
+    try:
+        # 같은 사용자 업로드와 계정 삭제는 PostgreSQL에서 프로필 행을 잠가 차례로 처리해요.
+        # 잠금은 DB에 기록하는 동안만 걸어요. 그사이 탈퇴했거나 같은 캡처가 먼저 들어왔으면 올린 파일을 지워요.
+        profile = session.get(Profile, user.id, with_for_update=True, populate_existing=True)
+        if profile is None:
+            raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
+        existing = _find_upload(session, user.id, client_shot_id)
+        if existing is not None:
+            _remove_upload(storage, path)
+            response.status_code = 200
+            return _shot_response(existing)
+
+        count = session.scalar(select(func.count()).select_from(Shot).where(Shot.user_id == user.id))
+        if count >= settings.shot_upload_limit:
+            raise _error(
+                422,
+                "shot_count_out_of_range",
+                f"캡처는 한 사람당 {settings.shot_upload_limit}장까지 올릴 수 있어요.",
+            )
+
+        shot = Shot(
+            id=shot_id,
+            user_id=user.id,
+            client_shot_id=client_shot_id,
+            storage_path=path,
+            content_type=content_type,
+            saved_at=saved_at,
+        )
+        session.add(shot)
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            _remove_upload(storage, path)
+            existing = _find_upload(session, user.id, client_shot_id)
+            if existing is None:
+                raise
+            response.status_code = 200
+            return _shot_response(existing)
+    except HTTPException:
+        session.rollback()
+        _remove_upload(storage, path)
+        raise
     job = enqueue_shot_analysis(session, shot.id)
     try:
         session.commit()

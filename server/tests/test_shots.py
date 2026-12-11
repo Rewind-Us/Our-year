@@ -354,3 +354,23 @@ def test_preview_width_returns_small_thumbnail(client, wookyung, storage):
     with Image.open(BytesIO(client.get(path, headers=wookyung).content)) as full:
         assert full.size == (1200, 2400)
     assert client.get(path, headers=wookyung, params={"width": 10}).status_code == 422
+
+
+def test_upload_race_returns_first_shot_and_removes_extra_file(client, wookyung, storage, monkeypatch):
+    """이미지 변환과 저장소 업로드는 잠금 밖에서 해요(KAN-116). 그사이 같은 캡처가 먼저 들어오면 먼저 들어온 캡처를 돌려주고 새 파일은 지워요."""
+    import app.shots as shots
+
+    first = upload(client, wookyung)
+    assert first.status_code == 201
+    real_find = shots._find_upload
+    calls = {"n": 0}
+
+    def miss_first_check(session, user_id, client_shot_id):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real_find(session, user_id, client_shot_id)
+
+    monkeypatch.setattr(shots, "_find_upload", miss_first_check)
+    again = upload(client, wookyung)
+    assert again.status_code == 200
+    assert again.json()["shot_id"] == first.json()["shot_id"]
+    assert len(storage.files) == 1
