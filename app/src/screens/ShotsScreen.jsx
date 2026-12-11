@@ -21,8 +21,10 @@ import { HIDDEN_SHOTS_ROUTE, categoryOfShot } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
+import { mapLimit } from '../photos/mapLimit';
 
 const year = new Date().getFullYear();
+const UPLOAD_CONCURRENCY = 4;
 
 function useScreenshotCount() {
   const [total, setTotal] = useState(null);
@@ -155,9 +157,14 @@ function RealShots({ navigation }) {
       if (!signal.aborted) setTotal(count);
       const shots = await getAllShots({ include_hidden: true }, { signal });
       const knownIds = new Set(shots.map((shot) => shot.client_shot_id));
+      const pending = [];
       for await (const asset of readScreenshots(year, signal)) {
         found = true;
-        if (knownIds.has(asset.id)) continue;
+        if (!knownIds.has(asset.id)) pending.push(asset);
+      }
+      // 한 장씩 차례로 올리면 수백 장이 오래 걸려서 최대 4장씩 동시에 올려요(KAN-102).
+      await mapLimit(pending, UPLOAD_CONCURRENCY, async (asset) => {
+        if (signal.aborted) return;
         try {
           await uploadScreenshot(asset, signal);
           knownIds.add(asset.id);
@@ -168,7 +175,8 @@ function RealShots({ navigation }) {
           if ([0, 401, 403, 503].includes(err.status) || err.code === 'shot_count_out_of_range') throw err;
           failed += 1;
         }
-      }
+      });
+      if (signal.aborted) return;
       if (!signal.aborted) {
         if (failed) setNotice(`${sent}장 올렸어요. ${failed}장은 다시 시도해 주세요.`);
         else if (sent) setNotice(`${sent}장 올렸어요.`);
