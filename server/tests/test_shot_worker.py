@@ -3,6 +3,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+import logging
 import re
 import sys
 from threading import Barrier
@@ -216,7 +217,6 @@ def test_worker_handles_linking_and_capture_from_same_queue(
 
 def test_worker_logs_time_and_peak_memory(client, wookyung, storage, worker_settings, db_sessionmaker, caplog):
     # 배포 뒤 "방 하나 처리 시간, 최대 메모리"를 로그에서 읽어요(KAN-47 완료 기준).
-    import logging
 
     upload_id(client, wookyung)
     with caplog.at_level(logging.INFO, logger="app.worker"):
@@ -233,3 +233,21 @@ def test_peak_memory_is_measured_on_linux_and_windows():
         assert peak is not None and peak > 1
     else:
         assert peak is None or peak > 0
+
+
+def test_failed_analysis_logs_error_type_and_place_without_message(
+    client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch, caplog
+):
+    upload_id(client, wookyung)
+
+    def fail(_capture):
+        raise ValueError("캡처 속 비밀 글자")
+
+    monkeypatch.setattr(shot_analysis, "get_shot_analyzer", lambda _: fail)
+    with caplog.at_level(logging.WARNING, logger="app.shot_analysis"):
+        assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
+    messages = [r.getMessage() for r in caplog.records if "실패" in r.getMessage()]
+    assert len(messages) == 1
+    assert "ValueError" in messages[0]
+    assert "test_shot_worker.py" in messages[0] and "fail" in messages[0]
+    assert "비밀" not in messages[0]
