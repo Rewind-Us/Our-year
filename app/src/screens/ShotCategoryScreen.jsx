@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAuthorizationHeaders } from '../api/client';
@@ -10,7 +10,7 @@ import Header from '../components/Header';
 import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import { API_URL, DEMO_MODE } from '../config';
-import { categoryOfShot, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
+import { categoryOfShot, groupSameTitle, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
 import { CATEGORY_RESPONSE, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
@@ -29,20 +29,45 @@ async function loadCategoryView(options) {
   return { catalog, shots, authorization: headers.Authorization };
 }
 
-function thumbSource(shot, authorization) {
+function thumbSource(shot, authorization, attempt) {
   const path = `/shots/${encodeURIComponent(shot.shot_id)}/preview`;
   if (!authorization || shot.preview_url !== path) return null;
-  return { uri: `${API_URL}${path}?width=${THUMB_WIDTH}`, headers: { Authorization: authorization } };
+  const retry = attempt ? `&try=${attempt}` : '';
+  return { uri: `${API_URL}${path}?width=${THUMB_WIDTH}${retry}`, headers: { Authorization: authorization } };
 }
 
-// 진짜 캡처 그림을 보여 줘요. 예시 모드이거나 그림을 못 받으면 캡처 모양 자리표시를 그려요.
+// 썸네일을 한꺼번에 많이 부르면 서버가 잠깐 바빠서(503) 실패할 수 있어요. 조금 기다렸다가 다시 불러요.
+const RETRY_DELAYS_MS = [1500, 4000, 10000];
+
+// 진짜 캡처 그림을 보여 줘요. 예시 모드이거나 끝내 그림을 못 받으면 캡처 모양 자리표시를 그려요.
 function Thumb({ shot, index, authorization }) {
-  const [failed, setFailed] = useState(false);
-  const source = thumbSource(shot, authorization);
+  const [attempt, setAttempt] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  const failed = attempt > RETRY_DELAYS_MS.length;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setTimeout(() => {
+      setWaiting(false);
+      setAttempt((n) => n + 1);
+    }, RETRY_DELAYS_MS[attempt] ?? 0);
+    return () => clearTimeout(timer);
+  }, [waiting, attempt]);
+  const source = thumbSource(shot, authorization, attempt);
   if (source && !failed) {
     return (
       <View style={[styles.thumb, styles.thumbImageWrap]} accessible={false}>
-        <Image source={source} cachePolicy="memory" contentFit="cover" contentPosition="top" recyclingKey={shot.shot_id} onError={() => setFailed(true)} style={styles.thumbImage} />
+        {waiting ? null : (
+          <Image
+            key={attempt}
+            source={source}
+            cachePolicy="memory"
+            contentFit="cover"
+            contentPosition="top"
+            recyclingKey={`${shot.shot_id}-${attempt}`}
+            onError={() => (attempt < RETRY_DELAYS_MS.length ? setWaiting(true) : setAttempt(RETRY_DELAYS_MS.length + 1))}
+            style={styles.thumbImage}
+          />
+        )}
       </View>
     );
   }
@@ -66,6 +91,8 @@ export default function ShotCategoryScreen({ navigation, route }) {
     !current || categoryOfShot(catalog, shot.category_id)?.category_id === current.category_id
   ));
   const ids = shots.map((shot) => shot.shot_id);
+  // 같은 곳을 여러 번 캡처했으면 한 칸으로 묶고 「2장」처럼 보여 줘요. 하나씩 보기에서는 모두 넘겨 볼 수 있어요.
+  const cards = groupSameTitle(shots);
   const open = (id) => navigation.navigate('ShotDetail', { id, ids, cat: current?.category_id });
 
   return (
@@ -97,18 +124,26 @@ export default function ShotCategoryScreen({ navigation, route }) {
         }) : null}
       </ScrollView>
       <FlatList
-        data={shots}
-        keyExtractor={(shot) => shot.shot_id}
+        data={cards}
+        keyExtractor={(card) => card.shot.shot_id}
         numColumns={3}
         contentContainerStyle={styles.list}
         columnWrapperStyle={styles.row}
         ListEmptyComponent={!error ? <Text style={styles.eyebrow}>{data ? '아직 캡처가 없어요.' : '캡처를 불러오는 중이에요.'}</Text> : null}
-        renderItem={({ item, index }) => (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${shotTitle(item)} 캡처`} onPress={() => open(item.shot_id)} style={styles.card}>
-            <Thumb shot={item} index={index} authorization={data?.authorization} />
+        renderItem={({ item: { shot: item, count }, index }) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${shotTitle(item)} 캡처${count > 1 ? ` ${count}장` : ''}`} onPress={() => open(item.shot_id)} style={styles.card}>
+            <View>
+              <Thumb shot={item} index={index} authorization={data?.authorization} />
+              {count > 1 ? (
+                <View style={styles.count} pointerEvents="none">
+                  <Text style={styles.countText}>{count}장</Text>
+                </View>
+              ) : null}
+            </View>
             <View style={styles.cardText}>
+              {/* 제목은 두 줄 자리를 늘 잡아서, 한 줄짜리와 두 줄짜리 칸의 날짜 줄이 어긋나지 않게 해요. */}
               <Text style={styles.cardTitle} numberOfLines={2}>{shotTitle(item)}</Text>
-              <Text style={styles.cardWhen}>{shotStatusText(item) || `${savedMonth(item)}월에 저장`}</Text>
+              <Text style={styles.cardWhen} numberOfLines={1}>{shotStatusText(item) || `${savedMonth(item)}월에 저장`}</Text>
             </View>
           </Pressable>
         )}
@@ -131,7 +166,7 @@ const styles = StyleSheet.create({
   tabOn: { backgroundColor: color.text },
   tabText: { fontSize: 14, fontWeight: '700', color: color.text },
   tabTextOn: { color: color.onPrimary },
-  list: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 40 },
+  list: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 56 },
   row: { gap: 8, marginBottom: 14 },
   card: { flex: 1, maxWidth: '33.3%', gap: 6 },
   thumb: { height: 196, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 6 },
@@ -140,6 +175,8 @@ const styles = StyleSheet.create({
   bar: { height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },
   block: { borderRadius: 8, backgroundColor: '#E0E0E5' },
   cardText: { gap: 1 },
-  cardTitle: { fontSize: 12, fontWeight: '600', lineHeight: 16, color: color.text },
+  cardTitle: { fontSize: 12, fontWeight: '600', lineHeight: 16, minHeight: 32, color: color.text },
+  count: { position: 'absolute', right: 6, top: 6, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 9, backgroundColor: 'rgba(28,28,30,0.72)' },
+  countText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
   cardWhen: { fontSize: 11, color: color.muted },
 });
