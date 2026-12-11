@@ -40,3 +40,9 @@ export function extractInviteCode(text) {
   const found = (link || labeled || any || [])[1];
   return cleanInviteCode(found || raw).slice(0, 8);
 }
+
+// 회고 공유 링크(KAN-78, KAN-89). 계약은 docs/share-api.md예요.
+// 만들기를 다시 부르면 새 링크 대신 같은 링크에 내 동의를 더해 돌려줘요.
+export const getShareLink = (roomId) => api.get(`/rooms/${roomId}/share-links`);
+export const createShareLink = (roomId) => api.post(`/rooms/${roomId}/share-links`, {});
+export const revokeShareLink = (roomId, linkId) => api.delete(`/rooms/${roomId}/share-links/${linkId}`, {});

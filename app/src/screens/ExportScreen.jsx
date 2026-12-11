@@ -1,5 +1,6 @@
+import * as Clipboard from 'expo-clipboard';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
@@ -10,7 +11,10 @@ import Icon from '../components/Icon';
 import PhotoBox from '../components/PhotoBox';
 import SketchBorder from '../components/SketchBorder';
 import { formatWhen, friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
+import { createShareLink, getShareLink, revokeShareLink } from '../api/endpoints';
+import { DEMO_MODE } from '../config';
 import { canShareToStory, shareToStory, STORY_SIZE } from '../share/instagramStory';
+import { shareLinkError, shareLinkNotice, shareLinkResult } from '../share/shareLinkView';
 import { useLinking } from '../rooms/useLinking';
 import { color, font, radius, space } from '../theme';
 import { comingSoon } from '../utils/comingSoon';
@@ -19,6 +23,7 @@ import { comingSoon } from '../utils/comingSoon';
 // 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상 만들기는 다음 단계예요.
 // 인스타그램 스토리는 9:16 스토리 이미지를 만들어 보내요. 인스타가 없으면 아이폰 공유 창으로 보내요.
 // 카카오톡, 메시지는 아이폰 공유 창을 열어요.
+// 링크 복사는 회고 공유 링크를 만들어요(KAN-89). 두 사람이 모두 동의해야 열리고, 열린 링크만 복사해요.
 const TARGETS = [
   { key: 'insta', label: '인스타그램\n스토리', icon: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM17.5 6.5v.01' },
   { key: 'kakao', label: '카카오톡', icon: 'M12 4c5 0 9 3.1 9 7s-4 7-9 7c-.8 0-1.6-.1-2.3-.2L5 20l1.2-3.6C4.2 15.1 3 13.2 3 11c0-3.9 4-7 9-7z' },
@@ -36,6 +41,15 @@ export default function ExportScreen({ navigation, route }) {
   const exporting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [loadedPhotos, setLoadedPhotos] = useState({});
+  const [link, setLink] = useState(null);
+
+  // 친구가 만든 링크가 있는지 보려고 열 때 한 번 읽어요. 실패해도 시트는 그대로 써요.
+  useEffect(() => {
+    if (DEMO_MODE || !roomId) return undefined;
+    let active = true;
+    getShareLink(roomId).then((state) => active && setLink(state.link)).catch(() => {});
+    return () => { active = false; };
+  }, [roomId]);
   const year = new Date().getFullYear();
 
   const moments = data ? recapItems(data, now) : [];
@@ -82,12 +96,52 @@ export default function ExportScreen({ navigation, route }) {
         await shareToStory(card ? { stickerImage: url } : { backgroundImage: url });
       }, '인스타그램으로 공유하지 못했어요.', story);
     }
-    if (key === 'link') return comingSoon('공유 링크는 웹 페이지가 생기면 붙여요.');
+    if (key === 'link') return copyLink();
     if (format === 'image' && Platform.OS === 'ios') {
       return exportImage((url) => Share.share({ url }), '회고 카드를 공유하지 못했어요.');
     }
     const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${title}, ${when}`;
     return Share.share({ message: `올해 우리는\n${text}` }).catch(() => {});
+  };
+
+  const copyLink = async () => {
+    if (exporting.current) return;
+    setSaved('');
+    if (DEMO_MODE) {
+      await Clipboard.setStringAsync('https://our-year-api.fly.dev/s/demo');
+      setSaved('예시 링크를 복사했어요.');
+      return;
+    }
+    exporting.current = true;
+    setBusy(true);
+    try {
+      const next = await createShareLink(roomId);
+      setLink(next);
+      const result = shareLinkResult(next);
+      if (result.copy) await Clipboard.setStringAsync(next.url);
+      setSaved(result.message);
+    } catch (error) {
+      setSaved(shareLinkError(error));
+    } finally {
+      exporting.current = false;
+      setBusy(false);
+    }
+  };
+
+  const turnOffLink = async () => {
+    if (!link || exporting.current) return;
+    exporting.current = true;
+    setBusy(true);
+    try {
+      await revokeShareLink(roomId, link.link_id);
+      setLink(null);
+      setSaved('링크를 껐어요. 이제 링크로 볼 수 없어요.');
+    } catch {
+      setSaved('링크를 끄지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      exporting.current = false;
+      setBusy(false);
+    }
   };
 
   const save = async () => {
@@ -192,6 +246,10 @@ export default function ExportScreen({ navigation, route }) {
           </View>
         </Button>
         {saved ? <Text accessibilityRole="alert" style={styles.saved}>{saved}</Text> : null}
+        {!saved && shareLinkNotice(link) ? <Text style={styles.saved}>{shareLinkNotice(link)}</Text> : null}
+        {link && link.viewer_consented ? (
+          <Button label="공유 링크 끄기" variant="text" disabled={busy} onPress={turnOffLink} style={styles.linkOff} />
+        ) : null}
       </SafeAreaView>
     </View>
   );
@@ -232,5 +290,6 @@ const styles = StyleSheet.create({
   saveRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   saveLabel: { ...font.button, color: color.onPrimary },
   saveOff: { color: color.muted },
+  linkOff: { marginTop: 4, alignSelf: 'center' },
   saved: { marginTop: 10, textAlign: 'center', fontSize: 13, fontWeight: '600', color: color.text },
 });
