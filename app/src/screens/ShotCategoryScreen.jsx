@@ -1,13 +1,15 @@
+import { Image } from 'expo-image';
 import { useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getAuthorizationHeaders } from '../api/client';
 import { getAllShots, getShotCategories } from '../api/shots';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Header from '../components/Header';
 import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
-import { DEMO_MODE } from '../config';
+import { API_URL, DEMO_MODE } from '../config';
 import { categoryOfShot, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
 import { CATEGORY_RESPONSE, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
@@ -16,10 +18,42 @@ import { color } from '../theme';
 const TONES = ['#F2F2F7', '#EFEFF4', '#F4F4F8', '#EDEDF2'];
 const HEIGHTS = [72, 96, 60, 84];
 
+// 목록 썸네일 크기(긴 변). 서버가 원본(긴 변 2560px) 대신 줄여서 보내요(KAN-106).
+const THUMB_WIDTH = 360;
+
 async function loadCategoryView(options) {
   if (DEMO_MODE) return { catalog: CATEGORY_RESPONSE, shots: await getMockShots() };
-  const [catalog, shots] = await Promise.all([getShotCategories(options), getAllShots({}, options)]);
-  return { catalog, shots };
+  const [catalog, shots, headers] = await Promise.all([
+    getShotCategories(options), getAllShots({}, options), getAuthorizationHeaders(),
+  ]);
+  return { catalog, shots, authorization: headers.Authorization };
+}
+
+function thumbSource(shot, authorization) {
+  const path = `/shots/${encodeURIComponent(shot.shot_id)}/preview`;
+  if (!authorization || shot.preview_url !== path) return null;
+  return { uri: `${API_URL}${path}?width=${THUMB_WIDTH}`, headers: { Authorization: authorization } };
+}
+
+// 진짜 캡처 그림을 보여 줘요. 예시 모드이거나 그림을 못 받으면 캡처 모양 자리표시를 그려요.
+function Thumb({ shot, index, authorization }) {
+  const [failed, setFailed] = useState(false);
+  const source = thumbSource(shot, authorization);
+  if (source && !failed) {
+    return (
+      <View style={[styles.thumb, styles.thumbImageWrap]} accessible={false}>
+        <Image source={source} cachePolicy="memory" contentFit="cover" contentPosition="top" recyclingKey={shot.shot_id} onError={() => setFailed(true)} style={styles.thumbImage} />
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.thumb, { backgroundColor: TONES[index % 4] }]} accessible={false}>
+      <View style={[styles.bar, { width: '40%', height: 4 }]} />
+      <View style={[styles.block, { height: HEIGHTS[index % 4] }]}><SketchBorder corner={9} /></View>
+      <View style={[styles.bar, { width: '86%' }]} />
+      <View style={[styles.bar, { width: '62%' }]} />
+    </View>
+  );
 }
 
 export default function ShotCategoryScreen({ navigation, route }) {
@@ -71,13 +105,7 @@ export default function ShotCategoryScreen({ navigation, route }) {
         ListEmptyComponent={!error ? <Text style={styles.eyebrow}>{data ? '아직 캡처가 없어요.' : '캡처를 불러오는 중이에요.'}</Text> : null}
         renderItem={({ item, index }) => (
           <Pressable accessibilityRole="button" accessibilityLabel={`${shotTitle(item)} 캡처`} onPress={() => open(item.shot_id)} style={styles.card}>
-            {/* 캡처 모양 자리표시: 윗줄, 그림, 글줄 두 개 */}
-            <View style={[styles.thumb, { backgroundColor: TONES[index % 4] }]} accessible={false}>
-              <View style={[styles.bar, { width: '40%', height: 4 }]} />
-              <View style={[styles.block, { height: HEIGHTS[index % 4] }]}><SketchBorder corner={9} /></View>
-              <View style={[styles.bar, { width: '86%' }]} />
-              <View style={[styles.bar, { width: '62%' }]} />
-            </View>
+            <Thumb shot={item} index={index} authorization={data?.authorization} />
             <View style={styles.cardText}>
               <Text style={styles.cardTitle} numberOfLines={2}>{shotTitle(item)}</Text>
               <Text style={styles.cardWhen}>{shotStatusText(item) || `${savedMonth(item)}월에 저장`}</Text>
@@ -97,7 +125,8 @@ const styles = StyleSheet.create({
   eyebrow: { marginTop: 8, marginBottom: 4, fontSize: 15, color: color.muted },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
   tabsWrap: { flexGrow: 0 },
-  tabs: { gap: 6, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 4 },
+  // 손그림 테두리가 칩 바깥으로 조금 나와서 위아래 여백을 넉넉히 둬요(아래가 잘려 보였어요).
+  tabs: { gap: 6, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10, alignItems: 'center' },
   tab: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
   tabOn: { backgroundColor: color.text },
   tabText: { fontSize: 14, fontWeight: '700', color: color.text },
@@ -106,6 +135,8 @@ const styles = StyleSheet.create({
   row: { gap: 8, marginBottom: 14 },
   card: { flex: 1, maxWidth: '33.3%', gap: 6 },
   thumb: { height: 196, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 6 },
+  thumbImageWrap: { padding: 0, overflow: 'hidden', backgroundColor: '#EFEFF4' },
+  thumbImage: { flex: 1 },
   bar: { height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },
   block: { borderRadius: 8, backgroundColor: '#E0E0E5' },
   cardText: { gap: 1 },

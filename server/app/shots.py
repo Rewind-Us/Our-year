@@ -12,6 +12,7 @@ from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.image_resize import shrink_image
 from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
@@ -293,11 +294,18 @@ def get_shot(shot: OwnedShotDep, session: SessionDep, settings: SettingsDep) -> 
 
 
 @router.get("/{shot_id}/preview", response_class=Response)
-def preview_shot(shot: OwnedShotDep, storage: StorageDep) -> Response:
+def preview_shot(
+    shot: OwnedShotDep,
+    storage: StorageDep,
+    width: Annotated[int | None, Query(ge=64, le=1024, description="목록 썸네일용. 긴 변을 이 크기로 줄여요")] = None,
+) -> Response:
     try:
         data = storage.download(shot.storage_path)
     except StorageError as exc:
         raise _error(503, "storage_unavailable", "캡처 이미지를 불러오지 못했어요.") from exc
+    if width is not None:
+        # 전체 캡처 목록(KAN-106)은 수백 장을 한 번에 보여 줘서 원본(긴 변 2560px) 대신 줄인 그림을 보내요.
+        data = shrink_image(data, shot.content_type, width)
     return Response(data, media_type=shot.content_type, headers={"Cache-Control": "private, no-store"})
 
 
