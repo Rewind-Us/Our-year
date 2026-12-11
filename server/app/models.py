@@ -564,3 +564,31 @@ class SharedBucketItem(Base):
     done_by_a: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     done_by_b: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+
+
+class ShareLink(Base):
+    """회고 공유 링크 (KAN-78, app/share.py). 방에 사는 링크는 하나예요. 방의 모든 사람이 동의해야 열려요."""
+
+    __tablename__ = "share_links"
+    __table_args__ = (Index("share_links_room_idx", "room_id"),)
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"))
+    # 추측할 수 없는 43자(256비트) 문자열. 주소 /s/{token}에 들어가요.
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ShareLinkConsent(Base):
+    __tablename__ = "share_link_consents"
+
+    link_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("share_links.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

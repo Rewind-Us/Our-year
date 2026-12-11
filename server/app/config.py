@@ -66,6 +66,13 @@ class Settings(BaseSettings):
     # 올해 우리는 한 해 회고라서 2026년 베타는 2026으로 고정해요(KAN-42).
     target_year: int = Field(default=2026, ge=2000, le=2100)
 
+    # 회고 공유 링크(KAN-78, app/share.py). 링크가 열려 있는 기간(일)과, 링크 주소 앞부분.
+    # PUBLIC_BASE_URL이 비어 있으면 요청이 들어온 주소(https://our-year-api.fly.dev)를 써요.
+    share_link_days: int = Field(default=30, ge=1, le=365)
+    public_base_url: str | None = None
+    # 공유 페이지의 「앱으로 만들기」 버튼이 여는 주소.
+    app_store_url: str = "https://apps.apple.com/kr/app/id6845486393"
+
     # 잇기 분석 방법(KAN-44).
     #   fake:  촬영 시각만 보는 가짜 분석. 모델 없이 돌아서 테스트, CI, 로컬 개발, inline 모드에서 써요.
     #   model: 잇기 모델 v1(MegaLoc + LoRA). 분석 워커에서만 써요(ANALYSIS_RUNNER=worker 필요).
