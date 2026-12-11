@@ -55,3 +55,26 @@ def test_other_users_are_untouched(client, demo_on, minji, storage):
 def test_off_without_settings(client, wookyung, minji, storage):
     room = client.post("/rooms", headers=wookyung).json()
     assert len(room["members"]) == 1
+
+
+def test_friend_view_is_a_different_framing_of_the_same_photo():
+    import io
+
+    from PIL import Image
+
+    from app.demo_reviewer import friend_view
+
+    source = Image.new("RGB", (400, 300))
+    for x in range(400):
+        for y in range(0, 300, 10):
+            source.putpixel((x, y), (x % 256, y % 256, 120))
+    buffer = io.BytesIO()
+    source.save(buffer, format="JPEG")
+    original = buffer.getvalue()
+
+    view = friend_view(original, "image/jpeg")
+    assert view != original
+    with Image.open(io.BytesIO(view)) as image:
+        assert image.size == (400, 300)  # 크기는 같고 구도만 달라요.
+    assert friend_view(b"not an image", "image/jpeg") == b"not an image"
+    assert friend_view(b"heic bytes", "image/heic") == b"heic bytes"
