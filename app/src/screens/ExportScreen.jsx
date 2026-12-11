@@ -21,7 +21,7 @@ import { useYearbookVideo } from '../share/useYearbookVideo';
 
 // 09 공유 시트 (이어북, 회고 카드, 앨범에서 열려요)
 // 회고 카드는 이미지로 사진 앱에 저장할 수 있어요. 이어북 영상은 휴대폰 안에서 세로 MP4로 만들어 저장, 공유해요(KAN-88).
-// 인스타그램 스토리는 9:16 스토리 이미지를 만들어 보내요. 인스타가 없으면 아이폰 공유 창으로 보내요.
+// 인스타그램 스토리: 회고 카드는 저장하는 카드 그대로, 이어북은 영상(만들 수 없으면 사진)을 보내요. 인스타가 없으면 아이폰 공유 창으로 보내요.
 // 카카오톡, 메시지는 아이폰 공유 창을 열어요.
 // 링크 복사는 회고 공유 링크를 만들어요(KAN-89). 두 사람이 모두 동의해야 열리고, 열린 링크만 복사해요.
 const TARGETS = [
@@ -90,6 +90,13 @@ export default function ExportScreen({ navigation, route }) {
   const share = async (key) => {
     if (key === 'insta') {
       const card = format === 'image';
+      // 이어북 탭은 영상을 만들 수 있으면 영상을 스토리 배경으로 보내요. 안 되면 아래처럼 사진을 보내요.
+      if (!card && video.available) {
+        return withVideo(async (uri) => {
+          if (!(await canShareToStory())) return Share.share({ url: uri });
+          await shareToStory({ backgroundVideo: uri });
+        }, '인스타그램으로 공유하지 못했어요.');
+      }
       const story = card ? {} : { ref: storyRef, ready: storyReady, options: STORY_SIZE };
       return exportImage(async (url) => {
         if (!(await canShareToStory())) return Share.share({ url });
@@ -258,7 +265,7 @@ export default function ExportScreen({ navigation, route }) {
 
         <View style={styles.targets}>
           {TARGETS.map((t) => (
-            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (t.key === 'insta' ? !storyReady : format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
+            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (t.key === 'insta' ? !(storyReady || (format === 'video' && video.available)) : format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
               <View style={styles.targetIcon}>
                 <SketchBorder corner={28} />
                 <View><Icon paths={[t.icon]} size={22} strokeWidth={1.8} /></View>
