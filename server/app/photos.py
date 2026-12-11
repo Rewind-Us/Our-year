@@ -270,6 +270,7 @@ def _normalize_ids(photo_ids: list[str]) -> set[str] | None:
 def upload_photo(
     room_id: uuid.UUID,
     response: Response,
+    background_tasks: BackgroundTasks,
     user: CurrentUserDep,
     session: SessionDep,
     settings: SettingsDep,
@@ -298,7 +299,8 @@ def upload_photo(
         raise _already_submitted()
     if room.status != "awaiting_submission":
         raise _invalid_room_state()
-    if _my_photo_count(session, room.id, user.id) >= settings.photo_upload_limit:
+    my_count = _my_photo_count(session, room.id, user.id)
+    if my_count >= settings.photo_upload_limit:
         raise _upload_limit_reached(settings.photo_upload_limit)
 
     captured = parse_captured_at(captured_at)
@@ -346,6 +348,8 @@ def upload_photo(
             raise
         response.status_code = status.HTTP_200_OK
         return _uploaded(existing)
+    if my_count == 0:
+        _prewarm_worker(background_tasks, settings)  # 이 사람의 첫 사진이면 워커를 미리 켜요(KAN-101).
     return PhotoUploaded(photo_id=photo_id, client_photo_id=client_photo_id, person_mask=mask is not None)
 
 
@@ -354,6 +358,16 @@ def _delete_quietly(storage: PhotoStorage, path: str) -> None:
         storage.delete(path)
     except StorageError:
         pass  # 남은 파일은 DB에 없는 파일이라 앱에서 보이지 않아요.
+
+
+def _prewarm_worker(background_tasks: BackgroundTasks, settings: Settings) -> None:
+    """곧 잇기 분석이 올 것 같을 때 꺼진 워커를 미리 켜요(KAN-101).
+
+    워커는 켜지면서 잇기 모델을 불러오는 데 약 1분이 걸려요. 사진을 올리기 시작할 때와 첫 사람이 제출할 때 켜 두면
+    마지막 사람이 제출할 즈음 모델이 준비돼 있어요. 할 일이 없으면 워커가 WORKER_IDLE_EXIT_SECONDS 뒤 스스로 꺼져요.
+    """
+    if settings.analysis_runner == "worker":
+        background_tasks.add_task(wake_worker)
 
 
 def _schedule_analysis(
@@ -449,6 +463,9 @@ def submit_photos(
     if new_job_id is not None:
         # 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
         _schedule_analysis(background_tasks, make_session, new_job_id, settings)
+    else:
+        # 먼저 제출한 사람이 있으면 워커를 미리 켜서 모델(약 1분)을 불러 둬요(KAN-101).
+        _prewarm_worker(background_tasks, settings)
     return _build_room(session, room, user.id)
 
 
