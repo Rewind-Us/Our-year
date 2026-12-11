@@ -2,6 +2,7 @@
 
     GET /terms     이용약관
     GET /privacy   개인정보 처리방침
+    GET /support   고객 지원(App Store 지원 URL)
 
 본문은 같은 폴더의 terms.html, privacy.html이에요. 문서를 고치면 앱 POLICY_VERSION과
 서버 CURRENT_POLICY_VERSION(app/me.py)을 같이 올릴지 정해요.
@@ -26,6 +27,7 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Goth
 main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
 h1 { font-size: 24px; margin: 0 0 4px; }
 h2 { font-size: 17px; margin: 32px 0 8px; }
+h3 { font-size: 15px; margin: 20px 0 4px; }
 .meta { color: #8A817A; font-size: 13px; margin: 0 0 24px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
 th, td { border: 1px solid #EDE7E1; padding: 8px; text-align: left; vertical-align: top; }
@@ -60,3 +62,8 @@ def terms() -> HTMLResponse:
 @router.get("/privacy", response_class=HTMLResponse)
 def privacy() -> HTMLResponse:
     return page("개인정보 처리방침, 올해 우리는", _document("privacy"))
+
+
+@router.get("/support", response_class=HTMLResponse)
+def support() -> HTMLResponse:
+    return page("고객 지원, 올해 우리는", _document("support"))

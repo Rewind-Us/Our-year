@@ -16,6 +16,12 @@ def test_policy_pages_open_without_login(client, path, title):
     assert "rewindus.team@gmail.com" in response.text
 
 
+def test_support_page(client):
+    response = client.get("/support")
+    assert response.status_code == 200
+    assert "rewindus.team@gmail.com" in response.text
+
+
 def test_policy_pages_are_not_in_api_docs(client):
     paths = client.get("/openapi.json").json()["paths"]
 
