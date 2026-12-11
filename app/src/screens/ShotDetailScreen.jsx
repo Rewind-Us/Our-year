@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getAuthorizationHeaders } from '../api/client';
 import { createBucketItem } from '../api/bucket';
-import { getShot, getShots, retryShot, updateShot } from '../api/shots';
+import { getAllShots, getShot, retryShot, updateShot } from '../api/shots';
 import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
@@ -246,11 +246,15 @@ export default function ShotDetailScreen({ navigation, route }) {
       const shot = id ? await getMockShot(id) : list[0];
       return { shot, sequence: ids ?? list.map((item) => item.shot_id) };
     }
-    const [shot, headers] = await Promise.all([
-      id ? getShot(id, options) : getShots({ limit: 1, category: cat }, options).then((page) => page.items[0]),
-      getAuthorizationHeaders(),
-    ]);
-    return { shot, authorization: headers.Authorization, sequence: ids ?? [] };
+    if (id) {
+      const [shot, headers] = await Promise.all([getShot(id, options), getAuthorizationHeaders()]);
+      return { shot, authorization: headers.Authorization, sequence: ids ?? [] };
+    }
+    // 「하나씩 다시 보기」와 「더 고르기」는 아직 고르지 않은 캡처를 차례로 보여 줘요(KAN-121).
+    // 예전에는 첫 캡처 한 장만 불러와서, 고르고 나면 같은 캡처로만 돌아왔어요.
+    const filters = cat ? { decision: 'none', category: cat } : { decision: 'none' };
+    const [pending, headers] = await Promise.all([getAllShots(filters, options), getAuthorizationHeaders()]);
+    return { shot: pending[0], authorization: headers.Authorization, sequence: pending.map((item) => item.shot_id), done: pending.length === 0 };
   }, [id, ids, cat]);
   const { data, error, reload, applyUpdate } = useShotQuery(load, !DEMO_MODE);
   const shot = data?.shot;
@@ -258,7 +262,7 @@ export default function ShotDetailScreen({ navigation, route }) {
   if (!shot || error?.status === 404) {
     return (
       <Screen onBack={navigation.goBack} title="캡처">
-        <Text style={styles.note}>{error?.message || (data ? '볼 수 있는 캡처가 없어요.' : '캡처를 불러오는 중이에요.')}</Text>
+        <Text style={styles.note}>{error?.message || (data?.done ? '남은 캡처를 모두 골랐어요.' : data ? '볼 수 있는 캡처가 없어요.' : '캡처를 불러오는 중이에요.')}</Text>
         {error ? <Button label="다시 불러오기" variant="text" onPress={reload} /> : null}
       </Screen>
     );
