@@ -18,12 +18,14 @@ export async function canShareToStory() {
   }
 }
 
-// backgroundImage는 captureRef가 만든 file:// 이미지예요.
-export function shareToStory(backgroundImage) {
+// 이미지는 captureRef가 만든 file:// 이미지예요.
+// backgroundImage: 화면을 꽉 채우는 배경, stickerImage: 흰 배경 위에 옮길 수 있는 스티커
+export function shareToStory({ backgroundImage, stickerImage }) {
   return Share.shareSingle({
     social: Share.Social.INSTAGRAM_STORIES,
     appId: META_APP_ID,
-    backgroundImage,
+    ...(backgroundImage ? { backgroundImage } : {}),
+    ...(stickerImage ? { stickerImage } : {}),
     backgroundTopColor: '#FFFFFF',
     backgroundBottomColor: '#FFFFFF',
   });

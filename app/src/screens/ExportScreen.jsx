@@ -48,9 +48,11 @@ export default function ExportScreen({ navigation, route }) {
   const sourceKey = (source) => typeof source === 'string' ? source : source?.uri;
   const cardReady = Boolean(moment) && [mySource, friendSource].every((source) => !source || loadedPhotos[sourceKey(source)]);
   const markLoaded = (source) => setLoadedPhotos((prev) => ({ ...prev, [sourceKey(source)]: true }));
-  // 스토리 이미지: 이어북 탭은 이어북 사진, 회고 카드 탭은 그 순간의 두 사진이에요.
-  const storyPhotos = (format === 'video' ? [coverUri, coverFriendUri] : [mySource, friendSource]).filter(Boolean);
-  const storyReady = (format === 'video' || cardReady) && storyPhotos.every((source) => loadedPhotos[sourceKey(source)]);
+  // 인스타 스토리: 회고 카드 탭은 저장하는 카드 그대로, 이어북 탭은 이어북 사진만 보내요.
+  const storyPhotos = [coverUri, coverFriendUri].filter(Boolean);
+  const storyReady = format === 'video'
+    ? storyPhotos.length > 0 && storyPhotos.every((source) => loadedPhotos[sourceKey(source)])
+    : cardReady;
 
   const exportImage = async (useFile, failure, { ref = cardRef, ready = cardReady, options } = {}) => {
     if (exporting.current || !ready || !ref.current) return;
@@ -72,10 +74,12 @@ export default function ExportScreen({ navigation, route }) {
 
   const share = async (key) => {
     if (key === 'insta') {
-      const story = { ref: storyRef, ready: storyReady, options: STORY_SIZE };
+      const card = format === 'image';
+      const story = card ? {} : { ref: storyRef, ready: storyReady, options: STORY_SIZE };
       return exportImage(async (url) => {
-        if (await canShareToStory()) await shareToStory(url);
-        else await Share.share({ url });
+        if (!(await canShareToStory())) return Share.share({ url });
+        // 회고 카드는 흰 배경 위 스티커로 올려서 크기와 위치를 인스타에서 바꿀 수 있어요.
+        await shareToStory(card ? { stickerImage: url } : { backgroundImage: url });
       }, '인스타그램으로 공유하지 못했어요.', story);
     }
     if (key === 'link') return comingSoon('공유 링크는 웹 페이지가 생기면 붙여요.');
@@ -160,14 +164,11 @@ export default function ExportScreen({ navigation, route }) {
 
         {/* 인스타 스토리로 보낼 9:16 이미지. 화면 밖에 그려 두고 캡처해요. */}
         <View ref={storyRef} collapsable={false} style={styles.story} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Text style={styles.storyEyebrow}>{format === 'video' ? `${year} 이어북` : when}</Text>
-          <Text style={styles.storyTitle}>{title}</Text>
           <View style={styles.storyPhotos}>
             {storyPhotos.map((source) => (
-              <PhotoBox key={sourceKey(source)} uri={source} onLoad={() => markLoaded(source)} radius={14} style={styles.storyPhoto} />
+              <PhotoBox key={sourceKey(source)} uri={source} onLoad={() => markLoaded(source)} radius={0} style={styles.storyPhoto} />
             ))}
           </View>
-          <Text style={styles.storyBrand}>올해 우리는</Text>
         </View>
 
         <View style={styles.targets}>
@@ -220,12 +221,9 @@ const styles = StyleSheet.create({
   // 저장, 공유한 카드 맨 아래. 왼쪽은 연도, 오른쪽은 앱 이름. 날짜처럼 회색으로 아주 작게 둬요.
   cardFoot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: -2 },
   cardBrand: { fontSize: 5.5, lineHeight: 5, letterSpacing: -0.1, color: color.muted },
-  story: { position: 'absolute', left: -10000, top: 0, width: 270, height: 480, padding: 20, gap: 6, backgroundColor: '#FFFFFF' },
-  storyEyebrow: { marginTop: 24, fontSize: 12, color: color.muted },
-  storyTitle: { fontSize: 22, fontWeight: '900', color: color.text },
-  storyPhotos: { flex: 1, marginTop: 12, gap: 8 },
+  story: { position: 'absolute', left: -10000, top: 0, width: 270, height: 480, backgroundColor: '#FFFFFF' },
+  storyPhotos: { flex: 1 },
   storyPhoto: { flex: 1 },
-  storyBrand: { marginTop: 12, textAlign: 'center', fontSize: 12, fontWeight: '700', color: color.muted },
   targets: { flexDirection: 'row', gap: 4, marginTop: 18 },
   target: { flex: 1, alignItems: 'center', gap: 8 },
   targetIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
