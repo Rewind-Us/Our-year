@@ -101,7 +101,8 @@ def test_submit_in_worker_mode_wakes_worker(client, full_room, wookyung, minji, 
     _, _, room = both_submit(client, full_room, wookyung, minji)
 
     assert room["status"] == "analyzing"
-    assert waker.calls == 1  # 두 번째 제출로 작업이 생길 때만
+    # 각자 첫 사진을 올릴 때, 첫 사람이 제출할 때 미리 켜고(KAN-101), 두 번째 제출로 작업이 생길 때 또 켜요.
+    assert waker.calls == 4
 
 
 def test_inline_mode_does_not_wake(client, full_room, wookyung, minji, waker):
@@ -118,15 +119,16 @@ def test_reading_room_wakes_again_when_job_waits_long(
     client, full_room, wookyung, minji, worker_mode, waker, db_sessionmaker
 ):
     both_submit(client, full_room, wookyung, minji)
+    waker.calls = 0
     read_room(client, wookyung, full_room)
-    assert waker.calls == 1  # 방금 만든 작업은 다시 켜지 않아요.
+    assert waker.calls == 0  # 방금 만든 작업은 다시 켜지 않아요.
 
     with db_sessionmaker() as session:
         job = session.get(Job, session.get(Room, full_room["id"]).job_id)
         job.created_at = utc_now() - timedelta(seconds=45)
         session.commit()
     assert read_room(client, wookyung, full_room)["status"] == "analyzing"
-    assert waker.calls == 2
+    assert waker.calls == 1
 
 
 def test_listing_shots_wakes_again_when_shot_job_waits_long(client, wookyung, worker_mode, waker, db_sessionmaker):
@@ -171,3 +173,13 @@ def test_worker_keeps_running_when_idle_exit_is_off(db_sessionmaker):
     assert not done.wait(1.5)
     stop.set()
     assert done.wait(5)
+
+
+def test_first_photo_and_first_submit_prewarm_worker(client, full_room, wookyung, worker_mode, waker):
+    """KAN-101: 잇기 사진을 올리기 시작할 때와 첫 사람이 제출할 때 워커를 미리 켜서 모델을 불러 둬요."""
+    from tests.test_photos import submit, upload_many
+
+    ids = upload_many(client, wookyung, full_room, ["2026-03-01T10:00:00+09:00", "2026-03-01T10:05:00+09:00"])
+    assert waker.calls == 1  # 두 번째 사진에서는 다시 켜지 않아요.
+    submit(client, wookyung, full_room, ids)
+    assert waker.calls == 2
