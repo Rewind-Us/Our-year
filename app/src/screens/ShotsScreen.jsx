@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, SvgXml } from 'react-native-svg';
+import { useAuth } from '../auth/AuthProvider';
 import { getBucket as getServerBucket } from '../api/bucket';
 import { getAllShots, getShotCategories } from '../api/shots';
 import { listHiddenShots } from '../api/shotsHidden';
@@ -125,7 +126,9 @@ function BucketCard({ count, navigation }) {
 function RealShots({ navigation }) {
   const [counted] = useScreenshotCount();
   const [confirming, setConfirming] = useState(false);
-  const upload = useShotUpload();
+  const { session } = useAuth();
+  const owner = session?.user?.id ?? null;
+  const upload = useShotUpload(owner);
   const { busy, notice } = upload;
   const total = upload.total ?? counted;
   // 올리는 동안은 5초마다 다시 부르지 않아요(업로드와 겹쳐 느려져요). 끝나면 poll이 바뀌며 한 번 새로 불러요.
@@ -133,7 +136,7 @@ function RealShots({ navigation }) {
 
   const startUpload = () => {
     setConfirming(false);
-    startShotUpload(year);
+    startShotUpload(year, owner);
   };
 
   return (
