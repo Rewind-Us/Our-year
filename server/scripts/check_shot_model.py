@@ -51,7 +51,8 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=0, help="torch CPU 스레드 수(0이면 기본값)")
     parser.add_argument("--repeat", type=int, default=5, help="시간을 재는 반복 횟수")
     args = parser.parse_args()
-    model_dir = get_settings().shot_model_dir
+    settings = get_settings()
+    model_dir = settings.shot_model_dir
     if model_dir is None:
         raise SystemExit("SHOT_MODEL_DIR이 비어 있어요. scripts/download_shot_model.py로 먼저 받아 주세요.")
 
@@ -62,8 +63,8 @@ def main() -> None:
     if args.threads:
         torch.set_num_threads(args.threads)
     started = time.perf_counter()
-    pipeline = get_pipeline(model_dir)
-    print(f"불러오기 {time.perf_counter() - started:.1f}초")
+    pipeline = get_pipeline(model_dir, settings.shot_model_version)
+    print(f"모델 {settings.shot_model_version}, 불러오기 {time.perf_counter() - started:.1f}초")
 
     ocr_ms, model_ms = [], []
     for name, screen in SCREENS.items():
@@ -77,7 +78,7 @@ def main() -> None:
                 ocr_ms.append((middle - start) * 1000)
                 model_ms.append((time.perf_counter() - middle) * 1000)
         print(f"\n[{name}] 읽은 줄 {[line['t'] for line in lines]}\n  {found}")
-    print(f"\n장당 중앙값: 글자 읽기 {statistics.median(ocr_ms):.0f}ms, 모델 세 개 {statistics.median(model_ms):.0f}ms")
+    print(f"\n장당 중앙값: 글자 읽기 {statistics.median(ocr_ms):.0f}ms, 모델 {statistics.median(model_ms):.0f}ms")
     peak = peak_memory_mb()
     print(f"최대 메모리 {peak:.0f}MB" if peak is not None else "최대 메모리 알 수 없음")
 

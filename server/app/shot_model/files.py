@@ -1,7 +1,10 @@
 """SHOT_MODEL_DIR에 있어야 하는 파일과 고정 버전. torch 없이 불러올 수 있어요.
 
+모델 버전은 SHOT_MODEL_VERSION으로 골라요(KAN-124). 두 버전이 한 폴더에 같이 있어도 돼요.
+
     SHOT_MODEL_DIR/
-    ├── s0/full.pt, s0/full_config.json    학습 시드 0 (s1, s2도 같아요)
+    ├── s0/full.pt, s0/full_config.json          final-ens-v1 학습 시드 0 (s1, s2도 같아요)
+    ├── n2-v1/s0/full.pt, s0/full_config.json    n2-v1 학습 시드 0 (s1~s4도 같아요)
     └── tokenizer/config.json, tokenizer_config.json, vocab.txt
 """
 
@@ -15,6 +18,10 @@ MODEL_REVISION = "75a2eda790e838efa2a2f6ae025867b3c12adc87"
 BASE_REPO = "monologg/koelectra-small-v3-discriminator"
 BASE_REVISION = "7488f8db0f208beff4a1f3f9bb3ed04650a89ed7"
 
+VERSION_V1 = "final-ens-v1"
+VERSION_N2 = "n2-v1"
+VERSIONS = (VERSION_V1, VERSION_N2)
+
 SEEDS = ("s0", "s1", "s2")
 TOKENIZER_DIR = "tokenizer"
 
@@ -25,6 +32,27 @@ MODEL_FILES = {
     "s1/full_config.json": "581ff65dbac2c1558206897a0eaebed33709a441472b5e72ab23e5dbc82c0b25",
     "s2/full.pt": "1416bd786fb6176157c6cfcd5e99a4472a369a7e9e43910a011ff657d28b8f8d",
     "s2/full_config.json": "2d84f92119e017d3a973bb9d05bb0fcaaf021e6d394107954630bf16dfd59fb1",
+}
+# n2-v1(KAN-124): 한 줄 입력 모델, 학습 시드 다섯 개. 저장소의 n2-v1/ 폴더에 있어요.
+N2_DIR = "n2-v1"
+N2_REVISION = "99d99cf1c45379ce744e7cf55c26be889f2bff9c"
+N2_SEEDS = tuple(f"{N2_DIR}/s{i}" for i in range(5))
+N2_FILES = {
+    "n2-v1/s0/full.pt": "7ef3a61079c130e76a85b30fe42d8cb29498e8454d40e4649e75599f27ee594e",
+    "n2-v1/s0/full_config.json": "4e1bf910759c8f976b9cd4eeb0381c07b238487583c288f2a6faaaad380e5fc3",
+    "n2-v1/s1/full.pt": "a46438a5f50151b671cf81f145c15e857d8102d0ac082e296ebe144e1aaa3bb2",
+    "n2-v1/s1/full_config.json": "07fa79d5d6cab96a4730a1911bea83027d443f1e34aff2ec4182eb259a56c988",
+    "n2-v1/s2/full.pt": "dd25bed41214688bdbc47e1fad19944b92fedd1dd407a8910b8c71f49b6999ad",
+    "n2-v1/s2/full_config.json": "e49b751c4a587ba6e131e786484a2fd8e57481a7a2aa0314403270ee8b6fc907",
+    "n2-v1/s3/full.pt": "5d937432b4c104b993e5200a906f35c99d217bd502fccc8e2e955bd7fa09191a",
+    "n2-v1/s3/full_config.json": "038fa16518920fae3f85df18292b778f249c4ca4a0f55e28a639d79395ed869d",
+    "n2-v1/s4/full.pt": "ed3a4c680ad3994db38801444bd8a70a8f311f05d8119edd0c7030d0b258ed8b",
+    "n2-v1/s4/full_config.json": "057fcb4073bad473456d37818bccd9cef3a8e4e73d59e0d67d7d8be236d5d525",
+}
+# 버전마다 (저장소 커밋, 받을 파일, 시드 폴더)
+MANIFESTS = {
+    VERSION_V1: (MODEL_REVISION, MODEL_FILES, SEEDS),
+    VERSION_N2: (N2_REVISION, N2_FILES, N2_SEEDS),
 }
 TOKENIZER_FILES = {
     "config.json": "f243c4994815a04b20a084cd2ec24cc78326842d56a4923a8c6751ca0ea40c25",
@@ -37,9 +65,9 @@ class ShotModelNotConfigured(Exception):
     """SHOT_MODEL_DIR이 비었거나 파일이 없거나 고정한 버전과 달라요."""
 
 
-def check_files(model_dir: Path) -> None:
+def check_files(model_dir: Path, version: str = VERSION_V1) -> None:
     """필요한 파일이 모두 있고 sha256이 같은지 확인해요."""
-    expected = MODEL_FILES | {f"{TOKENIZER_DIR}/{name}": digest for name, digest in TOKENIZER_FILES.items()}
+    expected = MANIFESTS[version][1] | {f"{TOKENIZER_DIR}/{name}": digest for name, digest in TOKENIZER_FILES.items()}
     for name, digest in expected.items():
         path = model_dir / name
         if not path.is_file():

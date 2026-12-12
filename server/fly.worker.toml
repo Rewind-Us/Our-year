@@ -21,10 +21,13 @@ kill_timeout = 120
   # 필요할 때만 켜요(12/8 우경 결정). 줄이 5분 비면 워커가 끝나고 기계도 멈춰요.
   # API 서버가 작업을 넣을 때 다시 켜요. 항상 켜 두려면 "0"으로 바꿔요(docs/deploy.md).
   WORKER_IDLE_EXIT_SECONDS = "300"
-  # 캡처 분석은 진짜 모델 final-ens-v1로 해요(KAN-103). 없으면 가짜 결과(mock)가 나가요.
+  # 캡처 분석은 진짜 모델로 해요(KAN-103). 없으면 가짜 결과(mock)가 나가요.
+  # 모델 버전은 n2-v1(KAN-124), 숨김 기준값은 버전 기본값 0.59예요(SHOT_HIDE_THRESHOLD 비움).
+  # 되돌리려면 "final-ens-v1"로 바꾸고 Dockerfile.worker의 같은 값도 바꿔 다시 배포해요(기준값은 자동으로 0.38).
   # 모델은 이미지 안 /srv/models/shots-v1에 있어요(Dockerfile.worker, 빌드 때 --build-secret HF_TOKEN 필요).
   SHOT_ANALYZER = "model"
   SHOT_MODEL_DIR = "/srv/models/shots-v1"
+  SHOT_MODEL_VERSION = "n2-v1"
 
 # 스스로 끝난 것(종료 코드 0)은 다시 켜지 않고, 오류로 죽었을 때만 다시 켜요.
 [[restart]]

@@ -29,7 +29,7 @@ server/
 │   ├── shot_analysis.py # 캡처 분석기 인터페이스, 모의 분석과 결과 저장 (KAN-58)
 │   ├── image_meta.py # 사진 파일의 EXIF(위치 등) 지우기
 │   ├── image_resize.py # 사진 긴 변 1280px로 줄이기(KAN-42)
-│   ├── shot_model/  # 캡처 모델 final-ens-v1 추론: 글자 읽기, 줄 정리, 모델 세 개 평균 (KAN-60)
+│   ├── shot_model/  # 캡처 모델 추론: 글자 읽기, 줄 정리, final-ens-v1(세 개 평균) 또는 n2-v1(한 줄 입력, 다섯 개 평균) (KAN-60, KAN-124)
 │   ├── storage.py   # Supabase Storage에 사진 파일 저장
 │   ├── closing.py   # 방 나가기(POST /rooms/{id}/leave), 계정 삭제(DELETE /me) (KAN-48), 올린 사진 모두 삭제(DELETE /me/photos) (KAN-52)
 │   ├── push.py      # 푸시 토큰 등록(/me/push-tokens)과 Expo로 알림 보내기 (KAN-48)
@@ -328,11 +328,11 @@ GET /me
 - 잇기 사진과 같은 파일 검사, 용량 제한(`PHOTO_MAX_BYTES`, 기본 5MB), EXIF 제거를 적용해요. 작은 글씨를 OCR에서 읽을 수 있도록 캡처의 긴 변은 `SHOT_MAX_EDGE`(기본 3000px)까지 줄여요. 아이폰 캡처(세로 최대 2868px)는 줄이지 않아서, 업로드 때 서버가 PNG를 다시 압축하지 않아요(KAN-120). 0이면 축소하지 않아요. 파일은 기존 비공개 버킷의 `shots/{사용자 ID}/{캡처 ID}.{확장자}`에 보관해요. 미리보기(`GET /shots/{shot_id}/preview`)는 소유자만 열 수 있어요. 계정 삭제 때 캡처 파일도 지워요.
 - `GET /shots`는 최근 저장 시각부터 보여 줘요. 숨김까지 보려면 `include_hidden=true`, 숨긴 캡처만 보려면 `hidden_only=true`를 보내요. `limit`과 응답의 `next_cursor`로 다음 페이지를 받아요. `GET /shots/{shot_id}`는 캡처 하나를 돌려줘요.
 - `PATCH /shots/{shot_id}`로 `user_title`, `user_activity`, `user_restored`, `decision`을 저장해요. 제목과 활동은 공백을 지운 뒤 200자까지 받고 빈 값은 `null`로 저장해요. `display_title`은 사용자 제목, 모델 대상, 모델 활동 순으로 고르고 모두 비었으면 `null`이에요.
-- 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD`(기본 0.38) 이상이면 `model_hidden=true`예요. 사용자가 복구하면 목록에 다시 보여요.
+- 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD` 이상이면(비우면 모델 버전 기본값: final-ens-v1 0.38, n2-v1 0.59, KAN-124) `model_hidden=true`예요. 사용자가 복구하면 목록에 다시 보여요.
 - `POST /shots/{shot_id}/analysis/retry`는 `failed` 캡처만 `queued`로 돌려요(다른 상태는 409). 사용자 수정, 결정과 복구는 분석을 다시 해도 유지돼요. 업로드와 재시도는 캡처와 대기 작업을 함께 저장해요.
 - 워커가 작업을 가져가면 캡처 상태는 `analyzing`이 돼요. 분석에 성공하면 `done`, 실패하면 `failed`와 오류 코드가 저장돼요. 대기와 분석 제한은 각각 기본 1시간과 10분이고, 워커가 다음 작업을 가져가기 전과 캡처 조회 및 재시도에서 검사해요.
 - `SHOT_ANALYZER=mock`(기본값)은 Storage에서 읽은 이미지 바이트와 저장 시각, 이미지 형식을 분석기에 넘겨 가상 결과를 저장해요. 같은 이미지 바이트에서 같은 결과가 나와요.
-- `SHOT_ANALYZER=model`은 캡처 모델 final-ens-v1(`app/shot_model/`, KAN-60)을 써요. 분석 워커에서만 켜고, 다음 순서로 준비해요. 파일이 없거나 버전이 다르면 `shot_model_not_configured`로 실패해요.
+- `SHOT_ANALYZER=model`은 캡처 모델(`app/shot_model/`, KAN-60)을 써요. 버전은 `SHOT_MODEL_VERSION`으로 골라요: `final-ens-v1`(기본, 줄 고르기 모델 세 개) 또는 `n2-v1`(한 줄 입력 모델 다섯 개, KAN-124). 버전을 바꾸면 `download_shot_model`로 그 버전 파일을 받아요. 분석 워커에서만 켜고, 다음 순서로 준비해요. 파일이 없거나 버전이 다르면 `shot_model_not_configured`로 실패해요.
   1. `python -m pip install -r requirements.txt -r requirements-model.txt`
   2. `.env`에 `SHOT_MODEL_DIR`(모델을 둘 폴더)과 비공개 저장소를 읽을 수 있는 `HF_TOKEN`을 적고 `python -m scripts.download_shot_model`(약 170MB, 커밋 해시 고정, sha256 확인)
   3. `python -m scripts.check_shot_model`로 가상 캡처의 결과, 시간, 메모리 확인. 이때 RapidOCR이 글자 읽기 모델(약 18MB)을 설치 폴더에 받아요.

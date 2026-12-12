@@ -67,15 +67,15 @@ def mock_analyzer(capture: ShotInput) -> ShotResult:
     return MOCK_RESULTS[variant]
 
 
-def model_analyzer(capture: ShotInput, model_dir: Path | None) -> ShotResult:
-    """캡처 모델 final-ens-v1(app/shot_model, KAN-60)로 분석해요."""
+def model_analyzer(capture: ShotInput, model_dir: Path | None, version: str = "final-ens-v1") -> ShotResult:
+    """캡처 모델(app/shot_model, KAN-60)로 분석해요. version은 SHOT_MODEL_VERSION(KAN-124)이에요."""
     if model_dir is None:
         raise ShotAnalysisError("shot_model_not_configured")
     try:
         # torch, transformers, rapidocr는 워커에만 설치해서 쓸 때 불러와요.
         from app.shot_model.pipeline import get_pipeline
 
-        pipeline = get_pipeline(model_dir)
+        pipeline = get_pipeline(model_dir, version)
     except (ImportError, ShotModelNotConfigured) as exc:
         logger.error("캡처 모델을 불러오지 못했어요: %s", exc)
         raise ShotAnalysisError("shot_model_not_configured") from exc
@@ -93,7 +93,7 @@ def model_analyzer(capture: ShotInput, model_dir: Path | None) -> ShotResult:
 def get_shot_analyzer(settings: Settings) -> ShotAnalyzer:
     if settings.shot_analyzer == "mock":
         return mock_analyzer
-    return partial(model_analyzer, model_dir=settings.shot_model_dir)
+    return partial(model_analyzer, model_dir=settings.shot_model_dir, version=settings.shot_model_version)
 
 
 def enqueue_shot_analysis(session: Session, shot_id: str) -> Job:
@@ -199,7 +199,7 @@ def run_shot_analysis(
                 category_id=result.category_id,
                 category_version=CATALOG.category_version,
                 p_skip=result.p_skip,
-                hide_threshold=settings.shot_hide_threshold,
+                hide_threshold=settings.hide_threshold(),
                 title_candidates=result.title_candidates,
             )
             job.status = "succeeded"

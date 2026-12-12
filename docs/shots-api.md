@@ -65,7 +65,7 @@
 - `action_type`은 `VISIT`, `EAT`, `EXPERIENCE`, `TRAVEL`, `STAY`, `WATCH`, `BUY`, `LEARN`, `ACHIEVE`, `APPLY`, `DO`, `OTHER` 또는 `null`이에요.
 - `title_candidates`는 모델이 고른 제목 후보예요. 점수순으로 최대 3개이고, `target`이 있으면 맨 앞이에요. 미분석이거나 후보가 없으면 빈 목록이에요. 앱은 후보를 보여 주고, 사용자가 고르면 `PATCH`의 `user_title`로 저장해요(KAN-59). 다시 분석해도 고른 제목은 유지돼요.
 - `display_title`은 `user_title`, `target`, `activity` 순으로 비어 있지 않은 첫 값이에요. 모두 비었으면 `null`이고 앱이 직접 입력을 안내해요. 사용자 활동은 `user_activity`로 따로 내려요.
-- 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 0.38이고, 점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
+- 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 모델 버전마다 달라요(final-ens-v1 0.38, n2-v1 0.59).  점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
 - `preview_url`은 서버 경로예요. 소유자가 인증 토큰을 넣어 호출하면 이미지를 받아요. 이미지 응답의 캐시 정책은 `private, no-store`예요.
 
 ### 목록 `GET /shots`
@@ -95,7 +95,7 @@
 - 워커는 사용자마다 가장 최근에 저장한 캡처를 먼저 골라요. 사용자 간에는 마지막으로 작업을 시작한 시각이 오래된 순서로 기회를 줘요. 처음인 사용자는 대기하기 시작한 시각을 써요. 한 장을 작업 단위로 두면 먼저 끝난 결과부터 보여 주고, 실패한 캡처만 다시 처리할 수 있어요.
 - 대기가 `ANALYSIS_QUEUE_TIMEOUT_SECONDS`(기본 1시간), 분석이 `ANALYSIS_TIMEOUT_SECONDS`(기본 10분)에 이르면 `failed`와 `analysis_timeout`으로 바꿔요. 새 작업을 가져가기 전과 캡처를 조회하거나 재시도할 때 확인해요. 실패로 바뀐 작업이 뒤늦게 낸 결과는 버려요.
 - 기본값 `SHOT_ANALYZER=mock`은 같은 이미지 바이트에서 같은 가상 문구와 점수를 만들어요. Storage에서 파일을 못 읽으면 `storage_unavailable`, 분석기 실행에 실패하면 `analysis_error`예요.
-- `SHOT_ANALYZER=model`은 캡처 모델 final-ens-v1로 글자를 읽고 결과를 만들어요(KAN-60). 모델이 고른 줄이 `target`, 확률이 높은 줄 최대 3개가 `title_candidates`예요. 모델이 제목 없음을 고르면 `target`은 `null`이고 후보는 그대로 보내요. 관심사는 음식, 여행, 문화생활, 공부, 취미, 쇼핑 중 하나이고 `other`는 내지 않아요. 관심 없는 화면일 확률은 `p_skip`이에요. 모델 폴더(`SHOT_MODEL_DIR`)나 패키지가 없거나 파일이 고정한 버전과 다르면 `shot_model_not_configured`로 실패해요.
+- `SHOT_ANALYZER=model`은 캡처 모델(`SHOT_MODEL_VERSION`, 기본 final-ens-v1)로 글자를 읽고 결과를 만들어요(KAN-60, KAN-124). final-ens-v1은 모델이 고른 줄이 `target`, 확률이 높은 줄 최대 3개가 `title_candidates`예요. n2-v1은 줄을 고르지 않고 화면 글자에서 제목 구간을 바로 찍어서, 확률이 높은 겹치지 않는 구간 최대 3개가 후보예요. 모델이 제목 없음을 고르면 `target`은 `null`이고 후보는 그대로 보내요. 관심사는 음식, 여행, 문화생활, 공부, 취미, 쇼핑 중 하나이고 `other`는 내지 않아요. 관심 없는 화면일 확률은 `p_skip`이에요. 모델 폴더(`SHOT_MODEL_DIR`)나 패키지가 없거나 파일이 고정한 버전과 다르면 `shot_model_not_configured`로 실패해요.
 
 ### KAN-57에서 바뀐 계약
 

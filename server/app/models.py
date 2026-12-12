@@ -458,7 +458,7 @@ class Shot(Base):
     ) -> None:
         """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
         if hide_threshold is None:
-            hide_threshold = get_settings().shot_hide_threshold
+            hide_threshold = get_settings().hide_threshold()
         self.model_hidden = p_skip >= hide_threshold
         self.target = (target or "").strip() or None
         candidates: list[str] = []
