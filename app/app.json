@@ -125,7 +125,76 @@
       "expo-notifications",
       "expo-image",
       "expo-font",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Gray",
+            "ios": "./assets/app-icons/gray.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/gray.png",
+              "backgroundColor": "#E9E9E9"
+            }
+          },
+          {
+            "name": "Dark",
+            "ios": "./assets/app-icons/dark.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/dark.png",
+              "backgroundColor": "#1E1A17"
+            }
+          },
+          {
+            "name": "Rudolph",
+            "ios": "./assets/app-icons/rudolph.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/rudolph.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          },
+          {
+            "name": "Pajama",
+            "ios": "./assets/app-icons/pajama.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/pajama.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          },
+          {
+            "name": "Cocoa",
+            "ios": "./assets/app-icons/cocoa.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/cocoa.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          },
+          {
+            "name": "Camera",
+            "ios": "./assets/app-icons/camera.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/camera.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          },
+          {
+            "name": "Snowman",
+            "ios": "./assets/app-icons/snowman.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/snowman.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          },
+          {
+            "name": "Text",
+            "ios": "./assets/app-icons/text.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/text.png",
+              "backgroundColor": "#FFFFFF"
+            }
+          }
+        ]
+      ]
     ],
     "extra": {
       "eas": {

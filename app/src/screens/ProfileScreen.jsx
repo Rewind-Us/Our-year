@@ -19,7 +19,7 @@ import { color, font, radius } from '../theme';
 import { joinErrorMessage } from './joinErrors';
 
 // 01.5 프로필 설정
-// 닉네임을 저장하고(PATCH /me), 초대 링크로 왔으면 그 방으로 바로 들어가요.
+// 닉네임을 저장하고(PATCH /me), 초대 링크로 왔으면 그 방으로 바로 들어가요. 아니면 01.6 앱 아이콘 고르기로 가요.
 // 프로필 사진은 앨범에서 골라 보여 주지만, 서버에 사진 저장 API가 없어서 이 휴대폰에만 기억해요.
 // 사진이 없을 때 보이는 손그림 사람 모양
 const PERSON_HEAD = 'M15.9 8.0 C15.9 8.5 15.8 9.2 15.6 9.7 C15.3 10.2 14.9 10.8 14.4 11.2 C14.0 11.6 13.3 11.9 12.7 12.0 C12.1 12.1 11.4 12.0 10.8 11.8 C10.2 11.6 9.8 11.3 9.4 10.9 C9.0 10.5 8.8 10.0 8.6 9.6 C8.3 9.2 8.2 8.8 8.2 8.3 C8.1 7.8 8.0 7.1 8.2 6.5 C8.5 6.0 9.3 5.4 9.7 5.0 C10.1 4.6 10.3 4.2 10.8 4.1 C11.4 3.9 12.4 3.9 13.0 4.0 C13.6 4.1 13.9 4.3 14.3 4.8 C14.7 5.2 15.2 5.9 15.4 6.4 C15.7 7.0 15.9 7.4 15.9 8.0 Z';
@@ -70,7 +70,7 @@ export default function ProfileScreen({ navigation }) {
           navigation.reset({ index: 1, routes: [{ name: 'Home' }, { name: 'Select', params: { roomId: room.id } }] });
           return;
         } catch (error) {
-          // 방에 못 들어가면 안내를 보여 주고, 버튼은 「시작하기」로 바뀌어 홈으로 가요.
+          // 방에 못 들어가면 안내를 보여 주고, 버튼은 「다음」으로 바뀌어 01.6으로 가요.
           await clearPendingInvite();
           setInvite(null);
           setMessage(joinErrorMessage(error));
@@ -78,14 +78,16 @@ export default function ProfileScreen({ navigation }) {
           return;
         }
       }
-      navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+      // 마지막 단계 01.6 앱 아이콘 고르기로 가요(KAN-127). 초대로 온 친구는 바로 방으로 가요.
+      navigation.navigate('IconPick');
+      setBusy(false);
     } catch (error) {
       setMessage(error.message || '저장하지 못했어요. 다시 시도해 주세요.');
       setBusy(false);
     }
   };
 
-  const buttonLabel = invite ? `${invite.owner_nickname || '친구'}님 방으로 들어가기` : '시작하기';
+  const buttonLabel = invite ? `${invite.owner_nickname || '친구'}님 방으로 들어가기` : '다음';
 
   return (
     <Screen

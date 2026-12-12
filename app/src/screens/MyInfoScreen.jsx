@@ -25,7 +25,7 @@ import { showNotice } from '../utils/notice';
 import { openPolicy } from '../utils/policyLinks';
 
 // 10 내 정보
-// 프로필, 숫자(앨범, 같이 보낸 순간), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴(13 회원 탈퇴 화면으로).
+// 프로필, 숫자(앨범, 같이 보낸 순간), 앱 아이콘(10.3), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴(13 회원 탈퇴 화면으로).
 // 올린 사진 수와 「올린 사진 관리」는 뺐어요. 친구에게 보이지 않고, 앨범에서 보면 돼요.
 // 숫자는 이 휴대폰에 기억한 앨범 기준이에요(서버 API 없음).
 async function loadStats() {
@@ -119,6 +119,18 @@ export default function MyInfoScreen({ navigation }) {
               <Text style={styles.statValue}>{value ?? '-'}</Text>
             </SketchCard>
           ))}
+        </View>
+
+        <Text style={styles.section}>앱 설정</Text>
+        <View>
+          <View style={styles.topLine} pointerEvents="none"><SketchLine /></View>
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('IconSettings')} style={styles.row}>
+            <View style={styles.rowText}>
+              <Text style={styles.rowLabel}>앱 아이콘</Text>
+            </View>
+            <Icon paths={CHEVRON} size={14} stroke={color.muted} strokeWidth={2.4} />
+            <SketchLine />
+          </Pressable>
         </View>
 
         <Text style={styles.section}>내 사진과 데이터</Text>

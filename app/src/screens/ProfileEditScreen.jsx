@@ -100,7 +100,6 @@ export default function ProfileEditScreen({ navigation }) {
           <Text style={styles.count}>{nickname.length}/{NICKNAME_MAX_LENGTH}</Text>
         </View>
       </View>
-      <Text style={styles.note}>바꾼 이름은 함께하는 모든 앨범에 바로 보여요.</Text>
       <FormMessage>{message}</FormMessage>
     </Screen>
   );
@@ -119,5 +118,4 @@ const styles = StyleSheet.create({
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   input: { flex: 1, minWidth: 0, fontSize: 22, fontWeight: '700', color: color.text, padding: 0, outlineWidth: 0 },
   count: { fontSize: 13, color: color.muted },
-  note: { marginTop: 10, marginHorizontal: 4, fontSize: 13, lineHeight: 20, color: color.muted },
 });

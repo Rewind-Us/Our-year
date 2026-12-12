@@ -6,6 +6,7 @@ import JoinCodeScreen from '../screens/JoinCodeScreen';
 import LoginScreen from '../screens/LoginScreen';
 import NotifyScreen from '../screens/NotifyScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import IconPickScreen from '../screens/IconPickScreen';
 import ResetPasswordScreen from '../screens/ResetPasswordScreen';
 import RoomScreen from '../screens/RoomScreen';
 import SelectScreen from '../screens/SelectScreen';
@@ -19,6 +20,7 @@ import EmptyScreen from '../screens/EmptyScreen';
 import ExportScreen from '../screens/ExportScreen';
 import MyInfoScreen from '../screens/MyInfoScreen';
 import ProfileEditScreen from '../screens/ProfileEditScreen';
+import IconSettingsScreen from '../screens/IconSettingsScreen';
 import RecapScreen from '../screens/RecapScreen';
 import WaitConfirmScreen from '../screens/WaitConfirmScreen';
 import YearbookScreen from '../screens/YearbookScreen';
@@ -43,6 +45,7 @@ export const routes = [
   { name: 'EmailSignup', wireframe: '01.3', title: '이메일 가입', component: EmailSignupScreen },
   { name: 'Consent', wireframe: '01.2', title: '개인정보 동의, 사진 접근 권한', component: ConsentScreen },
   { name: 'Profile', wireframe: '01.5', title: '프로필 설정', component: ProfileScreen },
+  { name: 'IconPick', wireframe: '01.6', title: '앱 아이콘 고르기', component: IconPickScreen },
   { name: 'Home', wireframe: '02, 08', title: '홈, 앨범 목록', component: HomeScreen },
   { name: 'JoinCode', wireframe: '02.2', title: '새 앨범 시트', component: JoinCodeScreen, presentation: 'transparentModal' },
 
@@ -67,6 +70,7 @@ export const routes = [
   { name: 'AlbumMenu', wireframe: '08.6', title: '앨범 옵션', component: AlbumMenuScreen, needsRoom: true, presentation: 'transparentModal' },
   { name: 'MyInfo', wireframe: '10', title: '내 정보', component: MyInfoScreen },
   { name: 'ProfileEdit', wireframe: '10.2', title: '프로필 수정', component: ProfileEditScreen },
+  { name: 'IconSettings', wireframe: '10.3', title: '앱 아이콘 바꾸기', component: IconSettingsScreen },
   { name: 'Withdraw', wireframe: '13', title: '회원 탈퇴', component: WithdrawScreen },
   { name: 'WithdrawDone', wireframe: '13.1', title: '탈퇴 완료', component: WithdrawDoneScreen },
 
