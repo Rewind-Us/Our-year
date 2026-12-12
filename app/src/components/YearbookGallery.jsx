@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { selectedGalleryPhotos } from '../photos/gallerySelection';
 import { loadMonth, loadYear } from '../photos/library';
-import { space } from '../theme';
+import { color, space } from '../theme';
 import Button from './Button';
 import Check from './Check';
 import Screen from './Screen';
@@ -77,7 +77,7 @@ export default function YearbookGallery({ year, month, candidates, rankPhotos, o
   const all = photos?.length > 0 && selected.size === photos.length;
   return (
     <Modal visible animationType="slide" onRequestClose={onCancel}>
-      <Screen scroll={false} backgroundColor="#FFFFFF" headerTitle={month ? `${month}월 사진 바꾸기` : `${year}년 사진`} onClose={onCancel} footer={
+      <Screen scroll={false} backgroundColor="#FFFFFF" onClose={onCancel} title={month ? `${month}월 사진 바꾸기` : `${year}년 사진`} titleStyle={styles.title} footer={
         <Button label={month ? '이 사진으로 바꾸기' : `선택한 ${selected.size}장으로 이어북 만들기`} disabled={!photos || !selected.size}
           onPress={() => onConfirm({ ...selectedGalleryPhotos(photos, selected), ...(month ? { recommendations } : {}) })} />
       }>
@@ -102,22 +102,23 @@ export default function YearbookGallery({ year, month, candidates, rankPhotos, o
                 <Button variant="text" label="허용할 사진 변경" onPress={() =>
                   MediaLibrary.presentPermissionsPickerAsync().catch(() => setError(true))} />
               ) : null}
-              <FlatList data={photos} numColumns={4} initialNumToRender={6} windowSize={5} maxToRenderPerBatch={6}
+              <FlatList data={photos} numColumns={4} style={styles.list} initialNumToRender={6} windowSize={5} maxToRenderPerBatch={6}
                 extraData={selected} keyExtractor={(photo) => photo.id}
                 ListEmptyComponent={<Text>{month ? '허용된 이달의 사진이 없어요.' : '허용된 올해 사진이 없어요.'}</Text>}
                 ListHeaderComponent={isRanking ? <Text accessibilityLiveRegion="polite" style={styles.count}>추천 사진을 고르는 중이에요.</Text> : recommendations.length ? (
                   <View style={styles.recommendation}>
-                    <Text accessibilityRole="header" style={styles.count}>추천 사진</Text>
+                    <Text accessibilityRole="header" style={styles.section}>추천 사진</Text>
                     <View style={styles.suggestions}>
                       {recommendations.map(({ id, uri }, index) => (
                         <Pressable key={id} style={styles.cell} accessibilityRole="checkbox" accessibilityLabel={`추천 사진 ${index + 1}`}
                           accessibilityState={{ checked: selected.has(id) }} onPress={() => toggle(id)}>
                           <Image source={{ uri }} contentFit="cover" style={styles.thumbnail} />
-                          <Check on={selected.has(id)} size={20} />
+                          {selected.has(id) ? <View style={styles.shade} /> : null}
+                          <View style={styles.check}><Check on={selected.has(id)} size={24} /></View>
                         </Pressable>
                       ))}
                     </View>
-                    <Text accessibilityRole="header" style={styles.count}>이달의 모든 사진</Text>
+                    <Text accessibilityRole="header" style={styles.section}>이달의 모든 사진</Text>
                   </View>
                 ) : null}
                 renderItem={({ item, index }) => (
@@ -125,7 +126,8 @@ export default function YearbookGallery({ year, month, candidates, rankPhotos, o
                     accessibilityLabel={`${new Date(item.creationTime).toLocaleDateString('ko-KR')} 사진 ${index + 1}`}
                     onPress={() => toggle(item.id)}>
                     <Image source={{ uri: item.uri }} contentFit="cover" recyclingKey={item.id} style={styles.thumbnail} />
-                    <Check on={selected.has(item.id)} size={20} />
+                    {selected.has(item.id) ? <View style={styles.shade} /> : null}
+                    <View style={styles.check}><Check on={selected.has(item.id)} size={24} /></View>
                   </Pressable>
                 )} />
             </>
@@ -137,9 +139,15 @@ export default function YearbookGallery({ year, month, candidates, rankPhotos, o
 
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  count: { color: '#595959', fontSize: 13, fontWeight: '500' },
-  recommendation: { gap: space.sm, marginVertical: space.sm },
+  // 캔버스 07.8.2: 04 사진 고르기와 같은 큰 제목, 사진 칸, 체크(KAN-76)
+  title: { fontSize: 34, marginTop: 4 },
+  count: { color: color.muted, fontSize: 14 },
+  list: { marginHorizontal: -space.lg },
+  section: { fontSize: 22, fontWeight: '800', color: color.text, paddingHorizontal: space.lg, paddingTop: 22, paddingBottom: 10 },
+  recommendation: {},
   suggestions: { flexDirection: 'row' },
-  cell: { width: '25%', aspectRatio: 1, justifyContent: 'flex-end', alignItems: 'flex-end', padding: space.xs },
-  thumbnail: { position: 'absolute', top: 1.5, right: 1.5, bottom: 1.5, left: 1.5, backgroundColor: '#F2F2F2' },
+  cell: { width: '25%', aspectRatio: 1 },
+  thumbnail: { position: 'absolute', top: 1, right: 1, bottom: 1, left: 1, backgroundColor: color.soft },
+  shade: { position: 'absolute', top: 1, right: 1, bottom: 1, left: 1, backgroundColor: 'rgba(0,0,0,0.12)' },
+  check: { position: 'absolute', top: 6, right: 6 },
 });
