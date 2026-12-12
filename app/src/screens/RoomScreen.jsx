@@ -95,19 +95,14 @@ export default function RoomScreen({ navigation, route }) {
       eyebrow={joined ? '둘 다 모였어요' : '방을 만들었어요.'}
       title={joined ? `${friend.nickname || '친구'}님이\n들어왔어요` : '친구를\n기다리고 있어요'}
       footer={
-        <View style={styles.footerStack}>
-          {/* 캔버스 03처럼 아래 버튼 바로 위에 둬요(KAN-76). */}
-          <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
-            navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Room' })} />
-          <View style={styles.footer}>
-            <Button label="링크 공유" variant="outline" onPress={share} style={styles.half} />
-            <Button
-              label={submitted ? "제출 상태 보기" : "사진 고르기"}
-              onPress={() => navigation.navigate(submitted ? 'Status' : 'Select', { roomId })}
-              disabled={!joined}
-              style={styles.half}
-            />
-          </View>
+        <View style={styles.footer}>
+          <Button label="링크 공유" variant="outline" onPress={share} style={styles.half} />
+          <Button
+            label={submitted ? "제출 상태 보기" : "사진 고르기"}
+            onPress={() => navigation.navigate(submitted ? 'Status' : 'Select', { roomId })}
+            disabled={!joined}
+            style={styles.half}
+          />
         </View>
       }
     >
@@ -183,7 +178,6 @@ const styles = StyleSheet.create({
   codeNote: { flex: 1, fontSize: 13, color: color.subtle },
   copy: { height: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: space.md },
   copyText: { fontSize: 16, fontWeight: '700', color: color.text },
-  footerStack: { gap: 12 },
   footer: { flexDirection: 'row', gap: 10 },
   half: { flex: 1 },
 });
