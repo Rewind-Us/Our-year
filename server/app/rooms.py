@@ -32,6 +32,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.me import onboarding_state
+from app.push import friend_joined, notify_after_commit
 from app.models import INVITE_CODE_LENGTH, Job, Profile, Room, RoomClosure, RoomMember, Submission
 from app.worker_wake import wake_worker
 
@@ -352,7 +353,11 @@ def join_room(room_id: uuid.UUID, body: JoinRequest, user: CurrentUserDep, sessi
         # 비어 있는 가장 작은 자리 번호. 우경(1) 다음은 2예요. 분석 전에 1번 자리 사람이 나가면 1번이 비어요.
         taken = set(session.scalars(select(RoomMember.seat).where(RoomMember.room_id == room.id)))
         seat = next(n for n in range(1, room.capacity + 1) if n not in taken)
+        # 커밋되면 먼저 들어와 있던 사람에게 "친구가 들어왔어요" 푸시(KAN-129). 자리 다툼에 밀려 롤백되면 안 보내요.
+        others = list(session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id)))
+        me = session.get(Profile, user.id)
         session.add(RoomMember(room_id=room.id, user_id=user.id, seat=seat))
+        notify_after_commit(session, others, friend_joined(room.id, me.nickname if me else None))
         try:
             session.commit()
         except IntegrityError:

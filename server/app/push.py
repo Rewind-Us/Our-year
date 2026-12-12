@@ -239,6 +239,12 @@ def recap_ready(room_id: str) -> PushMessage:
     return PushMessage("recap_ready", "회고 카드가 준비됐어요", "같이 보낸 순간을 모아 봤어요.", room_id)
 
 
+def friend_joined(room_id: str, nickname: str | None) -> PushMessage:
+    """친구가 초대 코드로 방에 들어왔어요(KAN-129). 방 대기 화면을 나가 있어도 알 수 있게 해요."""
+    who = f"{nickname}님이" if nickname else "친구가"
+    return PushMessage("friend_joined", f"{who} 들어왔어요", "이제 같이 보낸 날 사진을 골라 보세요.", room_id)
+
+
 def friend_left(room_id: str, nickname: str | None) -> PushMessage:
     """친구가 앨범을 나갔거나 계정을 지웠어요(12/10 대흠 결정). 앨범과 내 사진은 그대로 남아요."""
     who = f"{nickname}님이" if nickname else "친구가"

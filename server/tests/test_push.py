@@ -12,6 +12,7 @@ from app.models import PushToken
 from app.push import ExpoPushSender, OutgoingPush, PushMessage
 from tests.test_candidates import analyzed, candidates, confirm, share_all
 from tests.test_closing import MINJI_PHONE, WOOKYUNG_PHONE, register_phone
+from tests.helpers import join
 from tests.test_photos import submit, upload_many
 
 
@@ -83,6 +84,18 @@ def test_register_needs_login(client):
 
 
 # --- 알림 보내는 때 ---
+
+
+def test_friend_joined_goes_to_owner(client, room, wookyung, minji, phones, push_sender):
+    """친구가 초대 코드로 들어오면 방장에게만 알림이 가요(KAN-129). 같은 사람이 다시 눌러도 또 가지 않아요."""
+    assert join(client, minji, room).status_code == 200
+    assert join(client, minji, room).status_code == 200
+
+    assert push_sender.types_for(WOOKYUNG_PHONE) == ["friend_joined"]
+    assert push_sender.types_for(MINJI_PHONE) == []
+    message = push_sender.sent[0][1]
+    assert message.title == "민지님이 들어왔어요"
+    assert message.room_id == room["id"]
 
 
 def test_friend_submitted_goes_to_friend(client, full_room, wookyung, minji, storage, phones, push_sender):
