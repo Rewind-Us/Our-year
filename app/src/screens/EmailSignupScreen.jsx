@@ -7,7 +7,7 @@ import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
 import { PASSWORD_MIN_LENGTH } from '../config';
 import { SvgXml } from 'react-native-svg';
-import { SIGNUP_MAILBOX } from '../art/drawings';
+import { LIVING_ROOM, SIGNUP_MAILBOX } from '../art/drawings';
 import { color, font, space } from '../theme';
 
 // 01.3 이메일 가입
@@ -49,7 +49,8 @@ export default function EmailSignupScreen({ navigation }) {
         onBack={navigation.canGoBack() ? navigation.goBack : undefined}
         eyebrow="거의 다 됐어요."
         title={'메일함을\n확인해 주세요'}
-        description={`${sentTo}로 보낸 인증 링크를 누른 뒤 로그인해 주세요.`}
+        description={`${sentTo}로 보낸\n인증 링크를 누른 뒤 로그인해 주세요.`}
+        art={<SvgXml xml={LIVING_ROOM} width={300} height={169} />}
         footer={<Button label="로그인하러 가기" onPress={() => navigation.replace('Login')} />}
       />
     );
