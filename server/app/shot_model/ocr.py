@@ -4,32 +4,17 @@
 RapidOCR은 처음 쓸 때 PP-OCRv5 모델 파일을 받아 설치 폴더에 저장해요. LineReader를 만들 때 det, rec 둘 다 미리 불러요.
 """
 
-import io
-
 import numpy as np
-from PIL import Image, ImageOps
 from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
 from rapidocr.ch_ppocr_rec.typings import TextRecInput
 from rapidocr.utils.process_img import get_rotate_crop_image
 
-LONG_EDGE = 960
-JPEG_QUALITY = 85
+from app.shot_model.image import LONG_EDGE, prepare_image  # noqa: F401  (예전 import 경로 유지)
+
 TALL_RATIO = 1.7  # 높이/너비가 이보다 크면 휴대폰 전체 화면으로 봐요.
 TOP_BAR, BOTTOM_BAR = 0.055, 0.07
 MIN_HEIGHT_RATIO = 0.6
 MIN_SCORE = 0.5
-
-
-def prepare_image(data: bytes) -> np.ndarray:
-    """학습 때처럼 긴 변 960px JPEG(품질 85)로 다시 저장한 뒤 BGR 배열로 읽어요."""
-    with Image.open(io.BytesIO(data)) as source:
-        image = ImageOps.exif_transpose(source).convert("RGB")
-    scale = LONG_EDGE / max(image.size)
-    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-    buffer = io.BytesIO()
-    image.resize(size, Image.Resampling.LANCZOS).save(buffer, "JPEG", quality=JPEG_QUALITY)
-    with Image.open(buffer) as resized:
-        return np.array(resized.convert("RGB"))[:, :, ::-1].copy()
 
 
 class LineReader:

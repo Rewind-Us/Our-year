@@ -216,15 +216,15 @@ def use_pipeline(monkeypatch, get_pipeline):
 def test_model_analyzer_returns_server_result(monkeypatch):
     found = Prediction("별빛가상빵집", ("별빛가상빵집", "소금빵"), "빵 맛보기", "EAT", "food", 0.1)
     seen = []
-    analyzer = use_pipeline(monkeypatch, lambda model_dir: lambda image: seen.append((model_dir, image)) or found)
+    analyzer = use_pipeline(monkeypatch, lambda model_dir, version: lambda image: seen.append((model_dir, version, image)) or found)
     assert analyzer(CAPTURE) == shot_analysis.ShotResult(
         "별빛가상빵집", "빵 맛보기", "EAT", "food", 0.1, ("별빛가상빵집", "소금빵")
     )
-    assert seen == [(Path("/models"), b"image")]
+    assert seen == [(Path("/models"), "final-ens-v1", b"image")]
 
 
 def test_model_analyzer_reports_not_configured(monkeypatch):
-    def missing(_model_dir):
+    def missing(_model_dir, _version):
         raise files.ShotModelNotConfigured("캡처 모델 파일이 없어요: s0/full.pt")
 
     with pytest.raises(shot_analysis.ShotAnalysisError) as error:
@@ -235,3 +235,63 @@ def test_model_analyzer_reports_not_configured(monkeypatch):
     with pytest.raises(shot_analysis.ShotAnalysisError) as error:
         shot_analysis.model_analyzer(CAPTURE, Path("/models"))
     assert error.value.code == "shot_model_not_configured"
+
+
+# --- n2-v1(KAN-124): 버전 선택, 숨김 기준, 한 줄 구간 고르기 ---
+
+
+def test_hide_threshold_default_follows_model_version():
+    assert Settings(_env_file=None).hide_threshold() == 0.38
+    assert Settings(_env_file=None, shot_model_version="n2-v1").hide_threshold() == 0.59
+    assert Settings(_env_file=None, shot_model_version="n2-v1", shot_hide_threshold=0.5).hide_threshold() == 0.5
+    assert Settings(_env_file=None, shot_model_version="n2-v1", shot_hide_threshold="").hide_threshold() == 0.59
+
+
+def test_model_analyzer_passes_model_version(monkeypatch):
+    found = Prediction("별빛가상빵집", (), None, "EAT", "food", 0.1)
+    seen = []
+    monkeypatch.setitem(
+        sys.modules,
+        "app.shot_model.pipeline",
+        SimpleNamespace(get_pipeline=lambda model_dir, version: seen.append(version) or (lambda image: found)),
+    )
+    settings = Settings(_env_file=None, shot_analyzer="model", shot_model_dir="/models", shot_model_version="n2-v1")
+    shot_analysis.get_shot_analyzer(settings)(CAPTURE)
+    assert seen == ["n2-v1"]
+
+
+def test_n2_manifest_has_five_seeds_under_its_folder():
+    revision, model_files, seeds = files.MANIFESTS[files.VERSION_N2]
+    assert seeds == tuple(f"n2-v1/s{i}" for i in range(5))
+    assert set(model_files) == {f"{seed}/{name}" for seed in seeds for name in ("full.pt", "full_config.json")}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in model_files.values())
+
+
+class FakeTokenizer:
+    """글자 하나가 토큰 하나인 가상 토크나이저."""
+
+    cls_token_id, sep_token_id = 2, 3
+
+    def __call__(self, text, add_special_tokens, return_offsets_mapping):
+        return {"input_ids": [10 + ord(c) % 50 for c in text], "offset_mapping": [(i, i + 1) for i in range(len(text))]}
+
+
+def test_flat_encode_joins_lines_without_separators():
+    flat = pytest.importorskip("app.shot_model.flat")
+    ids, positions = flat.encode(FakeTokenizer(), [{"t": "가나", "tags": ["위"]}, {"t": "다", "tags": []}])
+    prefix = len("위 | ")
+    assert ids[0] == 2 and ids[-1] == 3 and ids.count(3) == 1
+    assert len(ids) == 1 + prefix + 2 + 1 + 1
+    assert [p for p in positions if p] == [(0, 0, 1), (0, 1, 2), (1, 0, 1)]
+
+
+def test_flat_pick_spans_crosses_lines_and_respects_none():
+    flat = pytest.importorskip("app.shot_model.flat")
+    lines = [{"t": "별빛"}, {"t": "빵집"}]
+    positions = [None, (0, 0, 1), (0, 1, 2), (1, 0, 1), (1, 1, 2), None]
+    cands = [0, 1, 2, 3, 4]
+    starts, ends = [0.1, 0.6, 0.1, 0.1, 0.1], [0.1, 0.1, 0.1, 0.1, 0.6]
+    target, texts = flat.pick_spans(lines, positions, cands, starts, ends)
+    assert target == "별빛 빵집" and texts[0] == "별빛 빵집"
+    target, texts = flat.pick_spans(lines, positions, cands, [0.9, 0.025] * 2 + [0.05], [0.9] + [0.025] * 4)
+    assert target is None and texts
