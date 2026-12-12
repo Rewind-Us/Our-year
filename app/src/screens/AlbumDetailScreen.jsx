@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import Header from '../components/Header';
@@ -28,6 +28,11 @@ export default function AlbumDetailScreen({ navigation, route }) {
       {icon}
     </Pressable>
   );
+  const shareIcon = (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={color.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    </Svg>
+  );
   const more = (
     <Svg width={20} height={20} viewBox="0 0 24 24" fill={color.text}>
       <Circle cx={5} cy={12} r={1.8} />
@@ -43,6 +48,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
         onBack={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })}
         right={
           <View style={styles.actions}>
+            {iconButton('앨범 공유', shareIcon, () => navigation.navigate('Export', { roomId, from: 'album' }))}
             {iconButton('앨범 옵션', more, () => navigation.navigate('AlbumMenu', { roomId }))}
           </View>
         }

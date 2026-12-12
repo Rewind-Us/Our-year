@@ -13,6 +13,7 @@ import { yearbookVideo } from './yearbookVideo';
 //   const video = useYearbookVideo({ pages, year, title });
 //   {video.element}                       화면 어딘가에 넣어 둬요(만드는 동안만 그려져요)
 //   const uri = await video.make();        file:// MP4. 한 번 만들면 다시 쓰고요.
+//   video.rendering, video.progress        만드는 중인지, 얼마나 됐는지(0~1)
 
 const SCENE = { width: 270, height: 480 };
 const LOAD_TIMEOUT_MS = 15000;
@@ -28,6 +29,8 @@ async function waitUntil(ready, timeoutMs) {
 export function useYearbookVideo({ pages, year, title }) {
   const scenes = useMemo(() => videoScenes(pages, { year, title }), [pages, year, title]);
   const [rendering, setRendering] = useState(false);
+  // 0~1. 장면을 찍을 때마다 오르고, 마지막 묶는 단계는 진행을 알 수 없어서 끝날 때 1이 돼요.
+  const [progress, setProgress] = useState(0);
   const refs = useRef({});
   const loaded = useRef({});
   const made = useRef(null);
@@ -37,6 +40,7 @@ export function useYearbookVideo({ pages, year, title }) {
     if (made.current) return made.current;
     if (!available) throw new Error('video_unavailable');
     loaded.current = {};
+    setProgress(0);
     setRendering(true);
     const frames = [];
     try {
@@ -48,6 +52,7 @@ export function useYearbookVideo({ pages, year, title }) {
       await sleep(100);
       for (const scene of scenes) {
         frames.push(await captureRef(refs.current[scene.key], { format: 'jpg', quality: 0.92, ...VIDEO_SIZE }));
+        setProgress(frames.length / (scenes.length + 1));
       }
       const uri = await yearbookVideo.makeVideo({
         frames,
@@ -56,6 +61,7 @@ export function useYearbookVideo({ pages, year, title }) {
         fps: 30,
       });
       made.current = uri;
+      setProgress(1);
       return uri;
     } finally {
       frames.forEach((frame) => releaseCapture(frame));
@@ -75,7 +81,7 @@ export function useYearbookVideo({ pages, year, title }) {
     </View>
   ) : null;
 
-  return { available, make, element, rendering };
+  return { available, make, element, rendering, progress };
 }
 
 function Scene({ scene, onLoad }) {
