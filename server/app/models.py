@@ -457,6 +457,9 @@ class Shot(Base):
         title_candidates: tuple[str, ...] | list[str] = (),
     ) -> None:
         """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
+        if hide_threshold is None:
+            hide_threshold = get_settings().shot_hide_threshold
+        self.model_hidden = p_skip >= hide_threshold
         self.target = (target or "").strip() or None
         candidates: list[str] = []
         for value in ([self.target] if self.target else []) + list(title_candidates):
@@ -464,14 +467,15 @@ class Shot(Base):
             if value and value not in candidates:
                 candidates.append(value)
         self.title_candidates = candidates[:SHOT_TITLE_CANDIDATES]
+        # 보여 주는 캡처인데 모델이 "제목 없음"을 골랐으면 1등 후보를 제목으로 써요.
+        # 12/12 실험에서 이렇게 하면 제목 정답이 늘고 숨김 판단은 그대로였어요.
+        if self.target is None and not self.model_hidden and self.title_candidates:
+            self.target = self.title_candidates[0]
         self.activity = (activity or "").strip() or None
         self.action_type = action_type
         self.category_id = category_id
         self.category_version = category_version
         self.p_skip = p_skip
-        if hide_threshold is None:
-            hide_threshold = get_settings().shot_hide_threshold
-        self.model_hidden = p_skip >= hide_threshold
         self.status = "done"
         self.error_code = None
 

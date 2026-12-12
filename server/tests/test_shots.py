@@ -357,6 +357,24 @@ def test_title_candidates_put_target_first_and_keep_three(client, wookyung, shot
     assert (picked["display_title"], picked["title_candidates"][0]) == ("소금빵", "별빛 빵집")
 
 
+@pytest.mark.parametrize(("p_skip", "expected"), [(0.1, "별빛 빵집"), (0.9, None)])
+def test_shown_shot_without_target_uses_first_candidate(client, wookyung, shot_id, db_sessionmaker, p_skip, expected):
+    """보여 주는 캡처는 "제목 없음" 대신 1등 후보를 제목으로 써요. 숨긴 캡처는 그대로예요."""
+    with db_sessionmaker.begin() as session:
+        session.get(Shot, shot_id).apply_analysis_result(
+            target=None,
+            activity=None,
+            action_type="EAT",
+            category_id="food",
+            category_version=2,
+            p_skip=p_skip,
+            title_candidates=(" ", "별빛 빵집", "소금빵"),
+        )
+    item = client.get(f"/shots/{shot_id}", headers=wookyung).json()
+    assert item["target"] == expected
+    assert item["title_candidates"] == ["별빛 빵집", "소금빵"]
+
+
 def test_preview_width_returns_small_thumbnail(client, wookyung, storage):
     """KAN-106: 전체 캡처 목록은 줄인 그림을 받아요. width가 없으면 원본 그대로예요."""
     with BytesIO() as out, Image.new("RGB", (1200, 2400), "white") as image:
