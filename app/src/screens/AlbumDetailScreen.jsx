@@ -1,12 +1,10 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
-import { CHEVRON } from '../art/icons';
+import Svg, { Circle, Path } from 'react-native-svg';
 import Avatar from '../components/Avatar';
+import Button from '../components/Button';
 import Header from '../components/Header';
-import Icon from '../components/Icon';
 import PhotoBox from '../components/PhotoBox';
-import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import Snow from '../components/Snow';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
@@ -30,6 +28,11 @@ export default function AlbumDetailScreen({ navigation, route }) {
       {icon}
     </Pressable>
   );
+  const shareIcon = (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={color.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+    </Svg>
+  );
   const more = (
     <Svg width={20} height={20} viewBox="0 0 24 24" fill={color.text}>
       <Circle cx={5} cy={12} r={1.8} />
@@ -45,6 +48,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
         onBack={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })}
         right={
           <View style={styles.actions}>
+            {iconButton('앨범 공유', shareIcon, () => navigation.navigate('Export', { roomId, from: 'album' }))}
             {iconButton('앨범 옵션', more, () => navigation.navigate('AlbumMenu', { roomId }))}
           </View>
         }
@@ -64,14 +68,8 @@ export default function AlbumDetailScreen({ navigation, route }) {
           {gone ? <Text style={styles.membersText}>친구가 앨범을 나갔어요</Text> : null}
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel={`${year}년 이어북 만들기`} onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook}>
-          <SketchBorder corner={22} />
-          <View style={styles.yearbookText}>
-            <Text style={styles.yearbookTitle}>이어북 만들기</Text>
-            <Text style={styles.yearbookSub}>올해 사진에서 달마다 한 장을 골라요</Text>
-          </View>
-          <Icon paths={CHEVRON} size={14} stroke="#AEAEB2" strokeWidth={2.6} style={styles.chevron} />
-        </Pressable>
+        {/* 캔버스 08.5: 03, 05, 07.5와 같은 흰 버튼(KAN-76) */}
+        <Button label="이어북 만들기" variant="secondary" onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook} />
 
         <View style={styles.sectionRow}>
           <Text style={styles.section}>같이 보낸 순간</Text>
@@ -108,11 +106,7 @@ const styles = StyleSheet.create({
   avatars: { flexDirection: 'row' },
   ring: { marginRight: -8, borderRadius: 17, borderWidth: 2, borderColor: color.background },
   membersText: { marginLeft: 8, fontSize: 14, color: color.muted },
-  yearbook: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 22, backgroundColor: color.soft },
-  yearbookText: { flex: 1, gap: 4 },
-  yearbookTitle: { fontSize: 17, fontWeight: '800', color: color.text },
-  yearbookSub: { fontSize: 14, color: color.muted },
-  chevron: { marginRight: 4 },
+  yearbook: { marginTop: 18 },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 26, marginBottom: 10 },
   section: { fontSize: 20, fontWeight: '800', color: color.text },
   sectionCount: { fontSize: 14, color: color.muted },

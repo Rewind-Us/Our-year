@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
   monthHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 22, paddingBottom: 10 },
   monthTitle: { fontSize: 22, fontWeight: '800', color: color.text },
   monthCount: { fontSize: 13, fontWeight: '400', color: color.muted },
-  monthToggle: { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.soft },
+  monthToggle: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.soft },
   monthToggleText: { fontSize: 13, fontWeight: '700', color: color.text },
   // 사진은 화면 끝까지 붙여 4열로, 사이는 2px
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginHorizontal: -space.lg },

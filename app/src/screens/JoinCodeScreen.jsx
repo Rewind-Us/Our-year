@@ -69,7 +69,7 @@ export default function JoinCodeScreen({ navigation, route }) {
           <View style={styles.grabber} />
           <View style={styles.titleRow}>
             <Text accessibilityRole="header" style={styles.title}>새 앨범</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
+            <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} hitSlop={6} style={styles.close}>
               <Text style={styles.closeText}>×</Text>
             </Pressable>
           </View>

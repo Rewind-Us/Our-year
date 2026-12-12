@@ -42,6 +42,7 @@ export default function ExportScreen({ navigation, route }) {
   const [busy, setBusy] = useState(false);
   const [loadedPhotos, setLoadedPhotos] = useState({});
   const [link, setLink] = useState(null);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   // 친구가 만든 링크가 있는지 보려고 열 때 한 번 읽어요. 실패해도 시트는 그대로 써요.
   useEffect(() => {
@@ -160,10 +161,16 @@ export default function ExportScreen({ navigation, route }) {
     if (exporting.current) return;
     exporting.current = true;
     setBusy(true);
-    setSaved('영상을 만들고 있어요. 잠시만 기다려 주세요.');
+    setSaved('');
+    setVideoFailed(false);
     try {
-      const uri = await video.make();
-      setSaved('');
+      let uri;
+      try {
+        uri = await video.make();
+      } catch {
+        setVideoFailed(true);
+        return;
+      }
       await useFile(uri);
     } catch {
       setSaved(failure);
@@ -172,6 +179,9 @@ export default function ExportScreen({ navigation, route }) {
       setBusy(false);
     }
   };
+
+  // 실패한 뒤 「다시 시도」는 영상만 다시 만들어 둬요. 다 되면 저장, 공유 버튼이 다시 나와요.
+  const retryVideo = () => withVideo(async () => {}, '');
 
   const save = async () => {
     setSaved('');
@@ -196,6 +206,10 @@ export default function ExportScreen({ navigation, route }) {
   };
 
   const close = () => navigation.goBack();
+  const onVideo = format === 'video';
+  const videoMaking = onVideo && video.rendering;
+  const videoError = onVideo && videoFailed && !video.rendering;
+  const percent = Math.round(video.progress * 100);
 
   return (
     <View style={styles.root}>
@@ -204,7 +218,7 @@ export default function ExportScreen({ navigation, route }) {
         <View style={styles.grabber} />
         <View style={styles.titleRow}>
           <Text accessibilityRole="header" style={styles.title}>공유</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
+          <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} hitSlop={6} style={styles.close}>
             <Icon paths={CLOSE} size={14} stroke={color.muted} strokeWidth={3} />
           </Pressable>
         </View>
@@ -219,6 +233,7 @@ export default function ExportScreen({ navigation, route }) {
                 if (busy) return;
                 setFormat(key);
                 setSaved('');
+                setVideoFailed(false);
               }}
               style={[styles.tab, key === format && styles.tabOn]}
             >
@@ -230,10 +245,14 @@ export default function ExportScreen({ navigation, route }) {
         <View style={styles.preview}>
           {format === 'video' ? (
             <View style={styles.videoCard} accessibilityLabel={`${year} 이어북 영상`}>
+              {videoMaking ? <View style={[styles.videoFill, { height: `${percent}%` }]} /> : null}
               <SketchBorder corner={16} />
-              <View style={styles.playBadge}>
-                <Svg width={14} height={14} viewBox="0 0 24 24"><Path d="M8 5v14l11-7z" fill={color.onPrimary} /></Svg>
-              </View>
+              {videoError ? <Text style={styles.videoMark}>!</Text> : null}
+              {!videoMaking && !videoError ? (
+                <View style={styles.playBadge}>
+                  <Svg width={14} height={14} viewBox="0 0 24 24"><Path d="M8 5v14l11-7z" fill={color.onPrimary} /></Svg>
+                </View>
+              ) : null}
             </View>
           ) : (
             // 저장하는 이미지는 손그림 테두리를 포함한 이 카드까지예요(좌우 여백 없이).
@@ -263,9 +282,20 @@ export default function ExportScreen({ navigation, route }) {
           </View>
         </View>
 
+        {videoMaking || videoError ? (
+          <View style={styles.videoStatus}>
+            <Text accessibilityRole="alert" style={styles.videoHead}>{videoMaking ? `영상을 만들고 있어요, ${percent}%` : '영상을 만들지 못했어요'}</Text>
+            {videoError ? <Text style={styles.videoSub}>인터넷 연결을 확인하고 다시 시도해 주세요.</Text> : null}
+            {videoMaking ? (
+              <View accessibilityRole="progressbar" accessibilityLabel="영상 만드는 중" accessibilityValue={{ min: 0, max: 100, now: percent }} style={styles.bar}>
+                <View style={[styles.barFill, { width: `${percent}%` }]} />
+              </View>
+            ) : null}
+          </View>
+        ) : (
         <View style={styles.targets}>
           {TARGETS.map((t) => (
-            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (t.key === 'insta' ? !(storyReady || (format === 'video' && video.available)) : format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
+            <Pressable key={t.key} accessibilityRole="button" disabled={busy || (t.key === 'link' ? false : t.key === 'insta' ? !(storyReady || (format === 'video' && video.available)) : format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
               <View style={styles.targetIcon}>
                 <SketchBorder corner={28} />
                 <View><Icon paths={[t.icon]} size={22} strokeWidth={1.8} /></View>
@@ -274,15 +304,23 @@ export default function ExportScreen({ navigation, route }) {
             </Pressable>
           ))}
         </View>
+        )}
 
-        <Button disabled={busy || (format === 'image' && !cardReady)} onPress={save} style={styles.save}>
-          <View style={styles.saveRow}>
-            <Icon paths={DOWNLOAD} size={18} stroke={busy || (format === 'image' && !cardReady) ? color.muted : color.onPrimary} />
-            <Text style={[styles.saveLabel, (busy || (format === 'image' && !cardReady)) && styles.saveOff]}>
-              {format === 'video' ? '영상 저장' : from === 'recap' ? '이 카드 저장' : '이미지 저장'}
-            </Text>
+        {videoMaking ? (
+          <View accessibilityState={{ disabled: true }} style={styles.waitSave}>
+            <SketchBorder corner={27} />
+            <Text style={styles.waitSaveText}>다 되면 저장할 수 있어요</Text>
           </View>
-        </Button>
+        ) : (
+          <Button disabled={busy || (format === 'image' && !cardReady)} onPress={videoError ? retryVideo : save} style={styles.save}>
+            <View style={styles.saveRow}>
+              <Icon paths={DOWNLOAD} size={18} stroke={busy || (format === 'image' && !cardReady) ? color.muted : color.onPrimary} />
+              <Text style={[styles.saveLabel, (busy || (format === 'image' && !cardReady)) && styles.saveOff]}>
+                {videoError ? '다시 시도' : format === 'video' ? '영상 저장' : from === 'recap' ? '이 카드 저장' : '이미지 저장'}
+              </Text>
+            </View>
+          </Button>
+        )}
         {saved ? <Text accessibilityRole="alert" style={styles.saved}>{saved}</Text> : null}
         {!saved && shareLinkNotice(link) ? <Text style={styles.saved}>{shareLinkNotice(link)}</Text> : null}
         {link && link.viewer_consented ? (
@@ -302,7 +340,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '800', color: color.text },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
   tabs: { flexDirection: 'row', padding: 2, borderRadius: 10, backgroundColor: color.soft },
-  tab: { flex: 1, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, minHeight: 34, paddingVertical: 6, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: color.background, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   tabText: { fontSize: 14, fontWeight: '500', color: color.text },
   tabTextOn: { fontWeight: '700' },
@@ -329,5 +367,14 @@ const styles = StyleSheet.create({
   saveLabel: { ...font.button, color: color.onPrimary },
   saveOff: { color: color.muted },
   linkOff: { marginTop: 4, alignSelf: 'center' },
-  saved: { marginTop: 10, textAlign: 'center', fontSize: 13, fontWeight: '600', color: color.text },
+  videoFill: { position: 'absolute', left: 0, right: 0, bottom: 0, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, backgroundColor: '#DADADA' },
+  videoMark: { fontSize: 28, fontWeight: '800', color: '#9E9E9E' },
+  videoStatus: { marginTop: 14, alignItems: 'center', gap: 6 },
+  videoHead: { fontSize: 16, fontWeight: '800', color: color.text, textAlign: 'center' },
+  videoSub: { fontSize: 13, lineHeight: 19, color: color.muted, textAlign: 'center' },
+  bar: { width: 200, height: 6, marginTop: 4, borderRadius: 3, backgroundColor: color.soft, overflow: 'hidden' },
+  barFill: { height: 6, backgroundColor: color.text },
+  waitSave: { minHeight: 54, marginTop: 18, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
+  waitSaveText: { ...font.button, color: color.muted },
+  saved: { marginTop: 10, textAlign: 'center', fontSize: 13, fontWeight: '600', color: color.muted },
 });

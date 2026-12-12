@@ -101,9 +101,7 @@ export default function ShotCategoryScreen({ navigation, route }) {
       <Header
         onBack={navigation.goBack}
         right={ids.length ? (
-          <Pressable accessibilityRole="button" onPress={() => open(ids[0])} style={styles.one}>
-            <Text style={styles.oneText}>하나씩 보기</Text>
-          </Pressable>
+          <Button variant="pill" label="하나씩 보기" onPress={() => open(ids[0])} />
         ) : null}
       />
       <View style={styles.head}>
@@ -154,15 +152,13 @@ export default function ShotCategoryScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
-  one: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.soft, justifyContent: 'center' },
-  oneText: { fontSize: 14, fontWeight: '700', color: color.text },
   head: { paddingHorizontal: 20 },
   eyebrow: { marginTop: 8, marginBottom: 4, fontSize: 15, color: color.muted },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
   tabsWrap: { flexGrow: 0 },
   // 손그림 테두리가 칩 바깥으로 조금 나와서 위아래 여백을 넉넉히 둬요(아래가 잘려 보였어요).
   tabs: { gap: 6, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10, alignItems: 'center' },
-  tab: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
+  tab: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
   tabOn: { backgroundColor: color.text },
   tabText: { fontSize: 14, fontWeight: '700', color: color.text },
   tabTextOn: { color: color.onPrimary },

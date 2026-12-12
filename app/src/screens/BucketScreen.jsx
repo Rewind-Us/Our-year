@@ -28,10 +28,7 @@ export default function BucketScreen(props) {
 
 function MoreButton({ navigation }) {
   return (
-    <Pressable accessibilityRole="button" onPress={() => navigation.navigate('ShotDetail')} style={styles.pill}>
-      <SketchBorder corner={20} />
-      <Text style={styles.pillText}>더 고르기</Text>
-    </Pressable>
+    <Button variant="pill" label="더 고르기" onPress={() => navigation.navigate('ShotDetail')} />
   );
 }
 
@@ -172,8 +169,6 @@ function DemoBucket({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  pill: { height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: color.soft, justifyContent: 'center' },
-  pillText: { fontSize: 14, fontWeight: '700', color: color.text },
   first: { marginTop: 18 },
   box: { paddingHorizontal: 18, paddingVertical: 4 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15 },
