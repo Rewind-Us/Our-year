@@ -204,7 +204,7 @@ export default function ExportScreen({ navigation, route }) {
         <View style={styles.grabber} />
         <View style={styles.titleRow}>
           <Text accessibilityRole="header" style={styles.title}>공유</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
+          <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} hitSlop={6} style={styles.close}>
             <Icon paths={CLOSE} size={14} stroke={color.muted} strokeWidth={3} />
           </Pressable>
         </View>
@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '800', color: color.text },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: color.soft, alignItems: 'center', justifyContent: 'center' },
   tabs: { flexDirection: 'row', padding: 2, borderRadius: 10, backgroundColor: color.soft },
-  tab: { flex: 1, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, minHeight: 34, paddingVertical: 6, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: color.background, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   tabText: { fontSize: 14, fontWeight: '500', color: color.text },
   tabTextOn: { fontWeight: '700' },

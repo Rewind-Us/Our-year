@@ -79,7 +79,6 @@ export default function YearbookGallery({ year, month, candidates, rankPhotos, o
     <Modal visible animationType="slide" onRequestClose={onCancel}>
       <Screen scroll={false} backgroundColor="#FFFFFF" headerTitle={month ? `${month}월 사진 바꾸기` : `${year}년 사진`} onClose={onCancel} footer={
         <Button label={month ? '이 사진으로 바꾸기' : `선택한 ${selected.size}장으로 이어북 만들기`} disabled={!photos || !selected.size}
-          style={[styles.confirm, (!photos || !selected.size) && styles.confirmDisabled]}
           onPress={() => onConfirm({ ...selectedGalleryPhotos(photos, selected), ...(month ? { recommendations } : {}) })} />
       }>
         {error ? <Button variant="text" label="사진 보관함 다시 불러오기" onPress={reload} /> :
@@ -143,6 +142,4 @@ const styles = StyleSheet.create({
   suggestions: { flexDirection: 'row' },
   cell: { width: '25%', aspectRatio: 1, justifyContent: 'flex-end', alignItems: 'flex-end', padding: space.xs },
   thumbnail: { position: 'absolute', top: 1.5, right: 1.5, bottom: 1.5, left: 1.5, backgroundColor: '#F2F2F2' },
-  confirm: { minHeight: 52, borderRadius: 12, backgroundColor: '#222222' },
-  confirmDisabled: { backgroundColor: '#E8E8E8' },
 });

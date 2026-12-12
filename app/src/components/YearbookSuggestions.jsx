@@ -19,7 +19,7 @@ export default function YearbookSuggestions({ proposals, pages, friendName, busy
           <View key={pair.id} style={styles.card}>
             <View style={styles.heading}>
               <Text accessibilityRole="header" style={styles.month}>{pair.month}월</Text>
-              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: chosen.has(pair.month) }}
+              <Pressable accessibilityRole="checkbox" accessibilityLabel={`${pair.month}월 사진 바꾸기`} accessibilityState={{ checked: chosen.has(pair.month) }}
                 onPress={() => setChosen((previous) => {
                   const next = new Set(previous);
                   if (next.has(pair.month)) next.delete(pair.month);

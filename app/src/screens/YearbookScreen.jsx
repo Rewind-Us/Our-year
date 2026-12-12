@@ -703,7 +703,7 @@ const styles = StyleSheet.create({
   introTitle: { fontSize: 28, fontWeight: '900', letterSpacing: -1, lineHeight: 34, color: color.text },
   introSub: { fontSize: 14, fontWeight: '600', color: color.subtle },
   emptyText: { fontSize: 15, color: '#595959' },
-  badge: { position: 'absolute', left: 14, top: 14, height: 28, paddingHorizontal: 11, borderRadius: 14, backgroundColor: color.background, justifyContent: 'center' },
+  badge: { position: 'absolute', left: 14, top: 14, minHeight: 28, paddingHorizontal: 11, paddingVertical: 4, borderRadius: 14, backgroundColor: color.background, justifyContent: 'center' },
   badgeText: { fontSize: 12, fontWeight: '700', color: color.text },
   caption: { position: 'absolute', left: 16, right: 16, bottom: 16 },
   captionText: { fontSize: 17, fontWeight: '800', color: color.onPrimary, textShadowColor: 'rgba(0,0,0,0.4)', textShadowRadius: 6 },

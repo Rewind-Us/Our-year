@@ -91,7 +91,7 @@ export default function BucketInviteScreen({ navigation, route }) {
             <Avatar name={friend.name} size={34} />
             <Text accessibilityRole="header" style={styles.title}>{toName(friend.name)} 제안하기</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} style={styles.close}>
+          <Pressable accessibilityRole="button" accessibilityLabel="닫기" onPress={close} hitSlop={6} style={styles.close}>
             <Icon paths={CLOSE} size={14} stroke={color.muted} strokeWidth={2.4} />
           </Pressable>
         </View>
