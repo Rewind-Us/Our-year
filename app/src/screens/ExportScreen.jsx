@@ -376,5 +376,5 @@ const styles = StyleSheet.create({
   barFill: { height: 6, backgroundColor: color.text },
   waitSave: { minHeight: 54, marginTop: 18, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
   waitSaveText: { ...font.button, color: color.muted },
-  saved: { marginTop: 10, textAlign: 'center', fontSize: 13, fontWeight: '600', color: color.text },
+  saved: { marginTop: 10, textAlign: 'center', fontSize: 13, fontWeight: '600', color: color.muted },
 });
