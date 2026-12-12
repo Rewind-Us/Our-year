@@ -2,7 +2,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getRoom } from '../api/endpoints';
-import { getAnalysisJob } from '../api/linking';
+import { getAnalysisJob, getCandidates } from '../api/linking';
 import { FormMessage } from '../components/FieldGroup';
 import { DEMO_MODE } from '../config';
 import Avatar from '../components/Avatar';
@@ -55,6 +55,7 @@ function ServerStatusScreen({ navigation, route }) {
   const { roomId, count } = route.params;
   const [snapshot, setSnapshot] = useState(null);
   const [message, setMessage] = useState('');
+  const found = useRef(null);
 
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
@@ -63,7 +64,16 @@ function ServerStatusScreen({ navigation, route }) {
       try {
         const room = await getRoom(roomId, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setSnapshot({ room, job: null });
+        const knownCount = () => (found.current?.round === room.round ? found.current.count : undefined);
+        setSnapshot({ room, job: null, found: knownCount() });
+        // 분석이 끝났으면 찾은 순간 수를 한 번 불러와 「같이 보낸 순간 N개」와 가운데 숫자로 보여 줘요(KAN-129).
+        if ((room.status === 'reviewing' || room.status === 'recap_ready') && found.current?.round !== room.round) {
+          // 개수를 못 읽어도 숫자 없는 문장으로 보여 주면 돼서 오류를 띄우지 않아요.
+          const list = await getCandidates(roomId, { signal: controller.signal }).catch(() => null);
+          if (controller.signal.aborted) return;
+          if (list?.round === room.round) found.current = { round: room.round, count: list.items.length };
+          setSnapshot({ room, job: null, found: knownCount() });
+        }
         if (room.status === 'analyzing' && room.job_id) {
           const job = await getAnalysisJob(room.job_id, { signal: controller.signal });
           if (controller.signal.aborted) return;
@@ -97,6 +107,7 @@ function ServerStatusScreen({ navigation, route }) {
       myName={me?.nickname || '나'}
       friendName={friend?.nickname || '친구'}
       mine={count}
+      count={snapshot?.found}
       job={snapshot?.job}
       loaded={Boolean(room)}
       message={message}
