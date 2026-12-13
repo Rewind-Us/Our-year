@@ -27,6 +27,13 @@ an automatic demo friend:
 3. "이어북" (yearbook) is built on the device from your photo library and is never uploaded.
 4. "저장만 했던 올해" analyzes screenshots you upload and suggests a bucket list.
 
+Sharing and safety (Guideline 1.2): there is no public feed. Photos are shared only inside a
+private album with one friend who joined with an invite code, and only photos the user approved
+("공개해요") are shown to that friend. To report a friend, open the album, tap "···" >
+"친구 신고하기"; this emails rewindus.team@gmail.com and we act within 24 hours. To block a friend,
+tap "앨범에서 나가기": the user's photos are deleted and the two users can no longer see each
+other's content. Share links show only recap cards both people agreed to and can be turned off.
+
 Account deletion: 내 정보 (My info) > 회원 탈퇴. It deletes all server data and revokes
 Sign in with Apple.
 
