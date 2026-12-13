@@ -53,7 +53,7 @@ N2_FILES = {
 }
 # gp2-v1(KAN-130): 한 줄 입력 + 구간 통째로 점수 매기는 제목 머리(GlobalPointer), 학습 시드 다섯 개. 저장소의 gp2-v1/ 폴더에 있어요.
 GP2_DIR = "gp2-v1"
-GP2_REVISION = "TBD"  # HF 업로드 커밋으로 바꿔요.
+GP2_REVISION = "6cd04c40ad94e0867f475f6ed58df77d65b5564b"
 GP2_SEEDS = tuple(f"{GP2_DIR}/s{i}" for i in range(5))
 GP2_FILES = {
     "gp2-v1/s0/full.pt": "eb26da7102f679334e7468f127cd1b8564975f685603d66f0a204610ab4653da",
