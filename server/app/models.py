@@ -455,20 +455,24 @@ class Shot(Base):
         p_skip: float,
         hide_threshold: float | None = None,
         title_candidates: tuple[str, ...] | list[str] = (),
+        hide_without_title: bool | None = None,
     ) -> None:
         """분석이 성공하면 모델 결과만 바꿔요. 사용자가 고친 값은 그대로 둬요."""
         if hide_threshold is None:
             hide_threshold = get_settings().hide_threshold()
-        self.model_hidden = p_skip >= hide_threshold
+        if hide_without_title is None:
+            hide_without_title = get_settings().hide_without_title()
         self.target = (target or "").strip() or None
+        # gp2-v1(KAN-130)은 제목 구간이 기준을 못 넘으면 제목 없이 와요. 그런 캡처는 숨겨요.
+        self.model_hidden = p_skip >= hide_threshold or (hide_without_title and self.target is None)
         candidates: list[str] = []
         for value in ([self.target] if self.target else []) + list(title_candidates):
             value = (value or "").strip()[:SHOT_TEXT_MAX_LENGTH]
             if value and value not in candidates:
                 candidates.append(value)
         self.title_candidates = candidates[:SHOT_TITLE_CANDIDATES]
-        # 보여 주는 캡처인데 모델이 "제목 없음"을 골랐으면 1등 후보를 제목으로 써요.
-        # 12/12 실험에서 이렇게 하면 제목 정답이 늘고 숨김 판단은 그대로였어요.
+        # 보여 주는 캡처인데 모델이 "제목 없음"을 골랐으면 1등 후보를 제목으로 써요(n2-v1, final-ens-v1).
+        # 12/12 실험에서 이렇게 하면 제목 정답이 늘고 숨김 판단은 그대로였어요. gp2-v1은 위에서 숨겨서 여기 오지 않아요.
         if self.target is None and not self.model_hidden and self.title_candidates:
             self.target = self.title_candidates[0]
         self.activity = (activity or "").strip() or None

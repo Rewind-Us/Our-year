@@ -68,7 +68,7 @@ def mock_analyzer(capture: ShotInput) -> ShotResult:
 
 
 def model_analyzer(capture: ShotInput, model_dir: Path | None, version: str = "final-ens-v1") -> ShotResult:
-    """캡처 모델(app/shot_model, KAN-60)로 분석해요. version은 SHOT_MODEL_VERSION(KAN-124)이에요."""
+    """캡처 모델(app/shot_model, KAN-60)로 분석해요. version은 SHOT_MODEL_VERSION(KAN-124, KAN-130)이에요."""
     if model_dir is None:
         raise ShotAnalysisError("shot_model_not_configured")
     try:
@@ -201,6 +201,7 @@ def run_shot_analysis(
                 p_skip=result.p_skip,
                 hide_threshold=settings.hide_threshold(),
                 title_candidates=result.title_candidates,
+                hide_without_title=settings.hide_without_title(),
             )
             job.status = "succeeded"
             job.progress_done = 1
