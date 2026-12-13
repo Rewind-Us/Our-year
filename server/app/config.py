@@ -15,7 +15,9 @@ SERVER_DIR = Path(__file__).resolve().parent.parent
 
 
 # 캡처 모델 버전별 숨김 기준 기본값(KAN-57, KAN-124). 모델마다 신규 캡처 150장에서 맞춘 값이에요.
-DEFAULT_HIDE_THRESHOLDS = {"final-ens-v1": 0.38, "n2-v1": 0.59}
+DEFAULT_HIDE_THRESHOLDS = {"final-ens-v1": 0.38, "n2-v1": 0.59, "gp2-v1": 0.77}
+# 이 버전들은 모델이 제목을 못 찾으면(구간 점수가 기준 미만) 캡처를 숨겨요(KAN-130).
+HIDE_WITHOUT_TITLE_VERSIONS = frozenset({"gp2-v1"})
 
 
 class Settings(BaseSettings):
@@ -67,12 +69,13 @@ class Settings(BaseSettings):
     #   mock:  이미지 바이트로 고르는 가상 결과. 모델 없이 돌아요.
     #   model: 캡처 모델(SHOT_MODEL_VERSION). 분석 워커에서 써요. requirements-model.txt와 SHOT_MODEL_DIR이 필요해요.
     shot_analyzer: Literal["mock", "model"] = "mock"
-    # 캡처 모델 버전(KAN-124). final-ens-v1: 줄 고르기 모델 세 개. n2-v1: 한 줄 입력 모델 다섯 개.
-    shot_model_version: Literal["final-ens-v1", "n2-v1"] = "final-ens-v1"
+    # 캡처 모델 버전(KAN-124, KAN-130). final-ens-v1: 줄 고르기 모델 세 개. n2-v1: 한 줄 입력 모델 다섯 개.
+    # gp2-v1: n2-v1과 같은 입력에 제목 구간을 통째로 점수 매기는 머리, 다섯 개. 제목을 못 찾으면 숨겨요.
+    shot_model_version: Literal["final-ens-v1", "n2-v1", "gp2-v1"] = "final-ens-v1"
     # 캡처 모델 파일을 둔 폴더. scripts/download_shot_model.py가 채워요.
     shot_model_dir: Path | None = None
     # 모델이 캡처를 숨기는 기준. 점수가 기준과 같아도 숨겨요(KAN-57).
-    # 비우면 모델 버전의 기본값이에요(final-ens-v1 0.38, n2-v1 0.59, KAN-124). 기준은 모델마다 검증 캡처에서 맞췄어요.
+    # 비우면 모델 버전의 기본값이에요(final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77). 기준은 모델마다 검증 캡처에서 맞췄어요.
     shot_hide_threshold: float | None = Field(default=None, ge=0, le=1)
 
     # 분석할 사진의 연도(한국 시각 기준 1월 1일~12월 31일). 이 해 밖에서 찍은 사진은 분석에서 빼요.
@@ -109,6 +112,10 @@ class Settings(BaseSettings):
         if self.shot_hide_threshold is not None:
             return self.shot_hide_threshold
         return DEFAULT_HIDE_THRESHOLDS[self.shot_model_version]
+
+    def hide_without_title(self) -> bool:
+        """모델이 제목을 못 찾은 캡처를 숨기는지(gp2-v1). 아니면 1등 후보를 제목으로 써요."""
+        return self.shot_model_version in HIDE_WITHOUT_TITLE_VERSIONS
 
     @field_validator("shot_hide_threshold", mode="before")
     @classmethod

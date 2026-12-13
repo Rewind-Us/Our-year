@@ -5,6 +5,7 @@
     SHOT_MODEL_DIR/
     ├── s0/full.pt, s0/full_config.json          final-ens-v1 학습 시드 0 (s1, s2도 같아요)
     ├── n2-v1/s0/full.pt, s0/full_config.json    n2-v1 학습 시드 0 (s1~s4도 같아요)
+    ├── gp2-v1/s0/full.pt, s0/full_config.json   gp2-v1 학습 시드 0 (s1~s4도 같아요, KAN-130)
     └── tokenizer/config.json, tokenizer_config.json, vocab.txt
 """
 
@@ -20,7 +21,8 @@ BASE_REVISION = "7488f8db0f208beff4a1f3f9bb3ed04650a89ed7"
 
 VERSION_V1 = "final-ens-v1"
 VERSION_N2 = "n2-v1"
-VERSIONS = (VERSION_V1, VERSION_N2)
+VERSION_GP2 = "gp2-v1"
+VERSIONS = (VERSION_V1, VERSION_N2, VERSION_GP2)
 
 SEEDS = ("s0", "s1", "s2")
 TOKENIZER_DIR = "tokenizer"
@@ -49,10 +51,27 @@ N2_FILES = {
     "n2-v1/s4/full.pt": "ed3a4c680ad3994db38801444bd8a70a8f311f05d8119edd0c7030d0b258ed8b",
     "n2-v1/s4/full_config.json": "057fcb4073bad473456d37818bccd9cef3a8e4e73d59e0d67d7d8be236d5d525",
 }
+# gp2-v1(KAN-130): 한 줄 입력 + 구간 통째로 점수 매기는 제목 머리(GlobalPointer), 학습 시드 다섯 개. 저장소의 gp2-v1/ 폴더에 있어요.
+GP2_DIR = "gp2-v1"
+GP2_REVISION = "TBD"  # HF 업로드 커밋으로 바꿔요.
+GP2_SEEDS = tuple(f"{GP2_DIR}/s{i}" for i in range(5))
+GP2_FILES = {
+    "gp2-v1/s0/full.pt": "eb26da7102f679334e7468f127cd1b8564975f685603d66f0a204610ab4653da",
+    "gp2-v1/s0/full_config.json": "110091b4e6c3ca7cbcecd103a2639eb18676c76873ff220fdc0409d9b01b92dd",
+    "gp2-v1/s1/full.pt": "a358f23cea79e823ad4a4450e18fd0e8197270ec2140dca3b9ad29cdfabfa150",
+    "gp2-v1/s1/full_config.json": "49bec0869c07848b78823e71de047d894fbe25cbdd2823f9a3c089bd4036621e",
+    "gp2-v1/s2/full.pt": "d9f7d1b4da91a112cc1e1c2bb30f883907550dcfb7200bb5961bcbfbc11be135",
+    "gp2-v1/s2/full_config.json": "896d000558f61ef28a88f3d3ed300dbb587402358da55ec3e5e7bcaabe37ad1a",
+    "gp2-v1/s3/full.pt": "1080b52e09a2239c4b1783d28ce2c98ddf7d313456cbba8eacfd0307e79ee9e0",
+    "gp2-v1/s3/full_config.json": "e74a8909545043b91a8802a1e066f2d7e73e1f93e03472979d88468373d33bf0",
+    "gp2-v1/s4/full.pt": "5dd9ff324994bf4a3e30a9d60cce0a75c5ab402acf9da1588c05b371b2051e99",
+    "gp2-v1/s4/full_config.json": "a56bfe406d2ae455bb5df5e077a823149a5d5158f304e2494adc02a9785b1c22",
+}
 # 버전마다 (저장소 커밋, 받을 파일, 시드 폴더)
 MANIFESTS = {
     VERSION_V1: (MODEL_REVISION, MODEL_FILES, SEEDS),
     VERSION_N2: (N2_REVISION, N2_FILES, N2_SEEDS),
+    VERSION_GP2: (GP2_REVISION, GP2_FILES, GP2_SEEDS),
 }
 TOKENIZER_FILES = {
     "config.json": "f243c4994815a04b20a084cd2ec24cc78326842d56a4923a8c6751ca0ea40c25",

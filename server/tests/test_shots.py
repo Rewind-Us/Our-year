@@ -375,6 +375,25 @@ def test_shown_shot_without_target_uses_first_candidate(client, wookyung, shot_i
     assert item["title_candidates"] == ["별빛 빵집", "소금빵"]
 
 
+@pytest.mark.parametrize(("target", "hidden", "expected"), [(None, True, None), ("별빛 빵집", False, "별빛 빵집")])
+def test_gp2_hides_shot_without_target(client, wookyung, shot_id, db_sessionmaker, target, hidden, expected):
+    """gp2-v1(KAN-130)은 제목 구간이 기준을 못 넘으면 제목 없이 와요. 숨김 점수가 낮아도 숨기고 1등 후보를 쓰지 않아요."""
+    with db_sessionmaker.begin() as session:
+        session.get(Shot, shot_id).apply_analysis_result(
+            target=target,
+            activity=None,
+            action_type="EAT",
+            category_id="food",
+            category_version=2,
+            p_skip=0.1,
+            hide_threshold=0.77,
+            title_candidates=("별빛 빵집",) if target else (),
+            hide_without_title=True,
+        )
+    item = client.get(f"/shots/{shot_id}", headers=wookyung).json()
+    assert (item["model_hidden"], item["target"]) == (hidden, expected)
+
+
 def test_preview_width_returns_small_thumbnail(client, wookyung, storage):
     """KAN-106: 전체 캡처 목록은 줄인 그림을 받아요. width가 없으면 원본 그대로예요."""
     with BytesIO() as out, Image.new("RGB", (1200, 2400), "white") as image:

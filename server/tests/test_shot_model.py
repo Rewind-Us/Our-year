@@ -295,3 +295,75 @@ def test_flat_pick_spans_crosses_lines_and_respects_none():
     assert target == "별빛 빵집" and texts[0] == "별빛 빵집"
     target, texts = flat.pick_spans(lines, positions, cands, [0.9, 0.025] * 2 + [0.05], [0.9] + [0.025] * 4)
     assert target is None and texts
+
+
+# --- gp2-v1(KAN-130): 숨김 기준, 제목 없으면 숨김, 구간 통째로 고르기 ---
+
+
+def test_gp2_settings_hide_threshold_and_hide_without_title():
+    settings = Settings(_env_file=None, shot_model_version="gp2-v1")
+    assert settings.hide_threshold() == 0.77 and settings.hide_without_title()
+    assert not Settings(_env_file=None, shot_model_version="n2-v1").hide_without_title()
+    assert not Settings(_env_file=None).hide_without_title()
+
+
+def test_gp2_manifest_has_five_seeds_under_its_folder():
+    revision, model_files, seeds = files.MANIFESTS[files.VERSION_GP2]
+    assert seeds == tuple(f"gp2-v1/s{i}" for i in range(5))
+    assert set(model_files) == {f"{seed}/{name}" for seed in seeds for name in ("full.pt", "full_config.json")}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in model_files.values())
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)
+
+
+def test_gp_choose_keeps_same_target_with_other_action():
+    gp = pytest.importorskip("app.shot_model.gp")
+    # 구간 0: "별빛빵집"(토큰 1~4), 1: "별빛"(1~2, 0에 포함), 2: "빵집 소금빵"(3~6, 겹치지만 포함 아님), 3: 기준 미만
+    texts = ["별빛빵집", "별빛", "빵집 소금빵", "아래 글"]
+    ij = ([1, 1, 3, 8], [4, 2, 6, 9])
+    mean = [2.0, 1.0, 0.5, gp.GP_MIN_SCORE - 1]
+    assert gp.choose(texts, ij, mean, [0, 0, 0, 0], 3) == [0, 2]
+    assert gp.choose(texts, ij, mean, [0, 1, 0, 0], 3) == [0, 1, 2]  # 같은 대상이라도 행동이 다르면 둘 다
+    assert gp.choose(texts, ij, mean, [0, 1, 0, 0], 1) == [0]
+    assert gp.choose(texts, ij, [gp.GP_MIN_SCORE - 1] * 4, [None] * 4, 3) == []
+
+
+def test_gp_pairs_limit_token_distance():
+    gp = pytest.importorskip("app.shot_model.gp")
+    starts, ends = gp.pairs([0, 1, 2, 30])
+    assert list(zip(starts, ends, strict=True)) == [(1, 1), (1, 2), (2, 2), (3, 3)]
+
+
+def tiny_gp_model(gp):
+    """무작위 가중치의 작은 GPModel(가짜 토크나이저)."""
+    import torch
+    from transformers import ElectraConfig
+
+    config = ElectraConfig(vocab_size=64, embedding_size=16, hidden_size=16, num_hidden_layers=1,
+                           num_attention_heads=2, intermediate_size=32, max_position_embeddings=520)
+    torch.manual_seed(0)
+    model = gp.GPModel.__new__(gp.GPModel)
+    model._tokenizer = FakeTokenizer()
+    model._models = [gp.GPTagger(config).eval(), gp.GPTagger(config).eval()]
+    return model
+
+
+def test_gp_predict_hides_without_candidates_and_handles_empty_and_long_input(monkeypatch):
+    gp = pytest.importorskip("app.shot_model.gp")
+    model = tiny_gp_model(gp)
+    monkeypatch.setattr(gp, "GP_MIN_SCORE", -1e9)  # 모든 구간이 기준을 넘어요.
+    found = model.predict([{"t": "별빛가상빵집", "tags": ["위"]}, {"t": "소금빵", "tags": []}])
+    assert found.target and found.title_candidates[0] == found.target and len(found.title_candidates) <= 3
+    assert found.category_id in CATEGORY_IDS.values() and found.action_type in ACTIONS
+
+    for lines in ([], [{"t": "", "tags": []}]):  # 글자 토큰이 없는 화면: 제목 없음(서버가 숨겨요)
+        found = model.predict(lines)
+        assert found.target is None and found.title_candidates == () and 0 <= found.p_skip <= 1
+
+    long_lines = [{"t": "가" * 100, "tags": []} for _ in range(10)]  # 512토큰을 넘으면 뒤쪽 줄이 빠져요.
+    found = model.predict(long_lines)
+    assert found.target is not None and len(found.target) <= gp.GP_MAX
+
+    monkeypatch.setattr(gp, "GP_MIN_SCORE", 1e9)  # 모든 구간이 기준 미만: 제목 없음(서버가 숨겨요)
+    found = model.predict([{"t": "별빛가상빵집", "tags": ["위"]}])
+    assert found.target is None and found.title_candidates == ()
+    assert found.category_id in CATEGORY_IDS.values() and found.action_type in ACTIONS
