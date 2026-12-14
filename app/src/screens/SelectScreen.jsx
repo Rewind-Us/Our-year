@@ -12,6 +12,7 @@ import Screen from '../components/Screen';
 import { DEMO_MODE, PHOTO_MAX_COUNT, TARGET_YEAR } from '../config';
 import { uploadLibraryPhoto } from '../photos/linkingUpload';
 import { mapLimit } from '../photos/mapLimit';
+import { dayPickIds, groupByDay } from '../photos/dayPick';
 import { loadYear } from '../photos/library';
 import { shouldAskNotifications } from '../push/pushTokens';
 import { submitPhotos } from '../rooms/linkingMock';
@@ -82,6 +83,16 @@ export default function SelectScreen({ navigation, route }) {
     });
 
   const count = selected.size;
+
+  // 날짜 묶음을 누르면 그날 사진을 통째로 골라요. 한도를 넘으면 남은 자리만큼 골고루 골라요(1.1).
+  const toggleDay = (ids, pick) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const all = ids.every((id) => next.has(id));
+      ids.forEach((id) => next.delete(id));
+      if (!all) pick.forEach((id) => next.add(id));
+      return next;
+    });
   // PHOTO_MAX_COUNT가 0이면 제한 없이 골라요.
   const limit = PHOTO_MAX_COUNT > 0 ? PHOTO_MAX_COUNT : null;
   const over = limit !== null && count > limit;
@@ -204,25 +215,51 @@ export default function SelectScreen({ navigation, route }) {
               </Pressable>
             ) : null}
           </View>
-          <View style={styles.grid}>
-            {photos.map((photo, index) => {
-              const on = selected.has(photo.id);
-              return (
-                <Pressable
-                  key={photo.id}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={`${month}월 사진 ${index + 1}`}
-                  onPress={() => setMany([photo.id], !on)}
-                  style={styles.tile}
-                >
-                  <Image source={{ uri: photo.uri }} style={styles.thumb} contentFit="cover" recyclingKey={photo.id} />
-                  {on ? <View style={styles.tileShade} /> : null}
-                  <View style={styles.tileCheck}><Check on={on} size={24} /></View>
-                </Pressable>
-              );
-            })}
-          </View>
+          {groupByDay(photos).map(({ day, photos: dayPhotos }) => {
+            const dayIds = dayPhotos.map((p) => p.id);
+            const inDay = dayIds.filter((id) => selected.has(id)).length;
+            const dayAll = inDay === dayIds.length;
+            const pick = dayPickIds(dayIds, { limit, selectedCount: count, alreadyInDay: inDay });
+            const dayLabel = dayAll ? '선택 해제' : pick.length < dayIds.length ? `골고루 ${pick.length}장` : '이날 고르기';
+            return (
+              <View key={day}>
+                <View style={styles.dayHead}>
+                  <Text style={styles.dayTitle}>
+                    {month}월 {day}일  <Text style={styles.monthCount}>{dayPhotos.length}장</Text>
+                  </Text>
+                  {dayAll || pick.length > inDay ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${month}월 ${day}일 ${dayLabel}`}
+                      onPress={() => toggleDay(dayIds, pick)}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.dayToggle}>{dayLabel}</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <View style={styles.grid}>
+                  {dayPhotos.map((photo, index) => {
+                    const on = selected.has(photo.id);
+                    return (
+                      <Pressable
+                        key={photo.id}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityLabel={`${month}월 ${day}일 사진 ${index + 1}`}
+                        onPress={() => setMany([photo.id], !on)}
+                        style={styles.tile}
+                      >
+                        <Image source={{ uri: photo.uri }} style={styles.thumb} contentFit="cover" recyclingKey={photo.id} />
+                        {on ? <View style={styles.tileShade} /> : null}
+                        <View style={styles.tileCheck}><Check on={on} size={24} /></View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
         </View>
       );
     });
@@ -241,7 +278,7 @@ export default function SelectScreen({ navigation, route }) {
       }
       title="사진 고르기"
       titleStyle={styles.title}
-      description={`${year}년 사진에서 골라요. 달별로 한 번에 고를 수 있어요.`}
+      description={`${year}년 사진에서 골라요. 친구와 같이 있던 날을 눌러 그날 사진을 한 번에 고를 수 있어요.`}
       footer={
         <SketchCard style={styles.footerCard}>
           <Pressable
@@ -307,6 +344,9 @@ const styles = StyleSheet.create({
   monthCount: { fontSize: 13, fontWeight: '400', color: color.muted },
   monthToggle: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.soft },
   monthToggleText: { fontSize: 13, fontWeight: '700', color: color.text },
+  dayHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 12, paddingBottom: 8 },
+  dayTitle: { fontSize: 15, fontWeight: '700', color: color.text },
+  dayToggle: { fontSize: 13, fontWeight: '700', color: color.text, textDecorationLine: 'underline' },
   // 사진은 화면 끝까지 붙여 4열로, 사이는 2px
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginHorizontal: -space.lg },
   tile: { width: '24.6%', aspectRatio: 1, overflow: 'hidden', backgroundColor: color.soft },

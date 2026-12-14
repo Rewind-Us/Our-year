@@ -4,7 +4,8 @@
     GET /i/{invite_code}                           앱이 없는 친구가 보는 초대 안내 페이지
 
 앱이 깔려 있으면 아이폰이 /i/... 링크를 바로 앱으로 열어서 이 페이지는 안 보여요(유니버설 링크).
-앱이 없으면 이 페이지에서 앱을 설치하고 링크를 다시 눌러요. 「초대 코드로 참여」에 코드를 넣어도 돼요.
+앱이 없으면 이 페이지에서 코드를 복사하고 앱을 설치해요. 가입 마지막 단계에서 앱이 복사한 코드로 초대를 이어 받아요(1.1).
+링크를 다시 누르거나 「초대 코드로 참여」에 코드를 넣어도 돼요.
 APPLE_TEAM_ID가 비어 있으면 연결 파일은 404라서 링크는 늘 이 페이지로 열려요.
 """
 
@@ -75,8 +76,13 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
         f"<p class=\"meta\">올해 우리는</p><h1>{who} 초대했어요.</h1>"
         "<p>같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요.</p>"
         f'<div class="code">{shown}</div>'
-        f'<a class="cta" href="{store}">앱 설치하기</a>'
-        "<p>앱을 설치하고 이 링크를 다시 누르거나, 「초대 코드로 참여」에 위 코드를 붙여 넣어 주세요.</p>"
+        # 코드를 복사해 두면 앱을 깔고 가입할 때 앱이 클립보드에서 초대를 이어 받아요(1.1, app/src/invite/clipboardInvite.js).
+        f'<a class="cta" id="install" href="{store}" data-copy="올해 우리는 초대 코드 {shown}">코드 복사하고 앱 설치하기</a>'
+        "<p>앱을 설치하고 가입하면 이 초대로 바로 이어져요. 안 되면 이 링크를 다시 누르거나, 「초대 코드로 참여」에 위 코드를 붙여 넣어 주세요.</p>"
+        "<script>document.getElementById('install').addEventListener('click',function(e){"
+        "var a=this;if(!navigator.clipboard){return;}e.preventDefault();"
+        "navigator.clipboard.writeText(a.dataset.copy).catch(function(){}).finally(function(){location.href=a.href;});"
+        "});</script>"
     )
     response = page("올해 우리는 초대", body, head=head, noindex=True)
     response.headers["Cache-Control"] = "no-store"

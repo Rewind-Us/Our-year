@@ -6,6 +6,7 @@ import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
 import SketchCard, { SketchLine } from '../components/SketchCard';
 import { friendPhoto, formatWhen, myPhoto, partnerConfirmDone, recapItems, sharedCandidates } from '../rooms/linkingView';
+import { nudgeFriend } from '../rooms/nudgeFriend';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
 
@@ -15,7 +16,7 @@ const LABEL = { same_moment: '맞아요', different_moment: '아니에요' };
 
 export default function WaitConfirmScreen({ navigation, route }) {
   const { roomId } = route.params;
-  const { data, now, friendName } = useLinking(roomId, { tickMs: 1000, poll: true });
+  const { data, now, friendName, myName } = useLinking(roomId, { tickMs: 1000, poll: true });
 
   const stage = data?.status;
   useEffect(() => {
@@ -32,7 +33,14 @@ export default function WaitConfirmScreen({ navigation, route }) {
       eyebrow={done ? '둘 다 확인했어요' : '내 확인은 끝났어요'}
       title={done ? `같이 보낸 순간\n${count}개가 남았어요` : `${friendName}님이\n확인하고 있어요`}
       description="둘 다 “맞아요”를 누른 순간만 회고에 담겨요."
-      footer={done ? <Button label="회고 카드 보기" onPress={() => navigation.navigate('Recap', { roomId })} /> : null}
+      footer={done ? <Button label="회고 카드 보기" onPress={() => navigation.navigate('Recap', { roomId })} /> : data ? (
+        <>
+          {/* 기다리는 동안 할 일이에요(1.1). 친구를 한 번 더 부르거나 내 이어북을 만들어요. */}
+          <Button label="친구에게 다시 알리기" variant="outline" onPress={() => nudgeFriend('confirm', myName)} />
+          <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
+            navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'WaitConfirm' })} />
+        </>
+      ) : null}
     >
       <View style={styles.above} />
       <SketchCard style={styles.list}>

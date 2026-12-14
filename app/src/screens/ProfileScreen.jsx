@@ -12,6 +12,7 @@ import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import SketchPill from '../components/SketchPill';
 import { NICKNAME_MAX_LENGTH } from '../config';
+import { inviteFromClipboard } from '../invite/clipboardInvite';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { getProfilePhoto, pickProfilePhoto } from '../profile/profilePhoto';
 import { setActiveRoom } from '../rooms/roomStore';
@@ -35,7 +36,8 @@ export default function ProfileScreen({ navigation }) {
   const [photo, setPhoto] = useState(null);
 
   useEffect(() => {
-    loadPendingInvite().then(setInvite);
+    // 초대 링크로 들어온 적이 없으면, 초대 웹 페이지에서 복사한 코드가 있는지 한 번 봐요(1.1).
+    loadPendingInvite().then(async (saved) => setInvite(saved || (await inviteFromClipboard())));
     getProfilePhoto().then(setPhoto);
     // Apple로 처음 가입하면 Apple이 준 이름을 닉네임 기본값으로 넣어요(KAN-82). 사용자가 바꿀 수 있어요.
     takeAppleName().then((name) => {
