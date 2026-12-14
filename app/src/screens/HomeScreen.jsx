@@ -13,10 +13,11 @@ import Svg, { Circle, Path, SvgXml } from 'react-native-svg';
 import { ALBUM_BOX, HOME_ALLEY } from '../art/drawings';
 import { CHEVRON } from '../art/icons';
 import Icon from '../components/Icon';
-import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
+import { DEMO_MODE } from '../config';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { albumStatus, getLinking } from '../rooms/linkingMock';
 import { myPhoto, readLinking, recapItems } from '../rooms/linkingView';
+import { shouldAskNotifications } from '../push/pushTokens';
 import { addRoom, getRooms, removeRoom } from '../rooms/roomStore';
 import { color, font, space } from '../theme';
 
@@ -190,8 +191,11 @@ export default function HomeScreen({ navigation }) {
     try {
       const room = await createRoom();
       await addRoom(room);
+      const ask = await shouldAskNotifications();
       setBusy(false);
-      navigation.navigate('Room', { roomId: room.id, room });
+      // 방을 만든 직후에 친구 입장 알림을 받을지 물어요(1.1). 이미 정했으면 바로 방으로 가요.
+      if (ask) navigation.navigate('Notify', { roomId: room.id, room, after: 'room' });
+      else navigation.navigate('Room', { roomId: room.id, room });
     } catch (error) {
       setMessage(error.message || '방을 만들지 못했어요. 다시 시도해 주세요.');
       setBusy(false);
@@ -213,7 +217,8 @@ export default function HomeScreen({ navigation }) {
         </Pressable>
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
-      {YEARBOOK_TIMING ? <Button label="내 이어북" variant="text" onPress={() => navigation.navigate('Yearbook')} /> : null}
+      {/* 1.1부터 측정용 빌드가 아니어도 이어북 입구를 보여 줘요. 친구 없이 내 사진으로 먼저 만들 수 있어요. */}
+      <Button label="내 이어북" variant="text" onPress={() => navigation.navigate('Yearbook')} />
 
       {albums === null && message ? (
         <View style={styles.empty}>
@@ -232,6 +237,7 @@ export default function HomeScreen({ navigation }) {
           <View style={styles.actions}>
             <Button label={busy ? '방을 만드는 중' : '새 방 만들기'} onPress={newRoom} disabled={busy} style={styles.action} />
             <Button label="초대 코드로 참여" variant="secondary" onPress={() => navigation.navigate('JoinCode', { focusCode: true })} style={styles.action} />
+            <Button label="혼자 이어북 먼저 만들기" variant="text" onPress={() => navigation.navigate('Yearbook')} style={styles.action} />
           </View>
           <FormMessage>{message}</FormMessage>
         </View>

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { createRoom, extractInviteCode, joinRoomByCode } from '../api/endpoints';
 import Button from '../components/Button';
 import SketchBorder from '../components/SketchBorder';
+import { shouldAskNotifications } from '../push/pushTokens';
 import { setActiveRoom } from '../rooms/roomStore';
 import { color, radius, space } from '../theme';
 import { joinError } from './joinErrors';
@@ -31,7 +32,9 @@ export default function JoinCodeScreen({ navigation, route }) {
     try {
       const room = await createRoom();
       await setActiveRoom(room);
-      navigation.replace('Room', { roomId: room.id, room });
+      // 방을 만든 직후에 친구 입장 알림을 받을지 물어요(1.1). 이미 정했으면 바로 방으로 가요.
+      if (await shouldAskNotifications()) navigation.replace('Notify', { roomId: room.id, room, after: 'room' });
+      else navigation.replace('Room', { roomId: room.id, room });
     } catch (e) {
       setError({ title: '방을 만들지 못했어요', body: e.message || '다시 시도해 주세요.' });
       setBusy(false);

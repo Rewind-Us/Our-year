@@ -129,6 +129,8 @@ export default function ProfileScreen({ navigation }) {
           </View>
         </Pressable>
       </View>
+      {/* 프로필 사진은 서버에 올리지 않아요(1.1에서 문구로 알려요). 친구 화면에는 닉네임에 맞춘 손그림 얼굴이 보여요. */}
+      <Text style={styles.photoNote}>사진은 내 휴대폰에서만 보여요. 친구에게는 손그림 얼굴로 보여요.</Text>
 
       <SketchCard corner={radius.field} style={styles.field}>
         <Text style={styles.label}>닉네임</Text>
@@ -154,7 +156,8 @@ export default function ProfileScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   step: { fontSize: 14, color: color.muted },
-  photoWrap: { alignSelf: 'center', width: 132, height: 132, marginTop: 44, marginBottom: 36 },
+  photoWrap: { alignSelf: 'center', width: 132, height: 132, marginTop: 44, marginBottom: 14 },
+  photoNote: { fontSize: 13, lineHeight: 19, color: color.muted, textAlign: 'center', marginBottom: 24 },
   photo: {
     width: 132,
     height: 132,

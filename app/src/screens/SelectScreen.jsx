@@ -13,6 +13,7 @@ import { DEMO_MODE, PHOTO_MAX_COUNT, TARGET_YEAR } from '../config';
 import { uploadLibraryPhoto } from '../photos/linkingUpload';
 import { mapLimit } from '../photos/mapLimit';
 import { loadYear } from '../photos/library';
+import { shouldAskNotifications } from '../push/pushTokens';
 import { submitPhotos } from '../rooms/linkingMock';
 import { color, space } from '../theme';
 
@@ -115,7 +116,9 @@ export default function SelectScreen({ navigation, route }) {
         return uploaded.current.get(photo.id);
       });
       await submitPhotoIds(roomId, photoIds);
-      navigation.replace('Status', { roomId, count });
+      // 알림 권한을 아직 안 물었으면 04.5에서 물어요. 1.0은 실제 모드에서 이 화면을 건너뛰었어요.
+      if (await shouldAskNotifications()) navigation.replace('Notify', { roomId, count });
+      else navigation.replace('Status', { roomId, count });
     } catch (error) {
       if (error.code === 'already_submitted') {
         navigation.replace('Status', { roomId });
