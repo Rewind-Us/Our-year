@@ -15,6 +15,9 @@ def test_invite_page_opens_without_login(client, room):
     assert 'og:title" content="우경님이 초대했어요."' in response.text
     assert get_settings().app_store_url in response.text
     assert response.headers["cache-control"] == "no-store"
+    # 버튼 하나로 코드를 복사하고 App Store로 가요. 앱은 이 문구에서 코드를 꺼내요(1.1).
+    assert "앱 설치하고 방 들어가기" in response.text
+    assert f'data-copy="올해 우리는 초대 코드 {code}"' in response.text
 
 
 def test_invite_page_accepts_code_without_dash(client, room):

@@ -9,6 +9,7 @@ import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
 import { candidateItems, forceStatus, roomState } from '../rooms/linkingMock';
+import { nudgeFriend } from '../rooms/nudgeFriend';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
 
@@ -182,8 +183,14 @@ function StatusView({ navigation, roomId, stage, mySubmission, friendSubmission,
             onPress={() => navigation.navigate(stage === 'recap_ready' && !DEMO_MODE ? 'Recap' : 'Approve', { roomId })}
           />
         ) : loaded ? (
-          <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
-            navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Status' })} />
+          <>
+            {/* 친구가 아직 사진을 안 골랐으면 한 번 더 부를 수 있어요(1.1). */}
+            {stage === 'awaiting_submission' && !friendIn ? (
+              <Button label="친구에게 다시 알리기" variant="outline" onPress={() => nudgeFriend('submit', myName)} />
+            ) : null}
+            <Button label="기다리는 동안 이어북 만들기" variant="secondary" onPress={() =>
+              navigation.navigate('Yearbook', { roomId, personalFirst: true, returnTo: 'Status' })} />
+          </>
         ) : null
       }
     >

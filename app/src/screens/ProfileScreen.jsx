@@ -12,6 +12,7 @@ import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import SketchPill from '../components/SketchPill';
 import { NICKNAME_MAX_LENGTH } from '../config';
+import { inviteFromClipboard } from '../invite/clipboardInvite';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { getProfilePhoto, pickProfilePhoto } from '../profile/profilePhoto';
 import { setActiveRoom } from '../rooms/roomStore';
@@ -35,7 +36,8 @@ export default function ProfileScreen({ navigation }) {
   const [photo, setPhoto] = useState(null);
 
   useEffect(() => {
-    loadPendingInvite().then(setInvite);
+    // 초대 링크로 들어온 적이 없으면, 초대 웹 페이지에서 복사한 코드가 있는지 한 번 봐요(1.1).
+    loadPendingInvite().then(async (saved) => setInvite(saved || (await inviteFromClipboard())));
     getProfilePhoto().then(setPhoto);
     // Apple로 처음 가입하면 Apple이 준 이름을 닉네임 기본값으로 넣어요(KAN-82). 사용자가 바꿀 수 있어요.
     takeAppleName().then((name) => {
@@ -129,6 +131,8 @@ export default function ProfileScreen({ navigation }) {
           </View>
         </Pressable>
       </View>
+      {/* 프로필 사진은 서버에 올리지 않아요(1.1에서 문구로 알려요). 친구 화면에는 닉네임에 맞춘 손그림 얼굴이 보여요. */}
+      <Text style={styles.photoNote}>사진은 내 휴대폰에서만 보여요. 친구에게는 손그림 얼굴로 보여요.</Text>
 
       <SketchCard corner={radius.field} style={styles.field}>
         <Text style={styles.label}>닉네임</Text>
@@ -154,7 +158,8 @@ export default function ProfileScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   step: { fontSize: 14, color: color.muted },
-  photoWrap: { alignSelf: 'center', width: 132, height: 132, marginTop: 44, marginBottom: 36 },
+  photoWrap: { alignSelf: 'center', width: 132, height: 132, marginTop: 44, marginBottom: 14 },
+  photoNote: { fontSize: 13, lineHeight: 19, color: color.muted, textAlign: 'center', marginBottom: 24 },
   photo: {
     width: 132,
     height: 132,

@@ -82,6 +82,7 @@ export default function ProfileEditScreen({ navigation }) {
             <Text style={styles.removeText}>사진 지우기</Text>
           </Pressable>
         ) : null}
+        <Text style={styles.photoNote}>사진은 내 휴대폰에서만 보여요. 친구에게는 손그림 얼굴로 보여요.</Text>
       </View>
 
       <View style={styles.field}>
@@ -113,6 +114,7 @@ const styles = StyleSheet.create({
   camera: { position: 'absolute', right: 0, bottom: 2, width: 44, height: 44, borderRadius: 22, borderWidth: 3, borderColor: color.background, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
   remove: { height: 36, paddingHorizontal: 14, justifyContent: 'center' },
   removeText: { fontSize: 14, color: color.muted },
+  photoNote: { fontSize: 13, lineHeight: 19, color: color.muted, textAlign: 'center' },
   field: { paddingVertical: 18, paddingHorizontal: 22, borderRadius: radius.field, backgroundColor: color.background, gap: 6 },
   label: { ...font.label, color: color.muted },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

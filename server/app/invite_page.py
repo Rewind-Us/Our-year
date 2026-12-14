@@ -4,7 +4,8 @@
     GET /i/{invite_code}                           앱이 없는 친구가 보는 초대 안내 페이지
 
 앱이 깔려 있으면 아이폰이 /i/... 링크를 바로 앱으로 열어서 이 페이지는 안 보여요(유니버설 링크).
-앱이 없으면 이 페이지에서 앱을 설치하고 링크를 다시 눌러요. 「초대 코드로 참여」에 코드를 넣어도 돼요.
+앱이 없으면 버튼 하나(「앱 설치하고 방 들어가기」)만 있는 이 페이지가 열려요. 누르면 코드를 복사하고 App Store로 가요.
+가입 마지막 단계에서 앱이 복사한 코드로 초대를 이어 받아요(1.1). 「초대 코드로 참여」에 코드를 넣어도 돼요.
 APPLE_TEAM_ID가 비어 있으면 연결 파일은 404라서 링크는 늘 이 페이지로 열려요.
 """
 
@@ -63,20 +64,32 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
     who = escape(f"{owner.nickname}님이" if owner and owner.nickname else "친구가")
     shown = escape(display_invite_code(room.invite_code))
     store = escape(get_settings().app_store_url)
+    copy_text = escape(f"올해 우리는 초대 코드 {display_invite_code(room.invite_code)}")
     head = (
         f'<meta property="og:title" content="{who} 초대했어요.">'
         f'<meta property="og:description" content="같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요.">'
-        '<style>.code{margin:20px 0;padding:16px;border:1px solid #EDE7E1;border-radius:12px;text-align:center;'
-        'font-size:26px;font-weight:700;letter-spacing:2px}'
-        '.cta{display:block;margin:20px 0 8px;padding:14px;text-align:center;border-radius:12px;'
-        'background:#C8643B;color:#fff;text-decoration:none;font-weight:600}</style>'
+        # 웹 페이지는 거의 안 보이게, 버튼 하나만 둬요(1.1). 앱이 있으면 유니버설 링크로 이 페이지 없이 앱이 열려요.
+        '<style>main{min-height:70vh;display:flex;flex-direction:column;justify-content:center;text-align:center}'
+        '.who{margin:0 0 20px;color:#8A817A}'
+        '.cta{display:block;padding:18px;border-radius:14px;background:#C8643B;color:#fff;text-decoration:none;'
+        'font-size:18px;font-weight:700}'
+        '.code{margin-top:14px;color:#8A817A;font-size:13px}</style>'
     )
+    # 누르는 순간 초대 코드를 클립보드에 복사하고 App Store로 넘어가요. App Store는 링크 정보를 앱에 넘겨주지 않아서,
+    # 앱이 가입 마지막 단계에서 클립보드의 초대 문구를 한 번 읽어 이 방으로 들어가요(app/src/invite/clipboardInvite.js).
+    # 카카오톡 같은 앱 안 브라우저는 navigator.clipboard가 없을 수 있어서 execCommand 복사로 한 번 더 시도해요.
     body = (
-        f"<p class=\"meta\">올해 우리는</p><h1>{who} 초대했어요.</h1>"
-        "<p>같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요.</p>"
-        f'<div class="code">{shown}</div>'
-        f'<a class="cta" href="{store}">앱 설치하기</a>'
-        "<p>앱을 설치하고 이 링크를 다시 누르거나, 「초대 코드로 참여」에 위 코드를 붙여 넣어 주세요.</p>"
+        f'<p class="who">{who} 초대했어요.</p>'
+        f'<a class="cta" id="install" href="{store}" data-copy="{copy_text}">앱 설치하고 방 들어가기</a>'
+        f'<p class="code">초대 코드 {shown}</p>'
+        "<script>(function(){var a=document.getElementById('install');"
+        "function legacy(t){var x=document.createElement('textarea');x.value=t;x.setAttribute('readonly','');"
+        "x.style.position='fixed';x.style.opacity='0';document.body.appendChild(x);x.select();x.setSelectionRange(0,999);"
+        "try{document.execCommand('copy');}catch(e){}document.body.removeChild(x);}"
+        "a.addEventListener('click',function(e){e.preventDefault();var t=a.dataset.copy,go=function(){location.href=a.href;};"
+        "legacy(t);"
+        "if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(go,go);}else{go();}"
+        "});})();</script>"
     )
     response = page("올해 우리는 초대", body, head=head, noindex=True)
     response.headers["Cache-Control"] = "no-store"

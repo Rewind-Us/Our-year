@@ -1,7 +1,7 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { Image } from 'expo-image';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteMyPhotos } from '../api/endpoints';
 import { listRooms } from '../api/roomList';
@@ -17,6 +17,7 @@ import SketchCard, { SketchLine } from '../components/SketchCard';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { getProfilePhoto } from '../profile/profilePhoto';
+import { notificationState, requestNotifications } from '../push/pushTokens';
 import { clearLinking } from '../rooms/linkingMock';
 import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/linkingView';
 import { getRooms } from '../rooms/roomStore';
@@ -25,7 +26,7 @@ import { showNotice } from '../utils/notice';
 import { openPolicy } from '../utils/policyLinks';
 
 // 10 내 정보
-// 프로필, 숫자(앨범, 같이 보낸 순간), 앱 아이콘(10.3), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴(13 회원 탈퇴 화면으로).
+// 프로필, 숫자(앨범, 같이 보낸 순간), 앱 아이콘(10.3), 알림(1.1), 내 사진과 데이터 관리, 약관, 로그아웃, 탈퇴(13 회원 탈퇴 화면으로).
 // 올린 사진 수와 「올린 사진 관리」는 뺐어요. 친구에게 보이지 않고, 앨범에서 보면 돼요.
 // 숫자는 이 휴대폰에 기억한 앨범 기준이에요(서버 API 없음).
 async function loadStats() {
@@ -58,13 +59,31 @@ export default function MyInfoScreen({ navigation }) {
   const [photo, setPhoto] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  // 알림 상태예요. null이면 푸시를 못 쓰는 곳(예시 모드, 웹)이라 줄을 숨겨요.
+  const [notify, setNotify] = useState(null);
 
   useFocusEffect(
     useCallback(() => {
       loadStats().then(setStats).catch(() => {});
       getProfilePhoto().then(setPhoto);
+      notificationState().then(setNotify);
+      // 설정 앱에서 알림을 켜고 돌아왔을 때도 상태를 다시 읽어요.
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') notificationState().then(setNotify);
+      });
+      return () => sub.remove();
     }, []),
   );
+
+  // 아직 안 물었으면 권한 창을 띄우고, 꺼 두었으면 설정 앱으로 보내요. iOS는 한 번 거절하면 앱에서 다시 물을 수 없어요.
+  const openNotify = async () => {
+    if (notify === 'ask') {
+      await requestNotifications().catch(() => {});
+      notificationState().then(setNotify);
+    } else {
+      Linking.openSettings().catch(() => {});
+    }
+  };
 
   // 내가 앨범에 올린 사진만 지워요. 앨범과 친구 사진은 남아요. 캡처는 그대로예요(KAN-52).
   const deleteAll = async () => {
@@ -131,6 +150,19 @@ export default function MyInfoScreen({ navigation }) {
             <Icon paths={CHEVRON} size={14} stroke={color.muted} strokeWidth={2.4} />
             <SketchLine />
           </Pressable>
+          {notify ? (
+            <Pressable accessibilityRole="button" onPress={openNotify} style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={styles.rowLabel}>알림</Text>
+                <Text style={styles.rowSub}>친구가 들어오거나 사진을 다 고르면 알려 드려요</Text>
+              </View>
+              <View style={styles.rowRight}>
+                <Text style={styles.rowValue}>{notify === 'on' ? '켜짐' : notify === 'ask' ? '알림 켜기' : '꺼짐'}</Text>
+                <Icon paths={CHEVRON} size={14} stroke={color.muted} strokeWidth={2.4} />
+              </View>
+              <SketchLine />
+            </Pressable>
+          ) : null}
         </View>
 
         <Text style={styles.section}>내 사진과 데이터</Text>
