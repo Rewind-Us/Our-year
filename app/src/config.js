@@ -7,6 +7,10 @@ const DEFAULT_API_URL = 'http://localhost:8000';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
 
+// 초대 링크 주소 앞부분. 비어 있으면 서버 주소(API_URL)를 써요.
+// 초대 안내 페이지를 맥미니(Tailscale Funnel)에서 열 때 그 주소를 적어요. 예: https://맥미니이름.ts.net
+export const INVITE_URL = (process.env.EXPO_PUBLIC_INVITE_URL || API_URL).replace(/\/+$/, '');
+
 // Supabase 프로젝트 주소와 anon(public) 키. service_role 키는 절대 적지 않아요.
 export const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
 export const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
