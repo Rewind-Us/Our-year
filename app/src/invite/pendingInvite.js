@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
-import { API_URL } from '../config';
+import { INVITE_URL } from '../config';
 
 // 초대 링크로 들어왔는데 아직 가입이나 동의, 닉네임을 마치지 않은 사람을 위해
 // 초대 코드를 잠시 기억해 둬요. 프로필까지 마치면 이 방으로 바로 들어가요.
@@ -31,11 +31,11 @@ export async function clearPendingInvite() {
   }
 }
 
-// 친구에게 보낼 초대 링크(KAN-90). 서버 주소가 https면 https://서버/i/코드로 만들어요.
+// 친구에게 보낼 초대 링크(KAN-90). 초대 주소(INVITE_URL, 기본은 서버 주소)가 https면 https://주소/i/코드로 만들어요.
 // 앱이 있으면 아이폰이 바로 앱으로 열고(유니버설 링크), 없으면 서버의 초대 안내 페이지가 열려요.
 // 서버 주소가 https가 아닐 때(로컬 개발)는 예전처럼 ouryear://, exp:// 링크를 만들어요.
 export function inviteLink(code) {
-  if (API_URL.startsWith('https://')) return `${API_URL}/i/${encodeURIComponent(code)}`;
+  if (INVITE_URL.startsWith('https://')) return `${INVITE_URL}/i/${encodeURIComponent(code)}`;
   return Linking.createURL(`invite/${code}`);
 }
 

@@ -65,6 +65,7 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
     shown = escape(display_invite_code(room.invite_code))
     store = escape(get_settings().app_store_url)
     copy_text = escape(f"올해 우리는 초대 코드 {display_invite_code(room.invite_code)}")
+    open_app = escape(f"ouryear://invite/{room.invite_code}")
     head = (
         f'<meta property="og:title" content="{who} 초대했어요.">'
         f'<meta property="og:description" content="같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요.">'
@@ -73,6 +74,8 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
         '.who{margin:0 0 20px;color:#8A817A}'
         '.cta{display:block;padding:18px;border-radius:14px;background:#C8643B;color:#fff;text-decoration:none;'
         'font-size:18px;font-weight:700}'
+        '.open{display:block;margin-top:10px;padding:14px;border-radius:14px;border:1px solid #C8643B;color:#C8643B;'
+        'text-decoration:none;font-size:16px;font-weight:600}'
         '.code{margin-top:14px;color:#8A817A;font-size:13px}</style>'
     )
     # 누르는 순간 초대 코드를 클립보드에 복사하고 App Store로 넘어가요. App Store는 링크 정보를 앱에 넘겨주지 않아서,
@@ -81,6 +84,8 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
     body = (
         f'<p class="who">{who} 초대했어요.</p>'
         f'<a class="cta" id="install" href="{store}" data-copy="{copy_text}">앱 설치하고 방 들어가기</a>'
+        # 이미 앱이 있는 친구용. 초대 주소가 유니버설 링크가 아닐 때(맥미니 주소, 카카오톡 안 브라우저)도 앱 스킴으로 바로 열어요.
+        f'<a class="open" href="{open_app}">앱이 있으면 앱에서 열기</a>'
         f'<p class="code">초대 코드 {shown}</p>'
         "<script>(function(){var a=document.getElementById('install');"
         "function legacy(t){var x=document.createElement('textarea');x.value=t;x.setAttribute('readonly','');"

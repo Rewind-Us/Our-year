@@ -18,6 +18,9 @@ def test_invite_page_opens_without_login(client, room):
     # 버튼 하나로 코드를 복사하고 App Store로 가요. 앱은 이 문구에서 코드를 꺼내요(1.1).
     assert "앱 설치하고 방 들어가기" in response.text
     assert f'data-copy="올해 우리는 초대 코드 {code}"' in response.text
+    # 이미 앱이 있으면 앱 스킴으로 바로 열어요.
+    assert "앱이 있으면 앱에서 열기" in response.text
+    assert f'href="ouryear://invite/{code.replace("-", "")}"' in response.text
 
 
 def test_invite_page_accepts_code_without_dash(client, room):
