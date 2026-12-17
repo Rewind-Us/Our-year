@@ -1,0 +1,45 @@
+# Fly.io 분석 워커 설정 (KAN-47). server 폴더에서: fly deploy -c fly.worker.toml
+# 키는 여기 적지 않고 fly secrets set -c fly.worker.toml 로 넣어요(docs/deploy.md).
+# [http_service]가 없어서 바깥에서 들어오는 주소가 없어요. 워커가 DB에서 작업을 가져가요.
+# 꺼져 있을 때는 API 서버가 Fly Machines API로 켜요(app/worker_wake.py).
+app = "our-year-worker"
+primary_region = "nrt"  # 도쿄. Supabase DB, Storage와 같은 도시예요.
+
+# 멈춤 신호를 받으면 하던 분석(최악 약 1분)을 끝내고 멈춰요. 그동안 기다려 줘요.
+kill_signal = "SIGTERM"
+kill_timeout = 120
+
+[build]
+  dockerfile = "Dockerfile.worker"
+
+[env]
+  APP_ENV = "production"
+  ANALYSIS_RUNNER = "worker"
+  LINKING_ENGINE = "model"
+  LINKING_DEVICE = "cpu"
+  LINKING_THREADS = "2"  # vm의 CPU 수와 같게 둬요.
+  # 필요할 때만 켜요(12/8 우경 결정). 줄이 5분 비면 워커가 끝나고 기계도 멈춰요.
+  # API 서버가 작업을 넣을 때 다시 켜요. 항상 켜 두려면 "0"으로 바꿔요(docs/deploy.md).
+  WORKER_IDLE_EXIT_SECONDS = "300"
+  # 캡처 분석은 진짜 모델로 해요(KAN-103). 없으면 가짜 결과(mock)가 나가요.
+  # 모델 버전은 gp2-v1(KAN-130), 숨김 기준값은 버전 기본값 0.77이에요(SHOT_HIDE_THRESHOLD 비움).
+  # gp2-v1은 제목 구간을 못 찾은 캡처도 숨겨요. 이미지에 n2-v1도 들어 있어서(Dockerfile.worker)
+  # 되돌리려면 아래 값만 "n2-v1"로 바꿔 다시 배포해요(기준값은 자동으로 0.59, 제목 없으면 1등 후보).
+  # 모델은 이미지 안 /srv/models/shots-v1에 있어요(Dockerfile.worker, 빌드 때 --build-secret HF_TOKEN 필요).
+  SHOT_ANALYZER = "model"
+  SHOT_MODEL_DIR = "/srv/models/shots-v1"
+  SHOT_MODEL_VERSION = "gp2-v1"
+
+# 스스로 끝난 것(종료 코드 0)은 다시 켜지 않고, 오류로 죽었을 때만 다시 켜요.
+[[restart]]
+  policy = "on-failure"
+  retries = 3
+
+[[vm]]
+  # 모델 분석 때 메모리 최대 약 2.9GB라 4GB예요(KAN-44 측정).
+  # 공유 CPU예요. 오래 바쁘면 기본 성능으로 묶여 캡처 한 장에 30~70초가 걸려서(KAN-118)
+  # 기계를 3대로 늘려 나눠 처리해요. 전용 CPU(performance-2x)는 Fly 무료 플랜에서 못 써요.
+  # 유료 종량제로 바꾸면 performance-2x로 바꿔요. CPU 2개라 LINKING_THREADS = "2"와 맞아요.
+  # 기계 수는 여기 말고 `fly scale count 3 -c fly.worker.toml`로 정해요(docs/deploy.md).
+  size = "shared-cpu-2x"
+  memory = "4gb"

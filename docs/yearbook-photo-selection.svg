@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" font-family="Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR, sans-serif" width="1220" height="848" viewBox="0 0 1220 848" role="img" aria-labelledby="title description" lang="ko" xml:lang="ko">
+  <title id="title">이어북 대표사진 고르기</title>
+  <desc id="description">각 달에 잇기로 확정한 사진이 있으면 그대로 사용한다. 나머지 달에는 기기 사진첩의 사진을 224×224 RGB로 변환하고 NIMA 기술 점수를 계산한다. 4.0점 이상인 사진의 미적 점수를 계산해 매달 한 장을 추천한다. 모델을 사용할 수 없는 경우와 결과가 없는 경우의 처리도 표시한다.</desc>
+
+  <rect width="1220" height="848" rx="12" fill="#faf9f5"/>
+  <g id="heading">
+    <text x="48" y="43" font-size="15" font-weight="700" fill="#406358">올해 우리는  /  KAN-40</text>
+    <text x="46" y="94" font-size="40" font-weight="700" fill="#232e2b">이어북 대표사진 고르기</text>
+    <text x="48" y="133" font-size="19" font-weight="400" fill="#40564f">잇기에서 확정한 달은 그대로 두고, 빈 달만 내 사진첩에서 한 장씩 고른다.</text>
+    <path d="M48 157H1172" stroke="#cbd2ca"/>
+  </g>
+
+  <g id="confirmed-month">
+    <rect x="48" y="183" width="267" height="92" rx="12" fill="#f1e9dc" stroke="#cbbda7"/>
+    <text x="68" y="211" font-size="15" font-weight="700" fill="#67513f">잇기에서 확정한 달</text>
+    <text x="68" y="247" font-size="23" font-weight="700" fill="#232e2b">두 사람이 확인한 사진</text>
+    <path d="M315 231H878 M882 231l-9-5v10z" fill="#846446" stroke="#846446" stroke-width="2"/>
+    <text x="600" y="216" font-size="15" font-weight="700" fill="#67513f" text-anchor="middle">앨범 조회와 모델 평가 생략</text>
+    <rect x="887" y="183" width="285" height="92" rx="12" fill="#f1e9dc" stroke="#cbbda7"/>
+    <text x="907" y="211" font-size="15" font-weight="700" fill="#67513f">월별 결과</text>
+    <text x="907" y="247" font-size="23" font-weight="700" fill="#232e2b">확정 사진 사용</text>
+  </g>
+
+  <g id="uncovered-month">
+    <rect x="48" y="352" width="267" height="115" rx="12" fill="#ffffff" stroke="#b4c2b7"/>
+    <text x="68" y="380" font-size="15" font-weight="700" fill="#406358">확정 사진이 없는 달</text>
+    <text x="68" y="412" font-size="23" font-weight="700" fill="#232e2b">기기 사진첩</text>
+    <text x="68" y="442" font-size="17" font-weight="400" fill="#354a42">접근 가능한 해당 월의 사진</text>
+  </g>
+
+  <g id="nima-scoring">
+    <rect x="367" y="305" width="465" height="350" rx="16" fill="#eaf0e8" stroke="#bac8bb"/>
+    <text x="392" y="341" font-size="23" font-weight="700" fill="#232e2b">사진 한 장씩 기기에서 평가</text>
+    <rect x="392" y="367" width="414" height="71" rx="8" fill="#ffffff" stroke="#c6d1c6"/>
+    <text x="410" y="396" font-size="19" font-weight="700" fill="#232e2b">모델 입력 만들기</text>
+    <text x="410" y="421" font-size="17" font-weight="400" fill="#354a42">224 × 224 RGB로 변환하고 픽셀 값을 정규화</text>
+    <path d="M600 438V452 M600 456l-5-8h10z" fill="#386952" stroke="#386952" stroke-width="2"/>
+    <rect x="392" y="460" width="414" height="69" rx="8" fill="#ffffff" stroke="#c6d1c6"/>
+    <text x="410" y="488" font-size="19" font-weight="700" fill="#232e2b">NIMA 기술 점수</text>
+    <text x="410" y="514" font-size="17" font-weight="400" fill="#354a42">화질 4.0점 이상만 통과 · 시연 기준</text>
+    <path d="M600 529V543 M600 547l-5-8h10z" fill="#386952" stroke="#386952" stroke-width="2"/>
+    <rect x="392" y="551" width="414" height="71" rx="8" fill="#ffffff" stroke="#c6d1c6"/>
+    <text x="410" y="579" font-size="19" font-weight="700" fill="#232e2b">NIMA 미적 점수</text>
+    <text x="410" y="606" font-size="17" font-weight="400" fill="#354a42">통과한 사진만 미적 점수 계산</text>
+    <text x="393" y="644" font-size="15" font-weight="400" fill="#465850">두 모델 모두 1~10점의 예측 확률을 가중평균한다.</text>
+  </g>
+
+  <g id="model-assets">
+    <path d="M315 411H385 M389 411l-9-5v10z" fill="#386952" stroke="#386952" stroke-width="2"/>
+    <rect x="48" y="508" width="267" height="115" rx="12" fill="#f5f6f1" stroke="#bfcbc0" stroke-dasharray="5 4"/>
+    <text x="68" y="538" font-size="15" font-weight="700" fill="#406358">모델 공급 · Hugging Face</text>
+    <text x="68" y="568" font-size="19" font-weight="700" fill="#232e2b">NIMA LiteRT 가중치 2개</text>
+    <text x="68" y="595" font-size="15" font-weight="400" fill="#465850">SHA-256 검증 후 기기에 캐시</text>
+    <path d="M315 566H358" fill="none" stroke="#61776a" stroke-width="2" stroke-dasharray="5 5"/>
+    <path d="M363 566l-9-5v10z" fill="#61776a"/>
+  </g>
+
+  <g id="selection">
+    <path d="M806 587H878 M882 587l-9-5v10z" fill="#386952" stroke="#386952" stroke-width="2"/>
+    <rect x="887" y="501" width="285" height="150" rx="12" fill="#285843"/>
+    <text x="907" y="531" font-size="15" font-weight="700" fill="#dcebe2">월별 결과</text>
+    <text x="907" y="568" font-size="23" font-weight="700" fill="#ffffff">대표사진 1장 추천</text>
+    <text x="907" y="601" font-size="17" font-weight="400" fill="#ffffff">미적 점수가 가장 높은 사진</text>
+    <text x="907" y="626" font-size="15" font-weight="400" fill="#dcebe2">동점이면 기술 점수가 높은 사진</text>
+  </g>
+
+  <g id="other-outcomes">
+    <path d="M48 688H1172" stroke="#cbd2ca"/>
+    <text x="48" y="723" font-size="23" font-weight="700" fill="#232e2b">예외 처리</text>
+    <path d="M397 748V812 M751 748V812" stroke="#cbd2ca"/>
+    <text x="48" y="766" font-size="19" font-weight="700" fill="#232e2b">사진 없음 · 화질 미달</text>
+    <text x="48" y="795" font-size="15" font-weight="400" fill="#465850">해당 월에 사유를 표시한다.</text>
+    <text x="421" y="766" font-size="19" font-weight="700" fill="#232e2b">앨범 권한 없음 · 조회 실패</text>
+    <text x="421" y="795" font-size="15" font-weight="400" fill="#465850">권한 안내 또는 확인 불가 상태를 표시한다.</text>
+    <text x="775" y="766" font-size="19" font-weight="700" fill="#232e2b">모델 사용 불가 · Expo Go 등</text>
+    <text x="775" y="795" font-size="15" font-weight="400" fill="#465850">사진이 가장 많은 날의 시간순 가운데 컷을 고른다.</text>
+  </g>
+</svg>

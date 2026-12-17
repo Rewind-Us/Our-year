@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330" font-family="-apple-system, Apple SD Gothic Neo, sans-serif"><rect width="1000" height="330" fill="#fff"/>
+<text x="20" y="34" font-size="18" font-weight="700" fill="#111">임베딩 모델 구분력: 같은 주제 쌍과 다른 주제 쌍의 평균 코사인 유사도</text>
+<rect x="560" y="52" width="14" height="14" fill="#111"/><text x="580" y="64" font-size="13" fill="#111">같은 주제 3쌍</text><rect x="700" y="52" width="14" height="14" fill="#fff" stroke="#111"/><text x="720" y="64" font-size="13" fill="#111">다른 주제 4쌍</text><text x="840" y="64" font-size="13" fill="#111">차이</text>
+<text x="20" y="110" font-size="14" fill="#111">multilingual-e5-small</text>
+<rect x="360" y="90" width="336" height="16" fill="#111"/><text x="702" y="103" font-size="12" fill="#111">0.84</text>
+<rect x="360" y="110" width="324" height="16" fill="#fff" stroke="#111"/><text x="690" y="123" font-size="12" fill="#111">0.81</text>
+<text x="840" y="116" font-size="15" font-weight="700" fill="#111">+0.03</text>
+<text x="20" y="162" font-size="14" fill="#111">multilingual-e5-base</text>
+<rect x="360" y="142" width="336" height="16" fill="#111"/><text x="702" y="155" font-size="12" fill="#111">0.84</text>
+<rect x="360" y="162" width="316" height="16" fill="#fff" stroke="#111"/><text x="682" y="175" font-size="12" fill="#111">0.79</text>
+<text x="840" y="168" font-size="15" font-weight="700" fill="#111">+0.05</text>
+<text x="20" y="214" font-size="14" fill="#111">paraphrase-multilingual-MiniLM-L12-v2</text>
+<rect x="360" y="194" width="256" height="16" fill="#111"/><text x="622" y="207" font-size="12" fill="#111">0.64</text>
+<rect x="360" y="214" width="212" height="16" fill="#fff" stroke="#111"/><text x="578" y="227" font-size="12" fill="#111">0.53</text>
+<text x="840" y="220" font-size="15" font-weight="700" fill="#111">+0.11</text>
+<text x="20" y="266" font-size="14" fill="#111">ko-sroberta-multitask</text>
+<rect x="360" y="246" width="172" height="16" fill="#111"/><text x="538" y="259" font-size="12" fill="#111">0.43</text>
+<rect x="360" y="266" width="68" height="16" fill="#fff" stroke="#111"/><text x="434" y="279" font-size="12" fill="#111">0.17</text>
+<text x="840" y="272" font-size="15" font-weight="700" fill="#111">+0.26</text>
+<text x="20" y="312" font-size="12" fill="#666">직접 만든 문장 10개(맛집, 카페, 여행, 영화관, 책, 옷, 피규어)로 비교. 차이가 클수록 주제를 잘 가름. MiniLM은 다른 주제 한 쌍이 0.98로 튐.</text></svg>
