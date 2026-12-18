@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>방향 차이별 같은 장소 검출률</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', 'Noto Sans KR', sans-serif; background: #ffffff; color: #111111; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1000px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', monospace; font-size: 0.66rem; letter-spacing: 0.18em; text-transform: uppercase; color: #555555; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', 'Noto Sans KR', serif; font-size: 2rem; font-weight: 400; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Bar chart, dumbbell</p>
+    <h1>방향 차이별 같은 장소 검출률</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 510" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="eth3d-angle-title eth3d-angle-desc">
+        <title id="eth3d-angle-title">방향 차이별 같은 장소 검출률</title>
+        <desc id="eth3d-angle-desc">ETH3D에서 두 사진의 촬영 방향 차이 구간별로, 학습 전 MegaLoc과 잇기 모델 v1의 같은 장소 검출률을 비교한 차트. 120~180도 구간은 29.1%에서 56.0%가 된다.</desc>
+        <rect width="100%" height="100%" fill="#ffffff"/>
+        <line x1="200" y1="40" x2="200" y2="420" stroke="rgba(17,17,17,0.25)" stroke-width="1"/>
+        <text x="200" y="440" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0</text>
+        <line x1="352" y1="56" x2="352" y2="408" stroke="rgba(17,17,17,0.08)" stroke-width="0.8"/>
+        <text x="352" y="440" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">20</text>
+        <line x1="504" y1="56" x2="504" y2="408" stroke="rgba(17,17,17,0.08)" stroke-width="0.8"/>
+        <text x="504" y="440" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">40</text>
+        <line x1="656" y1="56" x2="656" y2="408" stroke="rgba(17,17,17,0.08)" stroke-width="0.8"/>
+        <text x="656" y="440" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">60</text>
+        <line x1="808" y1="56" x2="808" y2="408" stroke="rgba(17,17,17,0.08)" stroke-width="0.8"/>
+        <text x="808" y="440" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">80</text>
+        <line x1="960" y1="56" x2="960" y2="408" stroke="rgba(17,17,17,0.08)" stroke-width="0.8"/>
+        <text x="960" y="440" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">100</text>
+        <text x="580" y="458" fill="#555555" font-size="10" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="middle">검출률 (%), 다른 장소를 잘못 붙이는 비율 1%로 맞춘 기준값에서</text>
+        <line x1="949" y1="96" x2="955" y2="96" stroke="rgba(17,17,17,0.55)" stroke-width="1"/>
+        <circle cx="949" cy="96" r="4" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+        <circle cx="955" cy="96" r="4" fill="#9C3A32" stroke="#111111" stroke-width="1"/>
+        <text x="937" y="100" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">98.6</text>
+        <text x="967" y="100" fill="#9C3A32" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">99.4</text>
+        <text x="188" y="100" fill="#111111" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">0~30°</text>
+        <line x1="897" y1="160" x2="921" y2="160" stroke="rgba(17,17,17,0.55)" stroke-width="1"/>
+        <circle cx="897" cy="160" r="6" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+        <circle cx="921" cy="160" r="6" fill="#9C3A32" stroke="#111111" stroke-width="1"/>
+        <text x="885" y="164" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">91.7</text>
+        <text x="933" y="164" fill="#9C3A32" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">94.9</text>
+        <text x="188" y="164" fill="#111111" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">30~60°</text>
+        <line x1="591" y1="224" x2="711" y2="224" stroke="rgba(17,17,17,0.55)" stroke-width="1"/>
+        <circle cx="591" cy="224" r="6" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+        <circle cx="711" cy="224" r="6" fill="#9C3A32" stroke="#111111" stroke-width="1"/>
+        <text x="579" y="228" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">51.4</text>
+        <text x="723" y="228" fill="#9C3A32" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">67.2</text>
+        <text x="188" y="228" fill="#111111" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">60~90°</text>
+        <line x1="475" y1="288" x2="656" y2="288" stroke="rgba(17,17,17,0.55)" stroke-width="1"/>
+        <circle cx="475" cy="288" r="6" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+        <circle cx="656" cy="288" r="6" fill="#9C3A32" stroke="#111111" stroke-width="1"/>
+        <text x="463" y="292" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">36.2</text>
+        <text x="668" y="292" fill="#9C3A32" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">60.0</text>
+        <text x="188" y="292" fill="#111111" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">90~120°</text>
+        <line x1="421" y1="352" x2="626" y2="352" stroke="rgba(17,17,17,0.55)" stroke-width="1"/>
+        <circle cx="421" cy="352" r="6" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+        <circle cx="626" cy="352" r="6" fill="#9C3A32" stroke="#111111" stroke-width="1"/>
+        <text x="409" y="356" fill="#555555" font-size="10" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">29.1</text>
+        <text x="638" y="356" fill="#9C3A32" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">56.0</text>
+        <text x="188" y="356" fill="#111111" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">120~180°</text>
+        <text x="188" y="36" fill="#555555" font-size="9" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">방향 차이</text>
+        <line x1="40" y1="470" x2="960" y2="470" stroke="rgba(17,17,17,0.10)" stroke-width="0.8"/>
+        <circle cx="46" cy="490" r="5" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+        <text x="58" y="494" fill="#555555" font-size="10" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">학습 전 MegaLoc</text>
+        <circle cx="176" cy="490" r="5" fill="#9C3A32" stroke="#111111" stroke-width="1"/>
+        <text x="188" y="494" fill="#555555" font-size="10" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif">잇기 모델 v1 (MegaLoc + LoRA)</text>
+        <text x="960" y="494" fill="#555555" font-size="10" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="end">ETH3D 13개 장면, 사진 454장, 같은 장소 쌍 9,222개. 학습에 쓰지 않음. 행은 방향 차이 순</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
