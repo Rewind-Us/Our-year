@@ -290,10 +290,12 @@ def _queued_jobs(kinds: tuple[str, ...]):
         (Job.kind == SHOT_JOB_KIND, func.coalesce(last_started_at, heads.c.first_waiting_at)),
         else_=Job.created_at,
     )
+    # 잇기는 친구가 결과를 기다리고 대기 1시간을 넘기면 실패해서, 캡처가 아무리 쌓여도 먼저 가져가요(홍보 대비, 12/22).
+    linking_first = case((Job.kind == SHOT_JOB_KIND, 1), else_=0)
     return (
         queued.outerjoin(heads, and_(heads.c.job_id == Job.id, heads.c.position == 1))
         .where(or_(Job.kind != SHOT_JOB_KIND, heads.c.job_id.is_not(None)))
-        .order_by(turn, Job.created_at, Job.id)
+        .order_by(linking_first, turn, Job.created_at, Job.id)
     )
 
 

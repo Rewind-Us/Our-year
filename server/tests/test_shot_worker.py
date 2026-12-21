@@ -251,3 +251,14 @@ def test_failed_analysis_logs_error_type_and_place_without_message(
     assert "ValueError" in messages[0]
     assert "test_shot_worker.py" in messages[0] and "fail" in messages[0]
     assert "비밀" not in messages[0]
+
+
+def test_worker_takes_linking_before_older_captures(
+    client, full_room, wookyung, minji, worker_settings, storage, db_sessionmaker
+):
+    shot_ids = [upload_id(client, user, key=f"early-{i}") for i, user in enumerate((wookyung, minji, wookyung))]
+    linking_id = both_submit(client, full_room, wookyung, minji)[2]["job_id"]
+    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
+    assert client.get(f"/jobs/{linking_id}", headers=wookyung).json()["status"] == "succeeded"
+    assert all(capture(client, owner, shot_id)["status"] != "done"
+               for owner, shot_id in zip((wookyung, minji, wookyung), shot_ids))
