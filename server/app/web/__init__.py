@@ -3,6 +3,7 @@
     GET /terms     이용약관
     GET /privacy   개인정보 처리방침
     GET /support   고객 지원(App Store 지원 URL)
+    GET /og-image.png  카카오톡, 인스타 DM에 링크를 붙였을 때 뜨는 미리보기 그림(KAN-132)
 
 본문은 같은 폴더의 terms.html, privacy.html이에요. 문서를 고치면 앱 POLICY_VERSION과
 서버 CURRENT_POLICY_VERSION(app/me.py)을 같이 올릴지 정해요.
@@ -13,7 +14,7 @@ from html import escape
 from pathlib import Path
 
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 router = APIRouter(include_in_schema=False)
 
@@ -67,3 +68,9 @@ def privacy() -> HTMLResponse:
 @router.get("/support", response_class=HTMLResponse)
 def support() -> HTMLResponse:
     return page("고객 지원, 올해 우리는", _document("support"))
+
+
+@router.get("/og-image.png")
+def og_image() -> FileResponse:
+    # 앱 시작 화면 그림을 1200x630에 얹은 것이에요. 바꿀 때는 파일만 갈아 끼우면 돼요.
+    return FileResponse(_DIR / "og-image.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})

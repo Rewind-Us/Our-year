@@ -111,7 +111,7 @@ function Scene({ scene, onLoad }) {
             onLoad={() => onLoad(source)} onError={() => onLoad(source)} />
         ))}
       </View>
-      <Text style={styles.brand}>{scene.year}  rewind us</Text>
+      <Text style={styles.brand}>{scene.year}  올해 우리는</Text>
     </View>
   );
 }
