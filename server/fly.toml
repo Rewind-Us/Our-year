@@ -14,6 +14,10 @@ primary_region = "nrt"  # 도쿄. Supabase(도쿄)와 같은 도시라 DB 왕복
   LINKING_ENGINE = "fake"
   # 작업을 넣을 때 꺼져 있는 워커를 켜요(app/worker_wake.py). 토큰 FLY_API_TOKEN은 fly secrets로 넣어요.
   FLY_WORKER_APP = "our-year-worker"
+  # 홍보 기간 베타 동안 캡처는 한 사람당 최근 300장까지만 받아요(KAN-133, 12/22 대흠 결정).
+  # 분석 대기열과 Supabase 저장 공간을 줄이려고요. 앱은 최근 것부터 올리고, 301장째에서 서버 안내 문구를 보여 주고 멈춰요.
+  # 몰림이 끝나면 이 줄을 지워 기본값(2,000장)으로 되돌려요.
+  SHOT_UPLOAD_LIMIT = "300"
 
 [http_service]
   internal_port = 8000
