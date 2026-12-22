@@ -75,9 +75,9 @@ def test_fly_api_uses_https_and_hands_analysis_to_worker():
     assert api["build"]["dockerfile"] == "Dockerfile"
     http = api["http_service"]
     assert http["internal_port"] == 8000 and http["force_https"] is True
-    # 필요할 때만 켜기(12/8 결정): 요청이 없으면 멈추고 요청이 오면 켜져요.
-    assert http["auto_stop_machines"] == "stop" and http["auto_start_machines"] is True
-    assert http["min_machines_running"] == 0
+    # 홍보 기간(~1/11)에는 항상 켜 둬요(KAN-133, 12/22). 끝나면 "stop"과 0으로 되돌려요(12/8 결정).
+    assert http["auto_stop_machines"] == "off" and http["auto_start_machines"] is True
+    assert http["min_machines_running"] == 1
     assert http["checks"][0]["path"] == "/health"
 
     settings = Settings(_env_file=None, **{key.lower(): value for key, value in api["env"].items()})
