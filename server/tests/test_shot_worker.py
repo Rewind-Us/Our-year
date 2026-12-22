@@ -262,3 +262,61 @@ def test_worker_takes_linking_before_older_captures(
     assert client.get(f"/jobs/{linking_id}", headers=wookyung).json()["status"] == "succeeded"
     assert all(capture(client, owner, shot_id)["status"] != "done"
                for owner, shot_id in zip((wookyung, minji, wookyung), shot_ids))
+
+
+def big_png(width=1206, height=2622):
+    import io
+    import random
+
+    from PIL import Image
+
+    # 사진과 글자가 섞인 실제 캡처처럼 압축이 잘 안 되는 PNG예요(아이폰 캡처 원본은 장당 1~2.5MB).
+    rng = random.Random(0)
+    image = Image.new("RGB", (width, height), "white")
+    band = height // 4  # 사진이 들어간 부분만 잡음으로 채워요. 5MB 업로드 한도 안이에요.
+    image.paste(Image.frombytes("RGB", (width, band), rng.randbytes(width * band * 3)), (0, height // 3))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def test_finished_capture_is_kept_as_small_jpeg(
+    client, wookyung, worker_settings, storage, db_sessionmaker
+):
+    original = big_png()
+    shot_id = upload_id(client, wookyung, key="big", image=original)
+    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
+
+    assert capture(client, wookyung, shot_id)["status"] == "done"
+    (path, (data, content_type)), = storage.files.items()
+    assert path.endswith(".compact.jpg") and content_type == "image/jpeg"
+    assert len(data) < len(original) / 3
+    preview = client.get(f"/shots/{shot_id}/preview", headers=wookyung)
+    assert preview.status_code == 200 and preview.headers["content-type"] == "image/jpeg"
+    assert preview.content == data
+    thumb = client.get(f"/shots/{shot_id}/preview?width=360", headers=wookyung)
+    assert thumb.status_code == 200 and thumb.content[:2] == b"\xff\xd8"
+
+
+def test_failed_capture_keeps_original(client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch):
+    def fail(_capture):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(shot_analysis, "get_shot_analyzer", lambda _settings: fail)
+    original = big_png(300, 600)
+    shot_id = upload_id(client, wookyung, key="fails", image=original)
+    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
+    assert capture(client, wookyung, shot_id)["status"] == "failed"
+    (path, (data, content_type)), = storage.files.items()
+    assert not path.endswith(".compact.jpg") and data == original and content_type == "image/png"
+
+
+def test_compaction_can_be_turned_off(client, wookyung, storage, db_sessionmaker, monkeypatch, worker_settings):
+    monkeypatch.setenv("SHOT_STORED_MAX_EDGE", "0")
+    get_settings.cache_clear()
+    settings = get_settings()
+    original = big_png(300, 600)
+    upload_id(client, wookyung, key="keep", image=original)
+    assert worker.run_once(db_sessionmaker, settings, storage=storage)
+    (_path, (data, _type)), = storage.files.items()
+    assert data == original

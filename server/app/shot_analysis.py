@@ -20,6 +20,7 @@ from app.config import Settings
 from app.models import SHOT_JOB_KIND, Job, Shot, ShotActionType, utc_now
 from app.shot_categories import CATALOG
 from app.shot_model.files import ShotModelNotConfigured
+from app.image_resize import compact_jpeg
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,9 @@ MOCK_RESULTS = (
     ShotResult(None, None, None, None, 0.15),
     ShotResult("가상 지도", None, None, "other", 0.38),
 )
+
+
+COMPACT_SUFFIX = ".compact.jpg"
 
 
 def mock_analyzer(capture: ShotInput) -> ShotResult:
@@ -160,6 +164,7 @@ def run_shot_analysis(
         return
 
     result = None
+    compact_path = None
     error_code = "analysis_error"
     try:
         analyzer = get_shot_analyzer(settings)
@@ -170,6 +175,7 @@ def run_shot_analysis(
         if not 0 <= analyzed.p_skip <= 1 or analyzed.action_type not in (*get_args(ShotActionType), None):
             raise ShotAnalysisError("analysis_error")
         result = analyzed
+        compact_path = _store_compact(storage, row.storage_path, data, settings)
     except ShotAnalysisError as exc:
         error_code = exc.code
     except (StorageError, HTTPException):
@@ -179,12 +185,12 @@ def run_shot_analysis(
         # 원인을 찾을 수 있게 예외 종류와 일어난 위치(파일:줄 함수)만 기록해요.
         logger.warning("캡처 분석 작업 %s 실패: %s at %s", job_id, type(exc).__name__, error_location(exc))
 
+    replaced = None
     with make_session() as session:
         job = session.get(Job, job_id, with_for_update=True)
-        if job is None or job.status != "processing":
-            return
-        shot = session.get(Shot, job.shot_id, with_for_update=True)
-        if shot is None:
+        shot = session.get(Shot, job.shot_id, with_for_update=True) if job is not None else None
+        if job is None or job.status != "processing" or shot is None:
+            _delete_quietly(storage, compact_path)
             return
         now = utc_now()
         if job_expired(job, now, settings.analysis_timeout_seconds, settings.analysis_queue_timeout_seconds):
@@ -206,7 +212,37 @@ def run_shot_analysis(
             job.status = "succeeded"
             job.progress_done = 1
             job.finished_at = now
+            if compact_path is not None and shot.storage_path == row.storage_path:
+                replaced, shot.storage_path, shot.content_type = shot.storage_path, compact_path, "image/jpeg"
+                compact_path = None
         session.commit()
+    # 줄인 그림으로 바꿨으면 원본을, 못 바꿨으면(시간 초과, 실패) 줄인 그림을 지워요.
+    _delete_quietly(storage, replaced or compact_path)
+
+
+def _store_compact(storage: PhotoStorage, path: str, data: bytes, settings: Settings) -> str | None:
+    """분석이 끝난 캡처를 보관용 JPEG로 줄여 옆 경로에 올려요(KAN-134). 못 하면 None이고 원본을 그대로 둬요."""
+    if path.endswith(COMPACT_SUFFIX):
+        return None
+    compact = compact_jpeg(data, settings.shot_stored_max_edge, settings.shot_stored_quality)
+    if compact is None:
+        return None
+    compact_path = f"{path}{COMPACT_SUFFIX}"
+    try:
+        storage.upload(compact_path, compact, "image/jpeg")
+    except StorageError:
+        logger.info("줄인 캡처를 올리지 못해 원본을 그대로 둬요.")
+        return None
+    return compact_path
+
+
+def _delete_quietly(storage: PhotoStorage | None, path: str | None) -> None:
+    if storage is None or path is None:
+        return
+    try:
+        storage.delete(path)
+    except StorageError:
+        logger.info("캡처 파일 하나를 지우지 못했어요. 저장소에 남아요.")
 
 
 def run_inline(
