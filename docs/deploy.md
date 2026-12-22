@@ -173,9 +173,21 @@ from jobs;
 | `APPLE_PRIVATE_KEY` | Apple 로그인 시 | 그 키 `.p8` 파일 내용 | 줄바꿈은 `\n`으로 |
 | `FLY_WORKER_APP` | API, 필요할 때만 켜기 | `fly.toml`에 적혀 있음(`our-year-worker`) | 꺼진 워커를 켤 앱 |
 | `FLY_API_TOKEN` | API, 필요할 때만 켜기 | `fly tokens create deploy -a our-year-worker` | 꺼진 워커 켜기. **secret으로만** |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | 선택(KAN-135) | Cloudflare > R2 > API 토큰(객체 읽기 및 쓰기, 버킷 하나) | 넷 다 있으면 사진을 R2에 저장. **secret으로만** |
 | `WORKER_IDLE_EXIT_SECONDS` | 워커 | `fly.worker.toml`에 적혀 있음(300) | 줄이 비면 끝나기, 0이면 항상 켜짐 |
 
 워커(`fly.worker.toml`)에는 `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`(사진 받기)를 API와 같은 값으로 넣어요. 분석 끝남 푸시도 워커가 보내요. `FLY_API_TOKEN`은 API에만 넣어요.
+
+### 사진 저장을 Cloudflare R2로 옮기기 (KAN-135)
+
+Supabase 무료 플랜은 저장 공간 1GB, 전송량 5GB라 금방 차요. R2는 10GB까지, 전송량은 늘 무료예요(12/22 대흠 결정, 0원 운영).
+
+1. Cloudflare 가입 → R2 시작(카드 등록, 10GB까지 0원) → 버킷 `our-year-photos`(위치 아시아 태평양), 공개하지 않음.
+2. R2 > API 토큰 관리 > 토큰 만들기: 「객체 읽기 및 쓰기」, 버킷 `our-year-photos`만. 키는 맥미니 `~/our-year-deploy-secrets/r2.env`에만 둬요.
+3. API와 워커 **둘 다**에 같은 네 값을 넣어요: `fly secrets set -c fly.toml R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=our-year-photos`, 같은 명령을 `-c fly.worker.toml`로 한 번 더.
+4. 그 뒤 새 사진과 캡처는 R2에 올라가고, R2에 없는 옛 파일은 Supabase에서 읽어요. 지울 때는 둘 다에서 지워요.
+5. 옛 파일 옮기기: `fly ssh console -a our-year-api -C "python -m scripts.copy_storage_to_r2"`(복사만, 여러 번 돌려도 됨). 결과에 실패가 0이면 `--delete`를 붙여 한 번 더 돌려 Supabase에서 지워요.
+6. 되돌리려면 네 값을 `fly secrets unset`해요. 단, 그동안 R2에만 올라간 파일은 Supabase로 다시 옮겨야 보여요.
 
 `.p8` 파일은 저장소에 올리지 않아요(`.gitignore`에 `*.p8`).
 
