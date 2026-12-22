@@ -4,17 +4,22 @@
 
 ## 전체 구조
 
-![올해 우리는 Full stack 구조](../figures/fullstack-architecture.svg)
+![올해 우리는 시스템 아키텍처](../figures/system-architecture.png)
 
-그림을 읽는 순서예요. 그림의 원본은 [fullstack-architecture.html](../figures/fullstack-architecture.html)이고, 고친 뒤 SVG로 다시 내보내요.
+그림의 번호 순서예요. 그림의 원본은 [system-architecture.svg](../figures/system-architecture.svg)이고, 고친 뒤 2배 크기(2880x1900) PNG로 다시 내보내요. 글꼴은 Pretendard예요.
 
 1. **로그인**: 앱이 Supabase Auth에 직접 로그인하고, 받은 JWT를 모든 API 요청에 붙여요. API 서버는 Supabase의 JWKS 공개 키로 토큰을 검증해요.
-2. **요청**: 앱의 요청(사진 업로드, 제출, 공개 승인, 확인)은 모두 API 서버로 가요. API 서버는 사진을 Storage 비공개 버킷에, 상태를 PostgreSQL에 저장해요.
-3. **분석**: 두 사람이 모두 제출하면 API 서버가 `jobs`에 작업을 넣고 Fly Machines API로 워커를 깨워요. 워커는 `SKIP LOCKED`로 작업을 가져가 Storage에서 사진을 읽고, 잇기나 캡처 모델을 돌린 결과를 DB에 써요.
-4. **알림**: API 서버와 워커가 Expo 푸시로 알림을 보내고, Expo가 APNs를 거쳐 iPhone에 전달해요.
-5. **웹**: 앱이 없는 친구는 API 서버가 직접 내려주는 초대 페이지(`/i`)와 공유 링크 페이지(`/s`)를 브라우저로 열어요.
-6. **모델**: 워커 이미지를 만들 때 Hugging Face에서 고정 커밋의 가중치를 받아 넣어요. 실행 중에는 내려받지 않아요.
-7. **기기 안**: 이어북 추천(EfficientDet-Lite0, NIMA)과 영상 만들기는 iPhone 안에서 끝나서 서버 그림에 화살표가 없어요.
+2. **요청**: 앱의 요청(사진 업로드, 제출, 공개 승인, 확인)은 모두 API 서버로 가요. 앱이 없는 친구는 API 서버가 직접 내려주는 초대 페이지(`/i`)와 공유 링크 페이지(`/s`)를 브라우저로 열어요.
+3. **저장**: API 서버는 사진을 Storage 비공개 버킷에, 상태를 PostgreSQL에 저장해요. 두 사람이 모두 제출하거나 캡처가 올라오면 `jobs`에 작업을 넣어요.
+4. **깨우기**: 작업을 넣은 뒤 API 서버가 Fly Machines API로 꺼져 있는 워커를 켜요.
+5. **작업 받기**: 워커는 `SKIP LOCKED`로 작업을 가져가 Storage에서 사진을 읽고, 분석 결과를 DB에 써요.
+6. **분석**: 작업 종류에 따라 잇기 모델이나 캡처 모델을 돌려요. 잇기 작업을 캡처보다 먼저 처리해요.
+7. **알림**: API 서버와 워커가 Expo 푸시로 알림을 보내고, Expo가 APNs를 거쳐 iPhone에 전달해요.
+
+번호가 없는 부분이에요.
+
+- **모델 가중치**(점선): 워커 이미지를 만들 때 Hugging Face에서 고정 커밋의 가중치를 받아 넣어요. 실행 중에는 내려받지 않아요.
+- **이어북**: 추천(EfficientDet-Lite0, NIMA)과 영상 만들기는 iPhone 안에서 끝나서 서버로 가는 화살표가 없어요.
 
 | 구성 | 역할 | 실행 환경 |
 | --- | --- | --- |
