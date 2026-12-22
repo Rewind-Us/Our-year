@@ -13,7 +13,7 @@ import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
 import YearbookGallery from '../components/YearbookGallery';
 import YearbookSuggestions from '../components/YearbookSuggestions';
-import { DEMO_MODE, YEARBOOK_TIMING } from '../config';
+import { DEMO_MODE, TARGET_YEAR, YEARBOOK_TIMING } from '../config';
 import { seedYearbookTestBook, YEARBOOK_TEST_IMAGES, YEARBOOK_TEST_ROOM, YEARBOOK_TEST_SCENARIOS, yearbookTestRoom } from '../dev/yearbookTestRoom';
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { cameraPhotos, withoutScreenshots } from '../photos/screenshotFilter';
@@ -65,7 +65,7 @@ export default function YearbookScreen({ navigation, route }) {
     });
     return result?.candidates ?? [];
   }, [loadScorer, loadPersonDetector]);
-  const year = new Date().getFullYear();
+  const year = TARGET_YEAR;
   const fixture = useMemo(() => testRoomOpen ? yearbookTestRoom(year, YEARBOOK_TEST_IMAGES, { scenario, revokedMonth })
     : null, [testRoomOpen, year, scenario, revokedMonth]);
   const data = fixture?.data ?? linking.data;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FormMessage } from '../components/FieldGroup';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Button from '../components/Button';
 import Check from '../components/Check';
 import PhotoBox from '../components/PhotoBox';
@@ -55,7 +56,12 @@ export default function ApproveScreen({ navigation, route }) {
   return (
     <Screen
       onBack={navigation.canGoBack() ? navigation.goBack : undefined}
-      headerRight={<Button label="모두 공개" variant="outline" onPress={allOn} style={styles.allOn} />}
+      headerRight={
+        <>
+          <Button label="모두 공개" variant="outline" onPress={allOn} style={styles.allOn} />
+          {manage ? null : <AlbumOptionsButton roomId={roomId} canManage={false} />}
+        </>
+      }
       eyebrow={`후보 ${photos.length}장 중 ${shown}장 공개`}
       title={`${friendName}에게 보여 줄\n사진을 골라요`}
       description="같이 보낸 순간 후보에 들어간 내 사진이에요. 공개한 사진만 친구에게 보여요."

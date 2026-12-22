@@ -60,11 +60,22 @@ class Settings(BaseSettings):
     person_mask_max_bytes: int = Field(default=1024 * 1024, ge=1024)
     # 사진을 넣는 Supabase Storage 버킷 이름. 비공개(private) 버킷이어야 해요(migrations/0003).
     photo_bucket: str = "photos"
+    # Cloudflare R2(KAN-135). 넷이 모두 있으면 새 사진과 캡처는 R2에 올리고, R2에 없는 옛 파일은 Supabase에서 읽어요.
+    # 무료 10GB, 전송량 무료라 Supabase 무료 플랜(1GB, 전송 5GB) 대신 써요. 키는 fly secrets로만 넣어요.
+    r2_account_id: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: SecretStr | None = None
+    r2_bucket: str | None = None
 
     # OCR에서 작은 글자가 뭉개지지 않도록 캡처는 사진보다 큰 해상도로 보관해요. 0이면 줄이지 않아요.
     shot_max_edge: int = Field(default=3000, ge=0, le=10000)  # 아이폰 캡처(세로 최대 2868px)는 줄이지 않아요(KAN-120).
     # 한 사용자가 보관할 수 있는 캡처 수. 같은 캡처를 다시 보내는 요청은 세지 않아요.
     shot_upload_limit: int = Field(default=2000, ge=1)
+    # 분석이 끝난 캡처는 긴 변을 이 크기(px)의 JPEG로 줄여 원본 대신 보관해요(KAN-134). 0이면 원본을 그대로 둬요.
+    # 아이폰 캡처 PNG 원본(장당 1~2.5MB)이 Supabase 무료 저장 공간 1GB와 전송량 5GB를 금방 써서요.
+    # 화면에서 읽기에는 충분하지만, 나중에 새 모델로 다시 분석하면 이 줄인 그림으로 해요.
+    shot_stored_max_edge: int = Field(default=1600, ge=0, le=10000)
+    shot_stored_quality: int = Field(default=75, ge=30, le=95)
     # 캡처 분석 방법(KAN-60).
     #   mock:  이미지 바이트로 고르는 가상 결과. 모델 없이 돌아요.
     #   model: 캡처 모델(SHOT_MODEL_VERSION). 분석 워커에서 써요. requirements-model.txt와 SHOT_MODEL_DIR이 필요해요.

@@ -10,6 +10,7 @@ import PhotoBox from '../components/PhotoBox';
 import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import Snow from '../components/Snow';
+import { TARGET_YEAR } from '../config';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color, font, space } from '../theme';
@@ -25,7 +26,7 @@ export default function RecapScreen({ navigation, route }) {
   // 친구가 앨범을 나갔으면 친구 사진 자리에 그 사실을 적어요(12/10 결정).
   const friendLabel = room?.partner_left ? '친구가 나갔어요' : `${friendName}의 사진`;
   const moments = data ? recapItems(data, now) : [];
-  const year = new Date().getFullYear();
+  const year = TARGET_YEAR;
   // 첫 카드가 어느 폭의 화면에서든 가운데에 오도록 좌우 여백을 계산해요.
   const { width } = useWindowDimensions();
   const side = Math.max((width - CARD) / 2, space.md);

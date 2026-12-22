@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { submitPhotoIds } from '../api/linking';
 import { FormMessage } from '../components/FieldGroup';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Button from '../components/Button';
 import Check from '../components/Check';
 import SketchBorder from '../components/SketchBorder';
@@ -269,12 +270,15 @@ export default function SelectScreen({ navigation, route }) {
     <Screen
       onClose={close}
       headerRight={
-        limit !== null && count > 0 ? (
-          <View style={[styles.countChip, over && styles.countChipOver]} accessibilityLabel={`${limit}장 중 ${count}장 선택`}>
-            <SketchBorder corner={15} />
-            <Text style={[styles.countText, over && styles.countTextOver]}>{count} / {limit}</Text>
-          </View>
-        ) : null
+        <>
+          {limit !== null && count > 0 ? (
+            <View style={[styles.countChip, over && styles.countChipOver]} accessibilityLabel={`${limit}장 중 ${count}장 선택`}>
+              <SketchBorder corner={15} />
+              <Text style={[styles.countText, over && styles.countTextOver]}>{count} / {limit}</Text>
+            </View>
+          ) : null}
+          {busy ? null : <AlbumOptionsButton roomId={roomId} canManage={false} />}
+        </>
       }
       title="사진 고르기"
       titleStyle={styles.title}

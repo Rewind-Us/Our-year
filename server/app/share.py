@@ -302,10 +302,18 @@ def _active_link(session: Session, token: str) -> ShareLink | None:
     return link
 
 
+def _one_each(photos: list[Photo]) -> list[Photo]:
+    """사람마다 첫 사진 한 장. 앱의 공개 승인 화면과 회고 카드가 보여 주는 사진과 같아요(KAN-134)."""
+    first: dict[str, Photo] = {}
+    for photo in photos:
+        first.setdefault(photo.user_id, photo)
+    return list(first.values())
+
+
 def _recap_photos(session: Session, room: Room) -> list[tuple[str, list[Photo]]]:
-    """(날짜, 사진들) 목록. 두 사람이 모두 「맞아요」한 카드만이에요."""
+    """(날짜, 사진들) 목록. 두 사람이 모두 「맞아요」한 카드만이고, 사진은 사람마다 한 장이에요."""
     return [
-        (state.candidate.event_date.isoformat(), state.photos)
+        (state.candidate.event_date.isoformat(), _one_each(state.photos))
         for state in _load_states(session, room)
         if state.status()[0] == "confirmed" and state.photos
     ]
@@ -335,7 +343,7 @@ def share_page(token: str, request: Request, session: SessionDep) -> HTMLRespons
     photo_url = lambda photo: f"{base}/s/{token}/photos/{photo.id}"  # noqa: E731
     cards = "".join(
         f'<section class="card"><p class="date">{_date_label(day)}</p><div class="pair">'
-        + "".join(f'<img src="{photo_url(p)}" alt="" loading="lazy">' for p in photos[:2])
+        + "".join(f'<img src="{photo_url(p)}" alt="" loading="lazy">' for p in photos)
         + "</div></section>"
         for day, photos in moments
     )

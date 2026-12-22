@@ -3,6 +3,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { getRoom } from '../api/endpoints';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
@@ -92,6 +93,7 @@ export default function RoomScreen({ navigation, route }) {
   return (
     <Screen
       onBack={back}
+      headerRight={<AlbumOptionsButton roomId={roomId} canManage={false} alone={!joined} />}
       eyebrow={joined ? '둘 다 모였어요' : '방을 만들었어요.'}
       title={joined ? `${friend.nickname || '친구'}님이\n들어왔어요` : '친구를\n기다리고 있어요'}
       footer={
