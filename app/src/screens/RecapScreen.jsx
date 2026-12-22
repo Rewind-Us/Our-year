@@ -10,9 +10,9 @@ import PhotoBox from '../components/PhotoBox';
 import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import Snow from '../components/Snow';
+import { TARGET_YEAR } from '../config';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
-import { TARGET_YEAR } from '../config';
 import { color, font, space } from '../theme';
 
 // 07 회고 카드
