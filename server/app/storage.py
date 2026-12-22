@@ -1,4 +1,4 @@
-"""사진 파일 저장(Supabase Storage).
+"""사진 파일 저장(Supabase Storage, R2 설정이 있으면 Cloudflare R2 — app/r2_storage.py, KAN-135).
 
 DB에는 사진 정보(누가, 어느 방, 촬영 시각, 파일 위치)만 넣고 파일 자체는 Storage 버킷에 넣어요.
 버킷은 비공개(private)라서 앱이 Storage 주소로 직접 사진을 볼 수 없어요. 공개 승인 전 친구 사진이
@@ -25,6 +25,10 @@ DELETE_BATCH_SIZE = 1000
 
 class StorageError(Exception):
     """Storage에 연결하지 못했거나 저장이 실패했을 때 내는 오류. 503으로 바뀌어요."""
+
+
+class StorageNotFound(StorageError):
+    """파일이 없을 때. R2로 옮기는 동안 옛 Supabase Storage에서 다시 찾는 데 써요(KAN-135)."""
 
 
 class PhotoStorage(Protocol):
@@ -63,6 +67,8 @@ class SupabasePhotoStorage:
             response = httpx.get(f"{self.base_url}/{self.bucket}/{path}", headers=self.headers, timeout=self.timeout)
         except httpx.HTTPError as exc:
             raise StorageError("사진 저장소에 연결하지 못했어요.") from exc
+        if response.status_code in (400, 404):  # Supabase는 없는 파일에 400이나 404를 줘요.
+            raise StorageNotFound("없는 파일이에요.")
         if response.status_code >= 300:
             raise StorageError(f"사진을 읽지 못했어요(Storage {response.status_code}).")
         return response.content
@@ -121,7 +127,7 @@ class MemoryPhotoStorage:
 
     def download(self, path: str) -> bytes:
         if path not in self.files:
-            raise StorageError("없는 파일이에요.")
+            raise StorageNotFound("없는 파일이에요.")
         return self.files[path][0]
 
 
@@ -141,4 +147,28 @@ def get_photo_storage(settings: Annotated[Settings, Depends(get_settings)]) -> P
                 "message": "SUPABASE_URL이나 SUPABASE_SERVICE_ROLE_KEY가 비어 있어 사진을 저장할 수 없어요.",
             },
         )
-    return _cached_storage(settings.supabase_url, key, settings.photo_bucket)
+    supabase = _cached_storage(settings.supabase_url, key, settings.photo_bucket)
+    r2 = _cached_r2(settings)
+    return supabase if r2 is None else _cached_fallback(r2, supabase)
+
+
+def _cached_r2(settings: Settings):
+    """R2 설정 넷이 모두 있으면 R2 저장소를 돌려줘요(KAN-135). 하나라도 비면 None이라 Supabase만 써요."""
+    secret = settings.r2_secret_access_key.get_secret_value() if settings.r2_secret_access_key else ""
+    if not (settings.r2_account_id and settings.r2_access_key_id and secret and settings.r2_bucket):
+        return None
+    return _r2(settings.r2_account_id, settings.r2_access_key_id, secret, settings.r2_bucket)
+
+
+@lru_cache
+def _r2(account_id: str, access_key_id: str, secret: str, bucket: str):
+    from app.r2_storage import R2PhotoStorage
+
+    return R2PhotoStorage(account_id, access_key_id, secret, bucket)
+
+
+@lru_cache
+def _cached_fallback(r2, supabase):
+    from app.r2_storage import FallbackPhotoStorage
+
+    return FallbackPhotoStorage(r2, supabase)
