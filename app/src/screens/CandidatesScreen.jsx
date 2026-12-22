@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FormMessage } from '../components/FieldGroup';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
@@ -33,6 +34,7 @@ export default function CandidatesScreen({ navigation, route }) {
     return (
       <Screen
         onBack={navigation.goBack}
+        headerRight={<AlbumOptionsButton roomId={roomId} />}
         title={empty ? '남은 후보가 없어요' : '친구의 공개 승인을 기다려요'}
         description={empty ? undefined : '두 사람 모두 공개한 후보가 생기면 여기서 보여 드려요.'}
         footer={empty ? <Button label="사진 다시 고르기" onPress={() => navigation.replace('Empty', { roomId })} /> : null}
@@ -124,9 +126,12 @@ export default function CandidatesScreen({ navigation, route }) {
     <Screen
       onBack={navigation.goBack}
       headerRight={
-        <View style={styles.counter} accessibilityLabel={`후보 ${list.length}개 중 ${i + 1}번째`}>
-          <Text style={styles.counterText}>{i + 1} / {list.length}</Text>
-        </View>
+        <>
+          <View style={styles.counter} accessibilityLabel={`후보 ${list.length}개 중 ${i + 1}번째`}>
+            <Text style={styles.counterText}>{i + 1} / {list.length}</Text>
+          </View>
+          <AlbumOptionsButton roomId={roomId} />
+        </>
       }
       top={
         months.length > 1 ? (

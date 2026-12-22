@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useEffect } from 'react';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
@@ -30,6 +31,7 @@ export default function WaitConfirmScreen({ navigation, route }) {
   return (
     <Screen
       onBack={navigation.goBack}
+      headerRight={<AlbumOptionsButton roomId={roomId} />}
       eyebrow={done ? '둘 다 확인했어요' : '내 확인은 끝났어요'}
       title={done ? `같이 보낸 순간\n${count}개가 남았어요` : `${friendName}님이\n확인하고 있어요`}
       description="둘 다 “맞아요”를 누른 순간만 회고에 담겨요."

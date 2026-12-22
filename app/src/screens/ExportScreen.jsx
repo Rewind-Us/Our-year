@@ -12,7 +12,7 @@ import PhotoBox from '../components/PhotoBox';
 import SketchBorder from '../components/SketchBorder';
 import { formatWhen, friendPhoto, myPhoto, recapItems } from '../rooms/linkingView';
 import { createShareLink, getShareLink, revokeShareLink } from '../api/endpoints';
-import { DEMO_MODE } from '../config';
+import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { canShareToStory, shareToStory, STORY_SIZE } from '../share/instagramStory';
 import { shareLinkError, shareLinkNotice, shareLinkResult } from '../share/shareLinkView';
 import { useLinking } from '../rooms/useLinking';
@@ -51,7 +51,7 @@ export default function ExportScreen({ navigation, route }) {
     getShareLink(roomId).then((state) => active && setLink(state.link)).catch(() => {});
     return () => { active = false; };
   }, [roomId]);
-  const year = new Date().getFullYear();
+  const year = TARGET_YEAR;
   const video = useYearbookVideo({ pages: videoPages, year, title: videoTitle || `${myName}의 올해` });
 
   const moments = data ? recapItems(data, now) : [];

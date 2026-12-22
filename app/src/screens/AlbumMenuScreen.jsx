@@ -10,7 +10,7 @@ import { removeRoom } from '../rooms/roomStore';
 import { color, space } from '../theme';
 import { showNotice } from '../utils/notice';
 
-// 08.6 앨범 옵션 (앨범 상세에서 ··· 눌렀을 때)
+// 08.6 앨범 옵션 (앨범 상세나 회고가 나오기 전 진행 화면에서 ··· 눌렀을 때, KAN-134)
 // 앨범에서 나가면 서버(POST /rooms/{id}/leave)가 내 사진만 지우고, 앨범은 친구에게 남아요(12/10 대흠 결정).
 // 친구에게는 "친구가 앨범을 나갔어요" 알림이 가요. 마지막 사람이 나가면 앨범이 통째로 지워져요.
 // 내 쪽에서는 나가기와 삭제가 같은 일이어서 「앨범에서 나가기」 하나만 둬요.
@@ -18,7 +18,7 @@ import { showNotice } from '../utils/notice';
 const REPORT_EMAIL = 'rewindus.team@gmail.com';
 
 export default function AlbumMenuScreen({ navigation, route }) {
-  const { roomId } = route.params;
+  const { roomId, canManage = true, alone = false } = route.params;
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(false);
@@ -64,8 +64,8 @@ export default function AlbumMenuScreen({ navigation, route }) {
       <Pressable accessibilityRole="button" accessibilityLabel="옵션 닫기" onPress={navigation.goBack} style={styles.backdrop} />
       <SafeAreaView edges={['bottom']} style={styles.wrap}>
         <View accessibilityRole="menu" style={styles.menu}>
-          {item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true }))}
-          {item('친구 신고하기', () => setReport(true))}
+          {canManage ? item('친구에게 공개한 사진 관리', () => navigation.replace('Approve', { roomId, manage: true })) : null}
+          {alone ? null : item('친구 신고하기', () => setReport(true))}
           {item('앨범에서 나가기', () => setConfirm(true), { line: false, strong: true })}
         </View>
         <Pressable accessibilityRole="button" onPress={navigation.goBack} style={styles.cancel}>
@@ -75,7 +75,7 @@ export default function AlbumMenuScreen({ navigation, route }) {
       <ConfirmDialog
         visible={confirm}
         title="앨범에서 나갈까요?"
-        body={'나가면 내가 올린 사진이 지워지고, 이 앨범을 더는 볼 수 없어요. 앨범은 친구에게 남고, 친구에게 나갔다는 알림이 가요. 되돌릴 수 없어요.'}
+        body={alone ? '아직 친구가 들어오지 않아서, 나가면 이 앨범과 초대 코드가 지워져요. 되돌릴 수 없어요.' : '나가면 내가 올린 사진이 지워지고, 이 앨범을 더는 볼 수 없어요. 앨범은 친구에게 남고, 친구에게 나갔다는 알림이 가요. 되돌릴 수 없어요.'}
         okLabel={busy ? '나가는 중' : '나가기'}
         danger
         onOk={leave}
