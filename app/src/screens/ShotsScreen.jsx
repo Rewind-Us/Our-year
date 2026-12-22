@@ -16,15 +16,16 @@ import Icon from '../components/Icon';
 import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
-import { DEMO_MODE } from '../config';
+import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { CAN_READ_SCREENSHOTS, countScreenshots } from '../photos/screenshots';
 import { startShotUpload, useShotUpload } from '../shots/shotUpload';
-import { HIDDEN_SHOTS_ROUTE, categoryOfShot } from '../shots/shotView';
+import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
 
-const year = new Date().getFullYear();
+// 기기 시계가 다음 해로 넘어가도 회고하는 해의 캡처를 봐요(KAN-134).
+const year = TARGET_YEAR;
 
 function useScreenshotCount() {
   const [total, setTotal] = useState(null);
@@ -110,6 +111,17 @@ function Heading({ total, onReview }) {
   );
 }
 
+// 숨긴 캡처가 많으면 관심사가 비어 보여서, 왜 숨겼고 어디서 되돌리는지 알려 줘요(KAN-134).
+function HiddenShots({ hidden, visible, navigation }) {
+  if (!hidden) return null;
+  return (
+    <View style={styles.hidden}>
+      <Text style={styles.hiddenNote}>{hiddenShotsNote(visible)}</Text>
+      <Button label={`숨긴 캡처 ${hidden}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hidden })} />
+    </View>
+  );
+}
+
 function BucketCard({ count, navigation }) {
   return (
     <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Bucket')} style={styles.bucket}>
@@ -154,9 +166,7 @@ function RealShots({ navigation }) {
         {data?.visibleCount ? (
           <Button label="전체 캡처 보기" variant="text" onPress={() => navigation.navigate('ShotCategory')} />
         ) : null}
-        {data?.hiddenCount ? (
-          <Button label={`숨긴 캡처 ${data.hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: data.hiddenCount })} />
-        ) : null}
+        <HiddenShots hidden={data?.hiddenCount} visible={data?.visibleCount} navigation={navigation} />
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
           <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
@@ -170,8 +180,8 @@ function RealShots({ navigation }) {
       <TabBar navigation={navigation} current="Shots" />
       <ConfirmDialog
         visible={confirming}
-        title="올해 캡처를 분석할까요?"
-        body="사진첩의 올해 스크린샷을 서버에 올려 관심사로 묶어요."
+        title={`${year}년 캡처를 분석할까요?`}
+        body={`사진첩의 ${year}년 스크린샷을 서버에 올려 관심사로 묶어요. 버킷리스트와 관련 없어 보이는 캡처는 숨겨 둬요.`}
         okLabel="동의하고 올리기"
         onOk={startUpload}
         onCancel={() => setConfirming(false)}
@@ -199,9 +209,7 @@ function DemoShots({ navigation }) {
       <Snow />
       <ScrollView contentContainerStyle={styles.content}>
         <Heading total={total ?? SAMPLE_TOTAL} onReview={() => navigation.navigate('ShotDetail')} />
-        {hiddenCount ? (
-          <Button label={`숨긴 캡처 ${hiddenCount}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hiddenCount })} />
-        ) : null}
+        <HiddenShots hidden={hiddenCount} visible={SHOTS.filter((s) => !s.hidden).length} navigation={navigation} />
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
           <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
@@ -233,6 +241,8 @@ const styles = StyleSheet.create({
   reviewText: { fontSize: 14, fontWeight: '700', color: color.text },
   upload: { marginTop: 16, gap: 6 },
   heroLabel: { fontSize: 14, color: color.subtle },
+  hidden: { marginTop: 16 },
+  hiddenNote: { fontSize: 14, lineHeight: 20, color: color.subtle, textAlign: 'center' },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 26, marginBottom: 12 },
   section: { fontSize: 20, fontWeight: '800', color: color.text },
   sectionNote: { fontSize: 13, color: color.muted },

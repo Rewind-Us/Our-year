@@ -1,5 +1,6 @@
 """회고 공유 링크 테스트(KAN-78). 등장인물과 준비물은 conftest.py, recap_room은 test_closing.py에 있어요."""
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -7,7 +8,7 @@ from sqlalchemy import select
 
 from app import share
 from app.models import ShareLink, ShareLinkConsent
-from tests.test_candidates import analyzed, candidates
+from tests.test_candidates import analyzed, candidates, confirm, share_all
 from tests.test_closing import MINJI_PHONE, WOOKYUNG_PHONE, recap_room, register_phone  # noqa: F401
 
 
@@ -50,6 +51,33 @@ def test_link_opens_only_after_both_agree(client, recap_room, wookyung, minji): 
     assert "noindex" in page.text
     assert page.headers["cache-control"] == "private, no-store"
     assert 'property="og:image"' in page.text
+
+
+def test_page_shows_one_photo_each(client, full_room, wookyung, minji, storage):
+    """한 순간에 내 사진이 여러 장이어도 사람마다 공개 승인 화면에 보인 첫 장만 열려요(KAN-134)."""
+    mine, theirs = analyzed(
+        client,
+        full_room,
+        wookyung,
+        minji,
+        mine=["2026-12-14T12:00:00+09:00", "2026-12-14T12:02:00+09:00"],
+        theirs=["2026-12-14T12:05:00+09:00"],
+    )
+    share_all(client, wookyung, full_room)
+    share_all(client, minji, full_room)
+    [item] = candidates(client, wookyung, full_room)["items"]
+    shown = item["viewer_owned_photos"][0]["photo_id"]  # 앱의 공개 승인 화면이 보여 주는 사진
+    assert [p["photo_id"] for p in item["viewer_owned_photos"]] == mine
+    for headers in (wookyung, minji):
+        assert confirm(client, headers, full_room, item["candidate_id"], "same_moment").status_code == 200
+    token = token_of(create(client, wookyung, full_room).json())
+    create(client, minji, full_room)
+
+    page = client.get(f"/s/{token}")
+
+    assert re.findall(r'<img src="[^"]*/photos/([^"]+)"', page.text) == [shown, theirs[0]]
+    assert client.get(f"/s/{token}/photos/{theirs[0]}").status_code == 200
+    assert client.get(f"/s/{token}/photos/{mine[1]}").status_code == 404
 
 
 def test_same_room_gets_same_link_and_second_post_consents(client, recap_room, wookyung, minji):  # noqa: F811

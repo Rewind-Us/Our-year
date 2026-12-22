@@ -1,12 +1,14 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import Header from '../components/Header';
 import PhotoBox from '../components/PhotoBox';
 import SketchCard from '../components/SketchCard';
 import Snow from '../components/Snow';
+import { TARGET_YEAR } from '../config';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
@@ -17,7 +19,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { room, data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const moments = data ? recapItems(data, now) : [];
-  const year = new Date().getFullYear();
+  const year = TARGET_YEAR;
   const names = room ? room.members.map((m) => m.nickname).filter(Boolean) : [myName, friendName];
   // 친구가 앨범을 나갔으면 내 사진만 남아요(12/10 결정). 친구 사진 자리에 그 사실을 적어요.
   const gone = Boolean(room?.partner_left);
@@ -33,13 +35,6 @@ export default function AlbumDetailScreen({ navigation, route }) {
       <Path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
     </Svg>
   );
-  const more = (
-    <Svg width={20} height={20} viewBox="0 0 24 24" fill={color.text}>
-      <Circle cx={5} cy={12} r={1.8} />
-      <Circle cx={12} cy={12} r={1.8} />
-      <Circle cx={19} cy={12} r={1.8} />
-    </Svg>
-  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -49,7 +44,7 @@ export default function AlbumDetailScreen({ navigation, route }) {
         right={
           <View style={styles.actions}>
             {iconButton('앨범 공유', shareIcon, () => navigation.navigate('Export', { roomId, from: 'album' }))}
-            {iconButton('앨범 옵션', more, () => navigation.navigate('AlbumMenu', { roomId }))}
+            <AlbumOptionsButton roomId={roomId} style={styles.icon} />
           </View>
         }
       />

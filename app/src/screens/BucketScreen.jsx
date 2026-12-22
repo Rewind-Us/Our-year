@@ -12,7 +12,7 @@ import Icon from '../components/Icon';
 import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
 import SketchCard, { SketchLine } from '../components/SketchCard';
-import { DEMO_MODE } from '../config';
+import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { bucketItemMeta, friendSummaryText } from '../shots/bucketView';
 import { bucketItems, FRIENDS, getBucket, oursSummary, toggleDone, toName, withRang } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
@@ -100,7 +100,7 @@ async function loadBucket(options) {
 }
 
 function RealBucket({ navigation }) {
-  const year = new Date().getFullYear() + 1;
+  const year = TARGET_YEAR + 1;
   const { data, error, reload, applyUpdate } = useShotQuery(loadBucket, false);
   const [message, setMessage] = useState('');
 
@@ -143,7 +143,7 @@ function RealBucket({ navigation }) {
 // 친구 목록과 친구가 저장한 것은 예시예요(shots/shotsMock.js).
 function DemoBucket({ navigation }) {
   const [state, setState] = useState(null);
-  const year = new Date().getFullYear() + 1;
+  const year = TARGET_YEAR + 1;
 
   useFocusEffect(
     useCallback(() => {

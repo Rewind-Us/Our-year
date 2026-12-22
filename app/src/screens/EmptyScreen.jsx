@@ -5,6 +5,7 @@ import { EMPTY_WINDOW } from '../art/drawings';
 import { requestAnalysisRetry, requestReselect } from '../api/linkingRecovery';
 import { FormMessage } from '../components/FieldGroup';
 import { DEMO_MODE } from '../config';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
 import SketchCard from '../components/SketchCard';
@@ -61,6 +62,7 @@ export default function EmptyScreen({ navigation, route }) {
   return (
     <Screen
       onBack={navigation.canGoBack() ? navigation.goBack : home}
+      headerRight={roomId ? <AlbumOptionsButton roomId={roomId} canManage={!failed} /> : null}
       eyebrow={copy.eyebrow}
       title={copy.title}
       footer={

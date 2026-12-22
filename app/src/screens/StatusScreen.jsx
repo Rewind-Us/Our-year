@@ -5,6 +5,7 @@ import { getRoom } from '../api/endpoints';
 import { getAnalysisJob, getCandidates } from '../api/linking';
 import { FormMessage } from '../components/FieldGroup';
 import { DEMO_MODE } from '../config';
+import AlbumOptionsButton from '../components/AlbumOptionsButton';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import Screen from '../components/Screen';
@@ -171,7 +172,7 @@ function StatusView({ navigation, roomId, stage, mySubmission, friendSubmission,
   return (
     <Screen
       onBack={home}
-      headerRight={chip}
+      headerRight={<>{chip}{loaded ? <AlbumOptionsButton roomId={roomId} canManage={false} /> : null}</>}
       eyebrow={`${myName} & ${friendName}`}
       title={text.headline}
       description={text.sub}
