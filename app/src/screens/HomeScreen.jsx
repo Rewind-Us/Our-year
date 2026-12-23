@@ -218,7 +218,12 @@ export default function HomeScreen({ navigation }) {
       </View>
       <Text accessibilityRole="header" style={styles.title}>앨범</Text>
       {/* 1.1부터 측정용 빌드가 아니어도 이어북 입구를 보여 줘요. 친구 없이 내 사진으로 먼저 만들 수 있어요. */}
-      <Button label="내 이어북" variant="text" onPress={() => navigation.navigate('Yearbook')} />
+      {/* 앨범이 없을 때는 아래 「혼자 이어북 먼저 만들기」가 있어서 숨겨요. */}
+      {albums?.length ? (
+        <View style={styles.yearbook}>
+          <Button label="내 이어북" variant="secondary" onPress={() => navigation.navigate('Yearbook')} />
+        </View>
+      ) : null}
 
       {albums === null && message ? (
         <View style={styles.empty}>
@@ -274,6 +279,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
   top: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10, paddingTop: space.md, paddingHorizontal: 20 },
   plus: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#F2F2F7', alignItems: 'center', justifyContent: 'center' },
+  yearbook: { marginTop: 12, marginHorizontal: 20 },
   title: { marginTop: 6, marginHorizontal: 20, fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
   loading: { marginTop: 80 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, paddingBottom: 120 },

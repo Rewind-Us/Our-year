@@ -139,8 +139,8 @@ function hasBatchim(name) {
 export const josa = (name, withBatchim, without) => `${name}${hasBatchim(name) ? withBatchim : without}`;
 // "지수가", "서연이가"
 export const subject = (name) => josa(name, '이가', '가');
-// "지수에게", "서연이에게"
-export const toName = (name) => josa(name, '이에게', '에게');
+// "지수에게", "권유철에게". 성까지 붙은 이름이 많아 「이에게」는 쓰지 않아요.
+export const toName = (name) => `${name}에게`;
 // "지수랑", "서연이랑"
 export const withRang = (name) => josa(name, '이랑', '랑');
 // 예시 문장의 {me}를 "하루는"처럼 바꿔요.

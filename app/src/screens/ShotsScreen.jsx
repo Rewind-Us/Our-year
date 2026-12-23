@@ -10,6 +10,7 @@ import { listHiddenShots } from '../api/shotsHidden';
 import { RINGS, SHOTS_BOX } from '../art/drawings';
 import { ARROW } from '../art/icons';
 import Button from '../components/Button';
+import PillButton from '../components/PillButton';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { FormMessage } from '../components/FieldGroup';
 import Icon from '../components/Icon';
@@ -99,25 +100,23 @@ function Heading({ total, onReview }) {
           <Text style={styles.countLabel}>올해 저장한 캡처</Text>
           <Text style={styles.count}>{total ?? '-'}<Text style={styles.countUnit}> 장</Text></Text>
         </View>
-        {onReview ? (
-          <Pressable accessibilityRole="button" onPress={onReview} style={styles.review}>
-            <SketchBorder corner={18} />
-            <Text style={styles.reviewText}>하나씩 다시 보기</Text>
-            <Icon paths={ARROW} size={16} strokeWidth={2.4} />
-          </Pressable>
-        ) : null}
+        {onReview ? <PillButton label="하나씩 다시 보기" onPress={onReview} style={styles.reviewGap} /> : null}
       </View>
     </>
   );
 }
 
 // 숨긴 캡처가 많으면 관심사가 비어 보여서, 왜 숨겼고 어디서 되돌리는지 알려 줘요(KAN-134).
-function HiddenShots({ hidden, visible, navigation }) {
-  if (!hidden) return null;
+// 전체 캡처, 숨긴 캡처로 가는 버튼을 한 줄에 두고, 숨긴 이유는 그 아래 한 줄로 적어요.
+function ShotLinks({ visible, hidden, navigation }) {
+  if (!visible && !hidden) return null;
   return (
-    <View style={styles.hidden}>
-      <Text style={styles.hiddenNote}>{hiddenShotsNote(visible)}</Text>
-      <Button label={`숨긴 캡처 ${hidden}장 보기`} variant="text" onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hidden })} />
+    <View style={styles.links}>
+      <View style={styles.linkRow}>
+        {visible ? <PillButton label="전체 캡처 보기" arrow={false} onPress={() => navigation.navigate('ShotCategory')} /> : null}
+        {hidden ? <PillButton label={`숨긴 캡처 ${hidden}장`} arrow={false} onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hidden })} /> : null}
+      </View>
+      {hidden ? <Text style={styles.hiddenNote}>{hiddenShotsNote(visible)}</Text> : null}
     </View>
   );
 }
@@ -160,13 +159,14 @@ function RealShots({ navigation }) {
           {CAN_READ_SCREENSHOTS ? (
             <Button label={busy ? '캡처 올리는 중' : '올해 캡처 올리기'} onPress={() => setConfirming(true)} disabled={busy} />
           ) : <Text style={styles.heroLabel}>캡처는 아이폰 앱에서 올릴 수 있어요.</Text>}
-          {data?.pendingCount ? <Text accessibilityLiveRegion="polite" style={styles.heroLabel}>{data.pendingCount}장 분석 중</Text> : null}
-          <FormMessage>{notice}</FormMessage>
+          {/* 올린 결과와 분석 중인 수를 한 줄로 보여 줘요. */}
+          {notice || data?.pendingCount ? (
+            <Text accessibilityLiveRegion="polite" style={styles.status}>
+              {[notice, data?.pendingCount ? `${data.pendingCount}장${notice ? '은' : ''} 분석 중이에요.` : ''].filter(Boolean).join(' ')}
+            </Text>
+          ) : null}
         </View>
-        {data?.visibleCount ? (
-          <Button label="전체 캡처 보기" variant="text" onPress={() => navigation.navigate('ShotCategory')} />
-        ) : null}
-        <HiddenShots hidden={data?.hiddenCount} visible={data?.visibleCount} navigation={navigation} />
+        <ShotLinks visible={data?.visibleCount} hidden={data?.hiddenCount} navigation={navigation} />
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
           <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
@@ -209,7 +209,7 @@ function DemoShots({ navigation }) {
       <Snow />
       <ScrollView contentContainerStyle={styles.content}>
         <Heading total={total ?? SAMPLE_TOTAL} onReview={() => navigation.navigate('ShotDetail')} />
-        <HiddenShots hidden={hiddenCount} visible={SHOTS.filter((s) => !s.hidden).length} navigation={navigation} />
+        <ShotLinks visible={SHOTS.filter((s) => !s.hidden).length} hidden={hiddenCount} navigation={navigation} />
         <View style={styles.sectionRow}>
           <Text style={styles.section}>관심사</Text>
           <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
@@ -237,12 +237,13 @@ const styles = StyleSheet.create({
   countLabel: { fontSize: 14, color: color.subtle },
   count: { fontSize: 64, fontWeight: '700', letterSpacing: -2.5, lineHeight: 68, color: color.text },
   countUnit: { fontSize: 22, fontWeight: '500', letterSpacing: 0 },
-  review: { marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingLeft: 14, paddingRight: 12, borderRadius: 18, backgroundColor: color.background },
-  reviewText: { fontSize: 14, fontWeight: '700', color: color.text },
+  reviewGap: { marginBottom: 8 },
   upload: { marginTop: 16, gap: 6 },
   heroLabel: { fontSize: 14, color: color.subtle },
-  hidden: { marginTop: 16 },
-  hiddenNote: { fontSize: 14, lineHeight: 20, color: color.subtle, textAlign: 'center' },
+  status: { fontSize: 14, lineHeight: 20, color: color.subtle, textAlign: 'center' },
+  links: { marginTop: 18, gap: 10, alignItems: 'center' },
+  linkRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
+  hiddenNote: { fontSize: 13, lineHeight: 18, color: color.subtle, textAlign: 'center' },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 26, marginBottom: 12 },
   section: { fontSize: 20, fontWeight: '800', color: color.text },
   sectionNote: { fontSize: 13, color: color.muted },
