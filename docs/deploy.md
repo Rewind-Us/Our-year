@@ -229,6 +229,7 @@ Supabase > SQL Editor에서 `server/migrations/0007_push_tokens_room_closures.sq
 1.1부터 `expo-updates`가 들어가서, JS와 화면만 바뀐 수정은 새 심사 없이 EAS Update로 보낼 수 있어요. 네이티브 설정(권한 문구, 새 모듈, 아이콘)이 바뀌면 여전히 새 빌드와 심사가 필요해요.
 
 - `runtimeVersion`은 앱 버전을 따라요(`policy: appVersion`). 1.1.0으로 만든 빌드는 1.1.0으로 올린 업데이트만 받아요. 1.0 빌드는 원격 업데이트를 받지 못해요.
+- develop은 2026-12-23부터 1.2.0이에요(글자 읽기 `shot-ocr`와 별점 요청 `expo-store-review` 네이티브 모듈이 들어 있어요). **develop에서 1.1.0으로 원격 업데이트를 보내지 않아요.** `expo-store-review`가 없는 1.1.0 앱이 멈출 수 있어요. 1.1.0을 꼭 고쳐야 하면 마지막으로 보낸 커밋 76e1ce3에서 브랜치를 만들어 보내요.
 - 빌드 프로필마다 같은 이름의 채널을 써요: development, preview, production.
 - 올리는 법(`app` 폴더에서): `eas update --channel production --message "고친 내용"`. 먼저 preview 채널로 TestFlight 빌드에서 확인하고 production에 올려요.
 - 앱은 켤 때 업데이트를 확인하고, 받은 업데이트는 다음에 켤 때 적용돼요.
