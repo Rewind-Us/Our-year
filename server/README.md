@@ -326,6 +326,7 @@ GET /me
 
 - `POST /shots`는 `multipart/form-data`로 `file` 한 장, `client_shot_id`, `consent=true`, 선택 `captured_at`을 받아요. 처음엔 201과 `queued` 캡처, 같은 사용자의 같은 ID 재전송에는 200과 기존 캡처를 돌려줘요. 약관과 사진 분석에 동의한 뒤 올려요. 사용자당 `SHOT_UPLOAD_LIMIT`(기본 2,000장)에 도달하면 새 ID는 422 `shot_count_out_of_range`를 받아요. 같은 ID의 재전송은 계속 200이에요.
 - 잇기 사진과 같은 파일 검사, 용량 제한(`PHOTO_MAX_BYTES`, 기본 5MB), EXIF 제거를 적용해요. 작은 글씨를 OCR에서 읽을 수 있도록 캡처의 긴 변은 `SHOT_MAX_EDGE`(기본 3000px)까지 줄여요. 아이폰 캡처(세로 최대 2868px)는 줄이지 않아서, 업로드 때 서버가 PNG를 다시 압축하지 않아요(KAN-120). 0이면 축소하지 않아요. 파일은 기존 비공개 버킷의 `shots/{사용자 ID}/{캡처 ID}.{확장자}`에 보관해요. 미리보기(`GET /shots/{shot_id}/preview`)는 소유자만 열 수 있어요. 계정 삭제 때 캡처 파일도 지워요.
+- `POST /shots/text`는 아이폰이 읽은 글자만 받아요(KAN-128). JSON으로 `client_shot_id`, `ocr`(`w`, `h`, `lines`), `consent=true`, 선택 `captured_at`을 보내요. 이미지가 없어서 `storage_path`와 `preview_url`이 비어 있고, 분석이 끝나면(성공, 실패, 시간 초과) `ocr`을 지워요. 다시 분석할 때는 `ocr`을 다시 보내요. 옛 앱의 `POST /shots`도 그대로 받아요. 글자를 읽는 조건은 [캡처 API 계약](../docs/shots-api.md#글자만-올리기-post-shotstext-kan-128)에 있어요.
 - `GET /shots`는 최근 저장 시각부터 보여 줘요. 숨김까지 보려면 `include_hidden=true`, 숨긴 캡처만 보려면 `hidden_only=true`를 보내요. `limit`과 응답의 `next_cursor`로 다음 페이지를 받아요. `GET /shots/{shot_id}`는 캡처 하나를 돌려줘요.
 - `PATCH /shots/{shot_id}`로 `user_title`, `user_activity`, `user_restored`, `decision`을 저장해요. 제목과 활동은 공백을 지운 뒤 200자까지 받고 빈 값은 `null`로 저장해요. `display_title`은 사용자 제목, 모델 대상, 모델 활동 순으로 고르고 모두 비었으면 `null`이에요.
 - 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD` 이상이면(비우면 모델 버전 기본값: final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77) `model_hidden=true`예요. gp2-v1은 제목을 못 찾은 캡처(`target` 없음)도 숨겨요(KAN-130). 사용자가 복구하면 목록에 다시 보여요.
@@ -399,7 +400,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요. 0011은 버킷리스트 표를 만들어요(KAN-53). 0012는 캡처 제목 후보 칸을 더해요(KAN-59).
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요. 0011은 버킷리스트 표를 만들어요(KAN-53). 0012는 캡처 제목 후보 칸을 더해요(KAN-59). 0013은 공유 링크 표를 만들어요. 0014는 글자만 올린 캡처의 `ocr` 칸을 더해요(KAN-128). API와 워커를 배포하기 전에 먼저 실행해요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |
@@ -417,7 +418,7 @@ GET /me
 | `candidate_photos` | 후보에 든 사진 한 장 | `candidate_id`, `photo_id` |
 | `candidate_responses` | 후보마다 참여자 한 명의 답 | `candidate_id`, `user_id`, `visibility`, `confirmation` |
 | `push_tokens` | 휴대폰 한 대의 푸시 토큰(KAN-48) | `token`, `user_id`, `platform` |
-| `shots` | 내가 올린 캡처 한 장(KAN-57) | `user_id`, `client_shot_id`, `storage_path`, `saved_at`, `status`, 모델 결과, 사용자 수정 |
+| `shots` | 내가 올린 캡처 한 장(KAN-57) | `user_id`, `client_shot_id`, `storage_path`(글자만 올렸으면 비어 있음), `ocr`(분석이 끝나면 지움), `saved_at`, `status`, 모델 결과, 사용자 수정 |
 | `room_closures` | 친구가 떠나 닫힌 방의 남은 사람 한 명(KAN-48) | `room_id`, `user_id`, `reason`(`left`, `account_deleted`) |
 
 모든 테이블에 RLS를 켜고 정책을 만들지 않아서, 앱이 Supabase로 직접 읽고 쓸 수 없어요. 앱은 항상 이 서버를 거쳐요. `DATABASE_URL`이 비어 있으면 DB가 필요한 API는 503 `db_not_configured`를 보내요.

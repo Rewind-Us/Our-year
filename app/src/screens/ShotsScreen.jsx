@@ -18,7 +18,7 @@ import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { DEMO_MODE, TARGET_YEAR } from '../config';
-import { CAN_READ_SCREENSHOTS, countScreenshots } from '../photos/screenshots';
+import { CAN_READ_SCREENSHOTS, CAN_READ_SHOT_TEXT, countScreenshots } from '../photos/screenshots';
 import { startShotUpload, useShotUpload } from '../shots/shotUpload';
 import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
@@ -27,6 +27,19 @@ import { color } from '../theme';
 
 // 기기 시계가 다음 해로 넘어가도 회고하는 해의 캡처를 봐요(KAN-134).
 const year = TARGET_YEAR;
+
+// 아이폰이 글자를 직접 읽는 빌드는 글자만 보내요(KAN-128). 동의 문구는 실제로 보내는 것과 같아야 해요.
+const UPLOAD = CAN_READ_SHOT_TEXT ? {
+  label: '올해 캡처 정리하기',
+  busy: '캡처 읽는 중',
+  ok: '동의하고 시작하기',
+  body: `사진첩의 ${year}년 스크린샷에서 읽은 글자를 서버에 보내 관심사로 묶어요. 캡처 이미지는 보내지 않고, 읽은 글자는 분석이 끝나면 지워요. 찾은 제목과 관심사만 남아요.\n버킷리스트와 관련 없어 보이는 캡처는 숨겨 둬요.`,
+} : {
+  label: '올해 캡처 올리기',
+  busy: '캡처 올리는 중',
+  ok: '동의하고 올리기',
+  body: `사진첩의 ${year}년 스크린샷을 서버에 올려 관심사로 묶어요. 버킷리스트와 관련 없어 보이는 캡처는 숨겨 둬요.`,
+};
 
 function useScreenshotCount() {
   const [total, setTotal] = useState(null);
@@ -157,7 +170,7 @@ function RealShots({ navigation }) {
         <Heading total={total} onReview={data?.visibleCount ? () => navigation.navigate('ShotDetail') : null} />
         <View style={styles.upload}>
           {CAN_READ_SCREENSHOTS ? (
-            <Button label={busy ? '캡처 올리는 중' : '올해 캡처 올리기'} onPress={() => setConfirming(true)} disabled={busy} />
+            <Button label={busy ? UPLOAD.busy : UPLOAD.label} onPress={() => setConfirming(true)} disabled={busy} />
           ) : <Text style={styles.heroLabel}>캡처는 아이폰 앱에서 올릴 수 있어요.</Text>}
           {/* 올린 결과와 분석 중인 수를 한 줄로 보여 줘요. */}
           {notice || data?.pendingCount ? (
@@ -181,8 +194,8 @@ function RealShots({ navigation }) {
       <ConfirmDialog
         visible={confirming}
         title={`${year}년 캡처를 분석할까요?`}
-        body={`사진첩의 ${year}년 스크린샷을 서버에 올려 관심사로 묶어요. 버킷리스트와 관련 없어 보이는 캡처는 숨겨 둬요.`}
-        okLabel="동의하고 올리기"
+        body={UPLOAD.body}
+        okLabel={UPLOAD.ok}
         onOk={startUpload}
         onCancel={() => setConfirming(false)}
       />

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -45,6 +45,11 @@ SessionDep = Annotated[Session, Depends(get_session)]
 SessionMakerDep = Annotated[sessionmaker[Session], Depends(get_sessionmaker)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 StorageDep = Annotated[PhotoStorage, Depends(get_photo_storage)]
+# 한 캡처의 줄 수와 줄 길이 한도. 앱도 같은 값으로 잘라 보내요(app/src/shots/shotText.js).
+SHOT_LINES_MAX = 1000
+SHOT_LINE_MAX_LENGTH = 1000
+# Vision 상자는 화면 밖으로 조금 나갈 수 있어서 0~1보다 넉넉히 받아요.
+Coordinate = Annotated[float, Field(ge=-1, le=2, allow_inf_nan=False)]
 UserText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=SHOT_TEXT_MAX_LENGTH)]
 
 
@@ -70,7 +75,45 @@ class ShotResponse(BaseModel):
     decision: ShotDecision | None
     display_title: str | None
     hidden: bool
-    preview_url: str
+    preview_url: str | None  # 글자만 올린 캡처는 이미지가 없어서 null이에요(KAN-128).
+
+
+class ShotLine(BaseModel):
+    """글자 한 줄. 좌표는 화면 크기로 나눈 값이고 왼쪽 위가 (0, 0)이에요. 반올림하지 않은 값을 받아요.
+
+    c는 Vision 신뢰도예요. 서버가 흐릿한 영문 줄을 버릴 때 써서(app/shot_model/lines.py is_noise) 꼭 있어야 해요.
+    """
+
+    t: Annotated[str, StringConstraints(max_length=SHOT_LINE_MAX_LENGTH)]
+    x: Coordinate
+    y: Coordinate
+    w: Coordinate
+    h: Coordinate
+    c: Annotated[float, Field(ge=0, le=1)]
+
+    @field_validator("t")
+    @classmethod
+    def _drop_nul(cls, value: str) -> str:
+        return value.replace("\x00", "")  # PostgreSQL jsonb는 NUL 글자를 저장하지 못해요.
+
+
+class ShotText(BaseModel):
+    """아이폰이 캡처 한 장에서 읽은 글자. w, h는 캡처의 픽셀 크기예요."""
+
+    w: Annotated[int, Field(ge=1, le=100_000)]
+    h: Annotated[int, Field(ge=1, le=100_000)]
+    lines: Annotated[list[ShotLine], Field(max_length=SHOT_LINES_MAX)]
+
+
+class ShotTextUpload(BaseModel):
+    client_shot_id: Annotated[str, StringConstraints(min_length=1, max_length=CLIENT_PHOTO_ID_MAX_LENGTH)]
+    captured_at: str | None = None
+    consent: StrictBool = False
+    ocr: ShotText
+
+
+class ShotRetry(BaseModel):
+    ocr: ShotText | None = None
 
 
 class ShotList(BaseModel):
@@ -111,7 +154,7 @@ def _shot_response(shot: Shot) -> ShotResponse:
         decision=shot.decision,
         display_title=shot.user_title or shot.target or shot.activity or None,
         hidden=shot.model_hidden and not shot.user_restored,
-        preview_url=f"/shots/{shot.id}/preview",
+        preview_url=f"/shots/{shot.id}/preview" if shot.storage_path else None,
     )
 
 
@@ -140,6 +183,59 @@ def _remove_upload(storage: PhotoStorage, path: str) -> None:
         logger.warning("DB에 저장하지 못한 캡처 파일을 지우지 못했어요.")
 
 
+def _check_consent(session: Session, user_id: str, consent: bool) -> None:
+    needs_consent, _ = onboarding_state(session, user_id)
+    if needs_consent or not consent:
+        raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
+
+
+def _save_new_shot(session: Session, settings: Settings, shot: Shot) -> tuple[Shot, Job | None]:
+    """캡처와 분석 작업을 함께 저장해요. 같은 캡처가 먼저 들어와 있으면 (그 캡처, None)을 돌려줘요."""
+    # 같은 사용자 업로드와 계정 삭제는 PostgreSQL에서 프로필 행을 잠가 차례로 처리해요.
+    # 잠금은 DB에 기록하는 동안만 걸어요.
+    user_id, client_shot_id = shot.user_id, shot.client_shot_id
+    profile = session.get(Profile, user_id, with_for_update=True, populate_existing=True)
+    if profile is None:
+        raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
+    existing = _find_upload(session, user_id, client_shot_id)
+    if existing is not None:
+        return existing, None
+
+    count = session.scalar(select(func.count()).select_from(Shot).where(Shot.user_id == user_id))
+    if count >= settings.shot_upload_limit:
+        raise _error(
+            422,
+            "shot_count_out_of_range",
+            f"캡처는 한 사람당 {settings.shot_upload_limit}장까지 올릴 수 있어요.",
+        )
+
+    session.add(shot)
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        existing = _find_upload(session, user_id, client_shot_id)
+        if existing is None:
+            raise
+        return existing, None
+    job = enqueue_shot_analysis(session, shot.id)
+    session.commit()
+    return shot, job
+
+
+def _start_analysis(
+    background_tasks: BackgroundTasks,
+    make_session: sessionmaker[Session],
+    job: Job,
+    settings: Settings,
+    storage: PhotoStorage | None = None,
+) -> None:
+    if settings.analysis_runner == "inline":
+        background_tasks.add_task(run_inline, make_session, job.id, settings, storage)
+    else:
+        background_tasks.add_task(wake_worker)  # 꺼져 있는 워커 켜기(KAN-47)
+
+
 @router.post("", response_model=ShotResponse, status_code=201, responses={200: {"model": ShotResponse}})
 def upload_shot(
     response: Response,
@@ -160,10 +256,7 @@ def upload_shot(
     if existing is not None:
         response.status_code = 200
         return _shot_response(existing)
-
-    needs_consent, _ = onboarding_state(session, user.id)
-    if needs_consent or not consent:
-        raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
+    _check_consent(session, user.id, consent)
 
     # 이미지 변환(장당 약 0.5초)과 저장소 업로드는 잠금 밖에서 해요. 잠금 안에서 하면 같은 사람이
     # 동시에 보낸 캡처가 한 장씩 줄을 서서, 168장 올리기에 몇 분이 걸렸어요(KAN-116).
@@ -177,60 +270,57 @@ def upload_shot(
         _remove_upload(storage, path)
         raise _error(503, "storage_unavailable", "캡처를 저장하지 못했어요. 다시 시도해 주세요.") from exc
 
+    new = Shot(
+        id=shot_id,
+        user_id=user.id,
+        client_shot_id=client_shot_id,
+        storage_path=path,
+        content_type=content_type,
+        saved_at=saved_at,
+    )
     try:
-        # 같은 사용자 업로드와 계정 삭제는 PostgreSQL에서 프로필 행을 잠가 차례로 처리해요.
-        # 잠금은 DB에 기록하는 동안만 걸어요. 그사이 탈퇴했거나 같은 캡처가 먼저 들어왔으면 올린 파일을 지워요.
-        profile = session.get(Profile, user.id, with_for_update=True, populate_existing=True)
-        if profile is None:
-            raise _error(403, "consent_required", "약관과 캡처 분석에 먼저 동의해 주세요.")
-        existing = _find_upload(session, user.id, client_shot_id)
-        if existing is not None:
-            _remove_upload(storage, path)
-            response.status_code = 200
-            return _shot_response(existing)
-
-        count = session.scalar(select(func.count()).select_from(Shot).where(Shot.user_id == user.id))
-        if count >= settings.shot_upload_limit:
-            raise _error(
-                422,
-                "shot_count_out_of_range",
-                f"캡처는 한 사람당 {settings.shot_upload_limit}장까지 올릴 수 있어요.",
-            )
-
-        shot = Shot(
-            id=shot_id,
-            user_id=user.id,
-            client_shot_id=client_shot_id,
-            storage_path=path,
-            content_type=content_type,
-            saved_at=saved_at,
-        )
-        session.add(shot)
-        try:
-            session.flush()
-        except IntegrityError:
-            session.rollback()
-            _remove_upload(storage, path)
-            existing = _find_upload(session, user.id, client_shot_id)
-            if existing is None:
-                raise
-            response.status_code = 200
-            return _shot_response(existing)
-    except HTTPException:
+        shot, job = _save_new_shot(session, settings, new)
+    except (HTTPException, IntegrityError):
+        # 그사이 탈퇴했거나 한도가 찼으면 올린 파일을 지워요.
         session.rollback()
         _remove_upload(storage, path)
         raise
-    job = enqueue_shot_analysis(session, shot.id)
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
+    if job is None:  # 같은 캡처가 먼저 들어왔어요.
         _remove_upload(storage, path)
-        raise
-    if settings.analysis_runner == "inline":
-        background_tasks.add_task(run_inline, make_session, job.id, settings, storage)
+        response.status_code = 200
+        return _shot_response(shot)
+    _start_analysis(background_tasks, make_session, job, settings, storage)
+    return _shot_response(shot)
+
+
+@router.post("/text", response_model=ShotResponse, status_code=201, responses={200: {"model": ShotResponse}})
+def upload_shot_text(
+    body: ShotTextUpload,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    make_session: SessionMakerDep,
+    user: CurrentUserDep,
+    session: SessionDep,
+    settings: SettingsDep,
+) -> ShotResponse:
+    """아이폰이 캡처에서 읽은 글자만 올려요(KAN-128). 이미지는 받지 않고, 글자는 분석이 끝나면 지워요."""
+    existing = _find_upload(session, user.id, body.client_shot_id)
+    if existing is not None:
+        response.status_code = 200
+        return _shot_response(existing)
+    _check_consent(session, user.id, body.consent)
+    new = Shot(
+        id=str(uuid.uuid4()),
+        user_id=user.id,
+        client_shot_id=body.client_shot_id,
+        saved_at=parse_captured_at(body.captured_at) or utc_now(),
+        ocr=body.ocr.model_dump(),
+    )
+    shot, job = _save_new_shot(session, settings, new)
+    if job is None:
+        response.status_code = 200
     else:
-        background_tasks.add_task(wake_worker)  # 꺼져 있는 워커 켜기(KAN-47)
+        _start_analysis(background_tasks, make_session, job, settings)
     return _shot_response(shot)
 
 
@@ -316,6 +406,8 @@ def preview_shot(
     storage: StorageDep,
     width: Annotated[int | None, Query(ge=64, le=1024, description="목록 썸네일용. 긴 변을 이 크기로 줄여요")] = None,
 ) -> Response:
+    if shot.storage_path is None:
+        raise _error(404, "shot_image_not_found", "이 캡처는 이미지를 서버에 올리지 않았어요.")
     try:
         data = storage.download(shot.storage_path)
     except StorageError as exc:
@@ -353,16 +445,24 @@ def retry_shot(
     settings: SettingsDep,
     make_session: SessionMakerDep,
     background_tasks: BackgroundTasks,
+    body: ShotRetry | None = None,
 ) -> ShotResponse:
     expire_stale_shot_jobs(session, settings, shot_id=shot.id)
     # 계정 삭제와 같은 순서로 잠가서 삭제가 진행 중인 캡처에는 작업을 추가하지 않아요.
     profile = session.get(Profile, shot.user_id, with_for_update=True)
     if profile is None:
         raise _error(404, "shot_not_found", "캡처를 찾을 수 없어요.")
+    values: dict = {"status": "queued", "error_code": None}
+    if shot.storage_path is None:
+        # 글자 원문은 실패해도 지워서, 다시 분석하려면 앱이 사진첩에서 다시 읽어 보내요(KAN-128).
+        ocr = body.ocr if body is not None else None
+        if shot.status == "failed" and ocr is None:
+            raise _error(422, "shot_text_required", "캡처의 글자를 다시 읽어 보내 주세요.")
+        values["ocr"] = ocr.model_dump() if ocr is not None else None
     queued = session.scalars(
         update(Shot)
         .where(Shot.id == shot.id, Shot.status == "failed")
-        .values(status="queued", error_code=None)
+        .values(**values)
         .returning(Shot)
         .execution_options(populate_existing=True)
     ).one_or_none()
@@ -370,8 +470,5 @@ def retry_shot(
         raise _error(409, "invalid_shot_state", "분석에 실패한 캡처만 다시 분석할 수 있어요.")
     job = enqueue_shot_analysis(session, queued.id)
     session.commit()
-    if settings.analysis_runner == "inline":
-        background_tasks.add_task(run_inline, make_session, job.id, settings)
-    else:
-        background_tasks.add_task(wake_worker)  # 꺼져 있는 워커 켜기(KAN-47)
+    _start_analysis(background_tasks, make_session, job, settings)
     return _shot_response(queued)

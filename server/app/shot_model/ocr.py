@@ -10,10 +10,8 @@ from rapidocr.ch_ppocr_rec.typings import TextRecInput
 from rapidocr.utils.process_img import get_rotate_crop_image
 
 from app.shot_model.image import LONG_EDGE, prepare_image  # noqa: F401  (예전 import 경로 유지)
+from app.shot_model.lines import BOTTOM_BAR, MIN_HEIGHT_RATIO, TALL_RATIO, TOP_BAR
 
-TALL_RATIO = 1.7  # 높이/너비가 이보다 크면 휴대폰 전체 화면으로 봐요.
-TOP_BAR, BOTTOM_BAR = 0.055, 0.07
-MIN_HEIGHT_RATIO = 0.6
 MIN_SCORE = 0.5
 
 

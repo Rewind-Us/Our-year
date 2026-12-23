@@ -409,7 +409,7 @@ def delete_me(
     # 새 캡처가 계정을 지우는 도중에 올라오지 않도록 업로드와 같은 프로필 행을 잠가요.
     session.get(Profile, user.id, with_for_update=True)
     paths = [path for room in rooms for path in paths_to_delete(session, room, user.id)]
-    paths.extend(session.scalars(select(Shot.storage_path).where(Shot.user_id == user.id)))
+    paths.extend(session.scalars(select(Shot.storage_path).where(Shot.user_id == user.id, Shot.storage_path.is_not(None))))
     try:
         storage.delete_many(paths)
     except StorageError as exc:

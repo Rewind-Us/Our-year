@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { getAuthorizationHeaders } from '../api/client';
 import { listHiddenShots, restoreShot } from '../api/shotsHidden';
+import { CAN_READ_SCREENSHOTS } from '../photos/screenshots';
+import { previewSources } from '../shots/shotPreview';
 import { cleanTitle, hiddenCountLabel } from '../shots/shotView';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
@@ -13,28 +15,18 @@ import { API_URL, DEMO_MODE } from '../config';
 import { color, font } from '../theme';
 
 // 숨긴 캡처 목록과 복구 화면이에요.
-// 미리보기는 GET /shots/{id}/preview를 인증 헤더와 함께 불러오고,
-// 못 불러오면 자리표시를 보여 줘요.
+// 미리보기는 휴대폰 사진첩에서 먼저 찾고, 없으면 GET /shots/{id}/preview를 인증 헤더와 함께 불러와요.
+// 둘 다 못 불러오면 자리표시를 보여 줘요.
 
-// 캡처 미리보기 주소예요. 서버가 준 preview_url을 쓰고, 없으면 미리보기 경로를 만들어요.
-function previewSource(shot, headers) {
-  const url = shot.preview_url;
-  if (url && typeof url !== 'string') return url;
-  const uri = typeof url === 'string' && url
-    ? (url.startsWith('http') ? url : `${API_URL}${url}`)
-    : `${API_URL}/shots/${encodeURIComponent(shot.shot_id)}/preview`;
-  return { uri, headers };
-}
-
-function ShotThumb({ source }) {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [source?.uri]);
+function ShotThumb({ shot, authorization }) {
+  const [step, setStep] = useState(0);
+  const sources = useMemo(() => previewSources(shot, {
+    apiUrl: API_URL, authorization, library: CAN_READ_SCREENSHOTS,
+  }), [shot, authorization]);
+  const source = sources[step];
 
   // 예시 모드의 캡처는 미리보기가 없어 자리표시를 보여 줘요.
-  if (DEMO_MODE || !source || failed) {
+  if (DEMO_MODE || !source) {
     return (
       <View style={[styles.thumb, styles.thumbPlaceholder]}>
         <View style={[styles.bar, { width: '60%', height: 10 }]} />
@@ -51,7 +43,7 @@ function ShotThumb({ source }) {
       <Image
         source={source}
         cachePolicy="none"
-        onError={() => setFailed(true)}
+        onError={() => setStep(step + 1)}
         style={[StyleSheet.absoluteFill, styles.thumbImage]}
         contentFit="cover"
         accessibilityLabel="캡처 미리보기"
@@ -165,7 +157,7 @@ export default function HiddenShotsScreen({ navigation, route }) {
                 return (
                   <View key={shot.shot_id}>
                     <View style={styles.row}>
-                      <ShotThumb source={previewSource(shot, headers)} />
+                      <ShotThumb shot={shot} authorization={headers.Authorization} />
                       <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
                       <Button
                         variant="outline"

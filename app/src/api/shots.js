@@ -25,6 +25,11 @@ export async function getAllShots(filters, options) {
 }
 
 export const uploadShot = (form, options) => api.post('/shots', form, options);
+// 아이폰이 읽은 글자만 보내요. 이미지는 보내지 않아요(KAN-128).
+export const uploadShotText = (body, options) => api.post('/shots/text', body, options);
 export const getShot = (shotId, options) => api.get(shotPath(shotId), options);
 export const updateShot = (shotId, patch, options) => api.patch(shotPath(shotId), patch, options);
-export const retryShot = (shotId, options) => api.post(`${shotPath(shotId)}/analysis/retry`, undefined, options);
+// 글자만 올린 캡처는 서버에 글자가 남아 있지 않아서 ocr을 다시 보내요.
+export const retryShot = (shotId, ocr, options) => (
+  api.post(`${shotPath(shotId)}/analysis/retry`, ocr ? { ocr } : undefined, options)
+);

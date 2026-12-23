@@ -417,8 +417,13 @@ class Shot(Base):
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
     user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("profiles.user_id", ondelete="CASCADE"))
     client_shot_id: Mapped[str] = mapped_column(String(CLIENT_PHOTO_ID_MAX_LENGTH))
-    storage_path: Mapped[str] = mapped_column(String(300))
-    content_type: Mapped[str] = mapped_column(String(40))
+    # 아이폰이 글자만 올린 캡처(KAN-128)는 이미지가 없어서 둘 다 비어 있어요.
+    storage_path: Mapped[str | None] = mapped_column(String(300))
+    content_type: Mapped[str | None] = mapped_column(String(40))
+    # 아이폰이 읽은 글자 {"w", "h", "lines"}(0014). 분석을 기다리는 동안만 두고, 성공이든 실패든 끝나면 비워요.
+    ocr: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[ShotStatus] = mapped_column(String(20), default="queued", server_default="queued")
     error_code: Mapped[str | None] = mapped_column(String(60))

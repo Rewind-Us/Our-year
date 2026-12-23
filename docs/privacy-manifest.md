@@ -11,7 +11,7 @@
 | `NSPrivacyCollectedDataTypeEmailAddress` | 연락처 정보 > 이메일 주소 | 가입, 로그인, 비밀번호 재설정 | Supabase Auth |
 | `NSPrivacyCollectedDataTypeUserID` | 식별자 > 사용자 ID | 계정 ID, 방과 사진의 주인 | 서버 DB |
 | `NSPrivacyCollectedDataTypePhotosorVideos` | 사용자 콘텐츠 > 사진 또는 비디오 | 잇기에 고른 사진 축소본, 촬영 시각 | 서버 Storage |
-| `NSPrivacyCollectedDataTypeOtherUserContent` | 사용자 콘텐츠 > 기타 사용자 콘텐츠 | 저장만 했던 올해 캡처, 캡처 제목 수정, 버킷 항목과 제안 한마디, 닉네임 | 서버 DB, Storage |
+| `NSPrivacyCollectedDataTypeOtherUserContent` | 사용자 콘텐츠 > 기타 사용자 콘텐츠 | 저장만 했던 올해 캡처에서 읽은 글자(분석이 끝나면 지우고 제목 후보와 관심사만 남김, KAN-128), 캡처 제목 수정, 버킷 항목과 제안 한마디, 닉네임 | 서버 DB, Storage |
 
 ## 수집하지 않는 것 (라벨에서 체크하지 않음)
 
@@ -23,7 +23,7 @@
 
 ## 필수 사유 API (Required Reason API)
 
-앱 코드와 React Native 코어가 쓰는 것을 앱 매니페스트에 적었어요. Expo 모듈과 AsyncStorage, view-shot은 각자 매니페스트가 있어요(빌드 때 합쳐져요). 매니페스트가 없는 네이티브 라이브러리(fast-tflite, nitro-modules, screens, svg, safe-area-context, webview, expo-image, image-manipulator, image-picker 등)와 우리 `modules/yearbook-photos`는 이 API를 쓰지 않는 것을 코드 검색으로 확인했어요(12/10).
+앱 코드와 React Native 코어가 쓰는 것을 앱 매니페스트에 적었어요. Expo 모듈과 AsyncStorage, view-shot은 각자 매니페스트가 있어요(빌드 때 합쳐져요). 매니페스트가 없는 네이티브 라이브러리(fast-tflite, nitro-modules, screens, svg, safe-area-context, webview, expo-image, image-manipulator, image-picker 등)와 우리 `modules/yearbook-photos`, `modules/shot-ocr`(12/23)은 이 API를 쓰지 않는 것을 코드 검색으로 확인했어요(12/10).
 
 | 분류 | 사유 코드 | 쓰는 곳 |
 | --- | --- | --- |

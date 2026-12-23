@@ -5,7 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 from app.shot_model.files import VERSION_GP2, VERSION_N2, VERSION_V1, check_files
-from app.shot_model.lines import merge_lines, tag_lines
+from app.shot_model.lines import merge_lines, tag_lines, vision_lines
 from app.shot_model.ocr import LineReader, prepare_image
 from app.shot_model.result import Prediction, combine
 
@@ -37,6 +37,10 @@ class ShotPipeline:
         if self.version in (VERSION_N2, VERSION_GP2):
             return self._model.predict(lines)  # 다섯 모델 평균까지 FlatModel, GPModel이 해요.
         return combine(self._model.predict(lines))
+
+    def predict_vision(self, ocr: dict) -> Prediction:
+        """아이폰이 읽은 글자로 분석해요(KAN-128). 서버 OCR은 거치지 않아요."""
+        return self.predict_lines(merge_lines(vision_lines(ocr)))
 
     def __call__(self, image: bytes) -> Prediction:
         return self.predict_lines(self.read_lines(image))

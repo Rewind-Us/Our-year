@@ -2,7 +2,7 @@
 
 공통 규칙(인증, 오류 모양, 시각, 모르는 값 다루기, 같은 요청 다시 보내기)은 [잇기 API 계약](linking-api.md#공통-규칙)과 같아요. 예시는 [가상 응답](../data/schema/shots-api-examples.json)에 있어요.
 
-한 해 동안 찍은 스크린샷을 올리면 서버가 글자를 읽고(OCR) 관심사 분류로 나눠요. 사용자는 캡처마다 내년에 해 볼지 정하고, 친구와 버킷리스트를 맞춰요.
+한 해 동안 찍은 스크린샷의 글자를 아이폰이 읽어서 올리면 서버가 관심사 분류로 나눠요(KAN-128). 글자 읽기 모듈이 없는 옛 앱(1.1.0까지)은 이미지를 올리고 서버가 글자를 읽어요(OCR). 사용자는 캡처마다 내년에 해 볼지 정하고, 친구와 버킷리스트를 맞춰요.
 
 ## 분류 목록을 바꿔도 깨지지 않게
 
@@ -45,13 +45,44 @@
 | --- | --- | --- |
 | `GET /shots/categories` | 없음 | 분류 목록, 변경이 없으면 304 |
 | `POST /shots` | multipart `client_shot_id`, `file`, `consent`, 선택 `captured_at` | 신규 201, 재전송 200, 캡처 하나 |
+| `POST /shots/text` | JSON `client_shot_id`, `ocr`, `consent`, 선택 `captured_at` | 신규 201, 재전송 200, 캡처 하나 |
 | `GET /shots` | `category`, `decision`, `include_hidden`, `hidden_only`, `cursor`, `limit` | 200, 캡처 목록 |
 | `GET /shots/{shot_id}` | 없음 | 200, 캡처 하나 |
-| `GET /shots/{shot_id}/preview` | 없음 | 200, 캡처 이미지 |
+| `GET /shots/{shot_id}/preview` | 없음 | 200, 캡처 이미지(글자만 올린 캡처는 404) |
 | `PATCH /shots/{shot_id}` | `user_title`, `user_activity`, `user_restored`, `decision` | 200, 수정한 캡처 |
-| `POST /shots/{shot_id}/analysis/retry` | 없음 | 200, 대기 상태의 캡처 |
+| `POST /shots/{shot_id}/analysis/retry` | 글자만 올린 캡처는 `ocr`, 이미지 캡처는 없음 | 200, 대기 상태의 캡처 |
 
-### 올리기 `POST /shots`
+### 글자만 올리기 `POST /shots/text` (KAN-128)
+
+아이폰이 Apple Vision으로 캡처의 글자를 읽고, 이미지는 휴대폰에 둔 채 글자만 보내요(2026-12-23 대흠 결정).
+
+```json
+{
+  "client_shot_id": "sample-a1",
+  "captured_at": "2026-04-12T12:03:00Z",
+  "consent": true,
+  "ocr": {
+    "w": 1179,
+    "h": 2556,
+    "lines": [
+      {"t": "별빛 빵집", "x": 0.0712345678, "y": 0.2134567891, "w": 0.3123456789, "h": 0.0234567891, "c": 1.0}
+    ]
+  }
+}
+```
+
+- `client_shot_id`, `captured_at`, `consent`, 사용자당 한도, 같은 ID의 재전송은 `POST /shots`와 같아요. 이미지로 올린 캡처와 같은 ID를 보내면 그 캡처를 그대로 돌려줘요.
+- `w`, `h`는 캡처의 픽셀 크기(1~100,000)예요. 세로로 긴 화면에서 상태바와 탭바 자리를 버릴 때 써요.
+- `lines`는 읽은 줄이고 최대 1,000줄이에요. 글자가 없는 캡처는 빈 목록을 보내요. `t`는 1,000자까지예요. `x`, `y`, `w`, `h`는 화면 크기로 나눈 상자이고 원점은 왼쪽 위예요. `c`는 Vision 신뢰도(0~1)예요.
+- **좌표는 반올림하지 않고, `c`는 빼지 않아요.** 반올림하면 문단 합치기 결과가 달라지고, `c`가 없으면 흐릿한 영문 줄을 버리지 못해서 모델 입력이 학습 때와 달라져요.
+- Vision 설정은 학습 데이터를 만들 때와 같아요. revision 3, `accurate`, 언어 `ko-KR`, `en-US` 순서, 언어 교정 켬, 언어 자동 감지 끔, 최소 글자 높이 0, 원본 해상도, 줄마다 1등 후보예요(`app/modules/shot-ocr/ios/ShotTextReader.swift`).
+- **서버는 분석이 끝나면 `ocr`을 지워요.** 성공, 실패, 시간 초과 모두 같아요. 남는 글자는 `target`, `title_candidates`(최대 3개), `activity`와 사용자가 적은 제목, 활동뿐이에요. 응답에는 `ocr`을 넣지 않아요.
+- 이미지가 없어서 `preview_url`은 `null`이에요. 앱은 `client_shot_id`(사진첩 ID)로 휴대폰 사진첩의 원본을 보여 줘요. 사진을 지웠거나 다른 휴대폰이면 이미지를 볼 수 없다고 안내해요.
+
+### 이미지로 올리기 `POST /shots`
+
+옛 앱(1.1.0까지)이 써요. 새 앱은 글자만 올려요.
+
 
 - `client_shot_id`는 기기 사진 ID(1~200자)예요. 같은 사용자가 같은 ID를 다시 보내면 처음의 캡처 ID, 파일, 저장 시각을 유지하고 현재 캡처를 돌려줘요. 분석이 끝난 캡처는 원본 대신 긴 변 1600px JPEG(`SHOT_STORED_MAX_EDGE`, `SHOT_STORED_QUALITY`, KAN-135)로 보관해서 그 뒤의 미리보기는 `image/jpeg`예요. 분석에 실패한 캡처는 원본을 그대로 둬서 다시 분석할 수 있어요. 사용자당 한도 `SHOT_UPLOAD_LIMIT`(기본 2,000장, 운영은 홍보 기간 베타 동안 300장, KAN-133)에 도달해도 같은 ID의 재전송은 200이에요. 새 ID는 422 `shot_count_out_of_range`로 응답해요.
 - `file`에는 캡처 한 장(JPEG, PNG, WebP, HEIC)을 담아요. 작은 글씨의 OCR 정확도를 위해 서버는 긴 변을 캡처 전용 `SHOT_MAX_EDGE`(기본 3000px)까지 줄여요. 아이폰 캡처는 이 크기 안이라 줄이지 않아요(KAN-120, 업로드 속도). 이미 이 크기 이하면 축소 없이 보관해요. 파일 용량 검사와 EXIF 제거는 잇기 사진과 같은 방식을 쓰고, 파일은 비공개 Storage에 넣어요. 계정을 삭제할 때 캡처와 저장 파일도 함께 지워요.
@@ -66,7 +97,7 @@
 - `title_candidates`는 모델이 고른 제목 후보예요. 점수순으로 최대 3개이고, `target`이 있으면 맨 앞이에요. 미분석이거나 후보가 없으면 빈 목록이에요. 앱은 후보를 보여 주고, 사용자가 고르면 `PATCH`의 `user_title`로 저장해요(KAN-59). 다시 분석해도 고른 제목은 유지돼요.
 - `display_title`은 `user_title`, `target`, `activity` 순으로 비어 있지 않은 첫 값이에요. 모두 비었으면 `null`이고 앱이 직접 입력을 안내해요. 사용자 활동은 `user_activity`로 따로 내려요.
 - 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 모델 버전마다 달라요(final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77). gp2-v1은 제목 구간을 못 찾은 캡처도 숨겨요(KAN-130).  점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
-- `preview_url`은 서버 경로예요. 소유자가 인증 토큰을 넣어 호출하면 이미지를 받아요. 이미지 응답의 캐시 정책은 `private, no-store`예요.
+- `preview_url`은 서버 경로예요. 글자만 올린 캡처는 `null`이에요. 소유자가 인증 토큰을 넣어 호출하면 이미지를 받아요. 이미지 응답의 캐시 정책은 `private, no-store`예요.
 
 ### 목록 `GET /shots`
 
@@ -80,7 +111,7 @@
 - `PATCH`는 보낸 필드만 바꿔요. `user_title`과 `user_activity`는 앞뒤 공백을 지운 뒤 각각 200자까지 받아요. 빈 문자열이나 `null`을 보내면 지워요.
 - `user_restored=true`로 모델이 숨긴 캡처를 복구해요. `false`를 보내면 모델의 숨김 결과를 다시 따라요.
 - `decision`은 `next_year`(내년에 해 볼래요), `done`(이미 했어요), `past`(지난 관심), `null`(되돌리기)이에요. 버킷 항목을 만들거나 지우는 연결은 버킷 API 구현 때 추가해요.
-- 재시도는 `failed`에서만 받아요. `status`를 `queued`로 돌리고 `error_code`를 비워요. 다른 상태면 409예요. 분석 결과를 다시 저장해도 사용자 제목, 활동, 복구, 결정은 유지돼요.
+- 재시도는 `failed`에서만 받아요. 글자만 올린 캡처는 서버에 글자가 남아 있지 않아서 `{"ocr": ...}`을 다시 보내요. 없으면 422 `shot_text_required`예요. 이미지로 올린 캡처는 `ocr`을 보내지 않아요. `status`를 `queued`로 돌리고 `error_code`를 비워요. 다른 상태면 409예요. 분석 결과를 다시 저장해도 사용자 제목, 활동, 복구, 결정은 유지돼요.
 
 ### 분석 작업 (KAN-58)
 
@@ -228,6 +259,8 @@
 | 로그인 토큰이 없거나 유효하지 않음 | 401 `unauthorized` |
 | 업로드에 필요한 약관 또는 캡처 분석 동의 없음 | 403 `consent_required` |
 | 내 것이 아니거나 없는 캡처 | 404 `shot_not_found` |
+| 글자만 올린 캡처의 미리보기 | 404 `shot_image_not_found` |
+| 글자만 올린 캡처를 `ocr` 없이 재시도 | 422 `shot_text_required` |
 | 실패 상태가 아닌 캡처 재시도 | 409 `invalid_shot_state` |
 | 사진 용량 한도 초과(`PHOTO_MAX_BYTES`, 기본 5MB) | 413 `photo_too_large` |
 | 파일 형식을 지원하지 않거나 파일이 손상됨 | 422 `unsupported_image` |
@@ -263,7 +296,7 @@
 
 - **분류 목록**: 지금은 버전 2로 음식, 여행, 공부, 문화생활, 취미, 쇼핑, 기타예요. 캡처 모델(final-ens-v1)이 쇼핑을 따로 고르는데 서버 목록에 없어서 12/10에 더했어요. 바뀌어도 이 계약은 그대로예요.
 - **분류 방식**: 제안은 분류 설명문 임베딩과의 유사도(LLM 없음), 기준 미만이면 `other`. 임베딩 모델은 "분류 정확도" 기준으로 다시 비교해야 해요(KURE-v1은 정확하지만 2.3GB).
-- **이미지 보관**: 분석 뒤 축소본 삭제를 권해요. 지우면 `preview_url`은 `null`이에요.
+- **옛 앱이 올린 이미지**: 글자만 올리기 전에 올라온 캡처 이미지는 서버에 그대로 있어요. 지우면 `preview_url`은 `null`이 되고 앱은 사진첩 원본을 보여 줘요.
 - **친구 범위**: 첫 베타는 잇기 방을 같이 만든 사람만 친구로 봐요(KAN-53). 따로 친구 맺기를 둘지는 정하지 않았어요.
 - **제안 알림**: 제안을 보내거나 받아 줄 때 푸시는 아직 보내지 않아요.
 - **1년치 올리기**: 여러 장을 올릴 때 앱에서 동시에 보낼 장 수와 백그라운드 업로드 정책.

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAuthorizationHeaders } from '../api/client';
@@ -10,7 +10,9 @@ import Header from '../components/Header';
 import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import { API_URL, DEMO_MODE } from '../config';
+import { CAN_READ_SCREENSHOTS } from '../photos/screenshots';
 import { categoryOfShot, groupSameTitle, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
+import { previewSources } from '../shots/shotPreview';
 import { CATEGORY_RESPONSE, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
@@ -29,18 +31,12 @@ async function loadCategoryView(options) {
   return { catalog, shots, authorization: headers.Authorization };
 }
 
-function thumbSource(shot, authorization, attempt) {
-  const path = `/shots/${encodeURIComponent(shot.shot_id)}/preview`;
-  if (!authorization || shot.preview_url !== path) return null;
-  const retry = attempt ? `&try=${attempt}` : '';
-  return { uri: `${API_URL}${path}?width=${THUMB_WIDTH}${retry}`, headers: { Authorization: authorization } };
-}
-
 // 썸네일을 한꺼번에 많이 부르면 서버가 잠깐 바빠서(503) 실패할 수 있어요. 조금 기다렸다가 다시 불러요.
 const RETRY_DELAYS_MS = [1500, 4000, 10000];
 
-// 진짜 캡처 그림을 보여 줘요. 예시 모드이거나 끝내 그림을 못 받으면 캡처 모양 자리표시를 그려요.
+// 진짜 캡처 그림을 보여 줘요. 사진첩에 없으면 서버 그림을 써요. 예시 모드이거나 끝내 그림을 못 받으면 캡처 모양 자리표시를 그려요.
 function Thumb({ shot, index, authorization }) {
+  const [step, setStep] = useState(0); // 그림을 찾는 곳(사진첩, 서버) 순서
   const [attempt, setAttempt] = useState(0);
   const [waiting, setWaiting] = useState(false);
   const failed = attempt > RETRY_DELAYS_MS.length;
@@ -52,19 +48,28 @@ function Thumb({ shot, index, authorization }) {
     }, RETRY_DELAYS_MS[attempt] ?? 0);
     return () => clearTimeout(timer);
   }, [waiting, attempt]);
-  const source = thumbSource(shot, authorization, attempt);
+  const sources = useMemo(() => (DEMO_MODE ? [] : previewSources(shot, {
+    apiUrl: API_URL, authorization, library: CAN_READ_SCREENSHOTS, width: THUMB_WIDTH,
+  })), [shot, authorization]);
+  const found = sources[step];
+  const source = found && attempt ? { ...found, uri: `${found.uri}&try=${attempt}` } : found;
+  const onError = () => {
+    if (!found?.headers) setStep(step + 1); // 사진첩에 없는 캡처는 기다려도 없으니 바로 다음 곳을 봐요.
+    else if (attempt < RETRY_DELAYS_MS.length) setWaiting(true);
+    else setAttempt(RETRY_DELAYS_MS.length + 1);
+  };
   if (source && !failed) {
     return (
       <View style={[styles.thumb, styles.thumbImageWrap]} accessible={false}>
         {waiting ? null : (
           <Image
-            key={attempt}
+            key={`${step}-${attempt}`}
             source={source}
             cachePolicy="memory"
             contentFit="cover"
             contentPosition="top"
-            recyclingKey={`${shot.shot_id}-${attempt}`}
-            onError={() => (attempt < RETRY_DELAYS_MS.length ? setWaiting(true) : setAttempt(RETRY_DELAYS_MS.length + 1))}
+            recyclingKey={`${shot.shot_id}-${step}-${attempt}`}
+            onError={onError}
             style={styles.thumbImage}
           />
         )}
