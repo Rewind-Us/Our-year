@@ -10,6 +10,8 @@ import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
 import Svg, { Path } from 'react-native-svg';
 import { API_URL, DEMO_MODE } from '../config';
+import { CAN_READ_SCREENSHOTS, CAN_READ_SHOT_TEXT, readShotText } from '../photos/screenshots';
+import { previewSources } from '../shots/shotPreview';
 import { cleanTitle, savedMonth, shotStatusText, shotTitle, titleCandidates } from '../shots/shotView';
 import { categoryOf, decide, editMockShot, getMockShot, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
@@ -21,7 +23,9 @@ const DECISIONS = {
   past: '지난 관심',
 };
 
-function Preview({ source, demo, label }) {
+function Preview({ sources, demo, label, missing }) {
+  const [step, setStep] = useState(0); // 그림을 찾는 곳(사진첩, 서버) 순서
+  const source = sources[step] ?? null;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [objectUrl, setObjectUrl] = useState(null);
@@ -59,13 +63,13 @@ function Preview({ source, demo, label }) {
       <SketchBorder corner={28} />
       {image && !failed ? (
         <Image
-          key={attempt}
+          key={`${step}-${attempt}`}
           source={image}
           accessibilityLabel="캡처 이미지"
           accessible
           cachePolicy="none"
           contentFit="contain"
-          onError={() => setFailed(true)}
+          onError={() => (sources[step + 1] ? setStep(step + 1) : setFailed(true))}
           style={styles.image}
         />
       ) : demo ? (
@@ -79,7 +83,7 @@ function Preview({ source, demo, label }) {
         <ActivityIndicator color={color.text} />
       ) : (
         <>
-          <Text style={styles.note}>캡처 이미지를 불러오지 못했어요.</Text>
+          <Text style={[styles.note, styles.missing]}>{missing}</Text>
           {source ? <Button label="이미지 다시 불러오기" variant="text" onPress={() => {
             setFailed(false);
             setAttempt((value) => value + 1);
@@ -144,12 +148,12 @@ function ShotCard({ shot, label, authorization, position, total, onBack, onNext,
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const working = useRef(false);
-  const previewPath = `/shots/${encodeURIComponent(shot.shot_id)}/preview`;
-  const canPreview = Boolean(authorization && shot.preview_url === previewPath);
-  const source = useMemo(() => canPreview ? {
-    uri: API_URL + previewPath,
-    headers: { Authorization: authorization },
-  } : null, [canPreview, authorization, previewPath]);
+  const { shot_id, client_shot_id, preview_url } = shot;
+  // 5초마다 새로 받은 캡처로 그림을 다시 불러오지 않게, 그림 주소에 쓰는 값이 바뀔 때만 새로 만들어요.
+  const sources = useMemo(() => (DEMO_MODE ? [] : previewSources(
+    { shot_id, client_shot_id, preview_url },
+    { apiUrl: API_URL, authorization, library: CAN_READ_SCREENSHOTS },
+  )), [shot_id, client_shot_id, preview_url, authorization]);
 
   const startEditing = () => {
     const title = shot.user_title ?? shot.display_title ?? '';
@@ -193,7 +197,12 @@ function ShotCard({ shot, label, authorization, position, total, onBack, onNext,
       eyebrow={`${savedMonth(shot)}월에 저장했어요${shot.saved_count > 1 ? `, ${shot.saved_count}번` : ''}`}
       title={shotTitle(shot)}
     >
-      <Preview source={source} demo={DEMO_MODE} label={label} />
+      <Preview
+        sources={sources}
+        demo={DEMO_MODE}
+        label={label}
+        missing={preview_url ? '캡처 이미지를 불러오지 못했어요.' : '이 휴대폰 사진첩에 캡처가 없어서 이미지는 볼 수 없어요. 캡처 이미지는 서버에 올리지 않아요.'}
+      />
       {DEMO_MODE && shot.linked ? <Linked text={shot.linked} /> : null}
       {pending || failed ? (
         <View style={styles.status} accessibilityLiveRegion="polite">
@@ -273,7 +282,12 @@ export default function ShotDetailScreen({ navigation, route }) {
   const goNext = next ? () => navigation.replace('ShotDetail', { cat, id: next, ids: data.sequence }) : null;
   const apply = (updated) => applyUpdate((previous) => ({ ...previous, shot: updated }));
   const save = async (patch) => apply(await (DEMO_MODE ? editMockShot(shot.shot_id, patch) : updateShot(shot.shot_id, patch)));
-  const retry = async () => apply(await retryShot(shot.shot_id));
+  // 글자만 올린 캡처는 사진첩에서 글자를 다시 읽어 보내요(KAN-128).
+  const canRetry = !DEMO_MODE && Boolean(shot.preview_url || CAN_READ_SHOT_TEXT);
+  const retry = async () => {
+    const ocr = shot.preview_url ? undefined : await readShotText(shot.client_shot_id);
+    apply(await retryShot(shot.shot_id, ocr));
+  };
   const choose = async (choice) => {
     // 고르면 저장하고 바로 다음 캡처로 넘어가요. 마지막 캡처면 버킷리스트로 가요.
     // 실제 모드에서 「내년에 해 볼래요」는 버킷 항목을 만들고, 서버가 캡처 결정도 next_year로 바꿔요(KAN-53).
@@ -302,7 +316,7 @@ export default function ShotDetailScreen({ navigation, route }) {
       onBack={navigation.goBack}
       onNext={goNext}
       onSave={save}
-      onRetry={DEMO_MODE ? null : retry}
+      onRetry={canRetry ? retry : null}
       onDecision={choose}
       error={error}
     />
@@ -324,6 +338,7 @@ const styles = StyleSheet.create({
   section: { gap: 8, marginTop: 16 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   note: { fontSize: 15, lineHeight: 22, color: color.subtle },
+  missing: { padding: 16, textAlign: 'center' },
   activity: { fontSize: 16, fontWeight: '700', color: color.text },
   row: { flexDirection: 'row', gap: 8 },
   half: { flex: 1, minHeight: 54 },

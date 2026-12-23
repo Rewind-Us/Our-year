@@ -28,9 +28,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ShotInput:
-    image: bytes
-    content_type: str
+    """image와 ocr 중 하나만 있어요. ocr은 아이폰이 읽은 글자예요(KAN-128)"""
+
+    image: bytes | None
+    content_type: str | None
     saved_at: datetime
+    ocr: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -66,8 +69,9 @@ COMPACT_SUFFIX = ".compact.jpg"
 
 
 def mock_analyzer(capture: ShotInput) -> ShotResult:
-    """파일 바이트가 같으면 같은 가상 결과를 돌려줘요."""
-    variant = sha256(capture.image).digest()[0] % len(MOCK_RESULTS)
+    """파일 바이트나 글자가 같으면 같은 가상 결과를 돌려줘요."""
+    data = capture.image if capture.ocr is None else "\n".join(line["t"] for line in capture.ocr["lines"]).encode()
+    variant = sha256(data).digest()[0] % len(MOCK_RESULTS)
     return MOCK_RESULTS[variant]
 
 
@@ -83,7 +87,7 @@ def model_analyzer(capture: ShotInput, model_dir: Path | None, version: str = "f
     except (ImportError, ShotModelNotConfigured) as exc:
         logger.error("캡처 모델을 불러오지 못했어요: %s", exc)
         raise ShotAnalysisError("shot_model_not_configured") from exc
-    found = pipeline(capture.image)
+    found = pipeline(capture.image) if capture.ocr is None else pipeline.predict_vision(capture.ocr)
     return ShotResult(
         target=found.target,
         activity=found.activity,
@@ -110,6 +114,7 @@ def _finish_failed(job: Job, shot: Shot, code: str, now: datetime) -> None:
     fail_job(job, code, now)
     shot.status = "failed"
     shot.error_code = code
+    shot.ocr = None
 
 
 def expire_stale_shot_jobs(
@@ -156,7 +161,7 @@ def run_shot_analysis(
 ) -> None:
     with make_session() as session:
         row = session.execute(
-            select(Shot.storage_path, Shot.content_type, Shot.saved_at)
+            select(Shot.storage_path, Shot.content_type, Shot.saved_at, Shot.ocr)
             .join(Job, Job.shot_id == Shot.id)
             .where(Job.id == job_id, Job.status == "processing")
         ).one_or_none()
@@ -168,14 +173,19 @@ def run_shot_analysis(
     error_code = "analysis_error"
     try:
         analyzer = get_shot_analyzer(settings)
-        if storage is None:
-            storage = get_photo_storage(settings)
-        data = storage.download(row.storage_path)
-        analyzed = analyzer(ShotInput(data, row.content_type, as_utc(row.saved_at)))
+        data = None
+        if row.storage_path is not None:
+            if storage is None:
+                storage = get_photo_storage(settings)
+            data = storage.download(row.storage_path)
+        elif row.ocr is None:
+            raise ShotAnalysisError("analysis_error")
+        analyzed = analyzer(ShotInput(data, row.content_type, as_utc(row.saved_at), row.ocr))
         if not 0 <= analyzed.p_skip <= 1 or analyzed.action_type not in (*get_args(ShotActionType), None):
             raise ShotAnalysisError("analysis_error")
         result = analyzed
-        compact_path = _store_compact(storage, row.storage_path, data, settings)
+        if data is not None:
+            compact_path = _store_compact(storage, row.storage_path, data, settings)
     except ShotAnalysisError as exc:
         error_code = exc.code
     except (StorageError, HTTPException):
@@ -209,6 +219,7 @@ def run_shot_analysis(
                 title_candidates=result.title_candidates,
                 hide_without_title=settings.hide_without_title(),
             )
+            shot.ocr = None  # 글자 원문은 분석에만 쓰고 남기지 않아요(KAN-128).
             job.status = "succeeded"
             job.progress_done = 1
             job.finished_at = now

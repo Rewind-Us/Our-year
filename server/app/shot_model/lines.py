@@ -43,6 +43,10 @@ BUTTON = re.compile(
 )
 BUY_BUTTONS = {"구매하기", "바로구매", "장바구니", "장바구니담기"}
 
+TALL_RATIO = 1.7  # 높이/너비가 이보다 크면 휴대폰 전체 화면으로 봐요.
+TOP_BAR, BOTTOM_BAR = 0.055, 0.07  # 상태바와 탭바 자리
+MIN_HEIGHT_RATIO = 0.6  # 줄 높이 중앙값의 이 배보다 작은 글자는 버려요.
+
 # 합치기 규칙의 가로 간격을 세로 비율로 바꾸는 값(학습 캡처의 960 x 443 화면)
 SCREEN_RATIO = 960 / 443
 
@@ -91,6 +95,25 @@ def tag_lines(lines: list[dict]) -> list[dict]:
             tags.append("계정")
         out.append({"t": z["t"].strip(), "tags": tags, "x": z["x"], "y": z["y"], "w": z["w"], "h": z["h"]})
     return out
+
+
+def vision_lines(ocr: dict) -> list[dict]:
+    """아이폰 Vision이 읽은 줄(KAN-128)을 학습 때(vision_v2.py server_lines)와 같은 순서로 정리해 표시를 붙여요.
+
+    ocr은 {"w": 화면 너비, "h": 화면 높이, "lines": 줄}이에요. gp2-v1은 이 처리를 거친 Vision 줄로 학습했어요.
+    좌표를 반올림하면 문단 합치기가 달라져서 정렬할 때만 반올림해요.
+    """
+    lines = [z for z in ocr["lines"] if z["t"].strip()]
+    if not lines:
+        return []
+    smallest = MIN_HEIGHT_RATIO * statistics.median(z["h"] for z in lines)
+    tall = ocr["h"] / ocr["w"] > TALL_RATIO
+
+    def keep(z: dict) -> bool:
+        center = z["y"] + z["h"] / 2
+        return z["h"] >= smallest and not (tall and not TOP_BAR <= center <= 1 - BOTTOM_BAR)
+
+    return tag_lines(sorted(filter(keep, lines), key=lambda z: (round(z["y"], 4), round(z["x"], 4))))
 
 
 def _rows(lines: list[dict]) -> list[list[dict]]:

@@ -72,6 +72,57 @@
     "hidden": false,
     "preview_url": "/shots/00000000-0000-4000-8000-000000000057/preview"
   },
+  "text_upload_request": {
+    "client_shot_id": "sample-a2",
+    "captured_at": "2026-05-03T09:20:00Z",
+    "consent": true,
+    "ocr": {
+      "w": 1179,
+      "h": 2556,
+      "lines": [
+        {
+          "t": "별빛 빵집",
+          "x": 0.0712345678,
+          "y": 0.2134567891,
+          "w": 0.3123456789,
+          "h": 0.0234567891,
+          "c": 1.0
+        },
+        {
+          "t": "소금빵 나오는 시간 11시",
+          "x": 0.0712345678,
+          "y": 0.2534567891,
+          "w": 0.5123456789,
+          "h": 0.0184567891,
+          "c": 0.5
+        }
+      ]
+    }
+  },
+  "text_upload": {
+    "shot_id": "00000000-0000-4000-8000-000000000128",
+    "client_shot_id": "sample-a2",
+    "saved_at": "2026-05-03T09:20:00Z",
+    "status": "queued",
+    "error_code": null,
+    "created_at": "2026-12-06T03:00:00Z",
+    "updated_at": "2026-12-06T03:00:00Z",
+    "target": null,
+    "activity": null,
+    "action_type": null,
+    "category_id": null,
+    "category_version": 2,
+    "p_skip": null,
+    "model_hidden": false,
+    "title_candidates": [],
+    "user_title": null,
+    "user_activity": null,
+    "user_restored": false,
+    "decision": null,
+    "display_title": null,
+    "hidden": false,
+    "preview_url": null
+  },
   "shots": {
     "category_version": 1,
     "items": [
@@ -175,6 +226,18 @@
       "detail": {
         "code": "shot_count_out_of_range",
         "message": "캡처는 한 사람당 2000장까지 올릴 수 있어요."
+      }
+    },
+    "image_not_found": {
+      "detail": {
+        "code": "shot_image_not_found",
+        "message": "이 캡처는 이미지를 서버에 올리지 않았어요."
+      }
+    },
+    "text_required": {
+      "detail": {
+        "code": "shot_text_required",
+        "message": "캡처의 글자를 다시 읽어 보내 주세요."
       }
     }
   },

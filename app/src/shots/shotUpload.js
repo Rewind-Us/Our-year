@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { getAllShots } from '../api/shots';
 import { mapLimit } from '../photos/mapLimit';
-import { countScreenshots, readScreenshots, requestScreenshotPermission, uploadScreenshot } from '../photos/screenshots';
+import { CAN_READ_SHOT_TEXT, countScreenshots, readScreenshots, requestScreenshotPermission, uploadScreenshot } from '../photos/screenshots';
 
 // 캡처 올리기(KAN-102). 화면이 아니라 이 모듈이 올리기를 들고 있어서, 다른 탭으로 가도 멈추지 않고 이어서 올려요.
 // 캡처 화면은 useShotUpload()로 진행 상태만 보여 줘요. 한 번에 하나만 돌아요.
 const CONCURRENCY = 4;
+// 글자만 올릴 때(KAN-128)는 캡처를 올린다고 하지 않고 읽었다고 해요.
+const DONE = CAN_READ_SHOT_TEXT ? '읽었어요' : '올렸어요';
 
 // owner는 올리기를 시작한 계정이에요. 다른 계정으로 다시 로그인하면 이전 계정의 안내 문구를 보여 주지 않아요.
 let state = { busy: false, notice: '', total: null, owner: null };
@@ -64,18 +66,18 @@ async function upload(year) {
       try {
         await uploadScreenshot(asset, signal);
         sent += 1;
-        update({ notice: `${sent} / ${pending.length}장 올렸어요.` });
+        update({ notice: `${sent} / ${pending.length}장 ${DONE}.` });
       } catch (err) {
         if ([0, 401, 403, 503].includes(err.status) || err.code === 'shot_count_out_of_range') throw err;
         failed += 1;
       }
     });
-    if (failed) update({ notice: `새 캡처 ${sent}장을 올렸어요. ${failed}장은 다시 시도해 주세요.` });
+    if (failed) update({ notice: `새 캡처 ${sent}장을 ${DONE}. ${failed}장은 다시 시도해 주세요.` });
     // 다시 올리기 중이었으면 이번에 올린 수만 세요. 전체 수(168장)와 헷갈리지 않게 「새 캡처」라고 해요(KAN-122).
-    else if (sent) update({ notice: `새 캡처 ${sent}장을 올렸어요.` });
-    else update({ notice: found ? '올릴 새 캡처가 없어요.' : '올해 저장한 캡처가 없어요.' });
+    else if (sent) update({ notice: `새 캡처 ${sent}장을 ${DONE}.` });
+    else update({ notice: found ? `${CAN_READ_SHOT_TEXT ? '읽을' : '올릴'} 새 캡처가 없어요.` : '올해 저장한 캡처가 없어요.' });
   } catch (err) {
-    const reason = err.message || '캡처를 올리지 못했어요.';
-    update({ notice: sent ? `${sent}장 올렸어요. ${reason}` : reason });
+    const reason = err.message || `캡처를 ${CAN_READ_SHOT_TEXT ? '읽지' : '올리지'} 못했어요.`;
+    update({ notice: sent ? `${sent}장 ${DONE}. ${reason}` : reason });
   }
 }
