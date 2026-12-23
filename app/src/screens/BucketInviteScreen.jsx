@@ -98,7 +98,7 @@ export default function BucketInviteScreen({ navigation, route }) {
 
         {/* 고를 게 많으면 이 부분만 스크롤하고, 아래 보내기 버튼은 늘 보이게 둬요. */}
         <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <Text style={styles.hint}>내 리스트에만 있는 것 중에서 골라요</Text>
+          <Text style={styles.hint}>{items.length ? '내 리스트에만 있는 것 중에서 골라요.' : '제안할 수 있는 게 없어요.'}</Text>
 
           <View style={styles.list}>
             <SketchBorder corner={20} />
@@ -120,7 +120,6 @@ export default function BucketInviteScreen({ navigation, route }) {
             })}
           </View>
 
-          {!items.length ? <Text style={styles.empty}>제안할 수 있는 게 없어요.</Text> : null}
           <FormMessage>{error}</FormMessage>
           <Text style={styles.label} nativeID="bucketMsg">한마디</Text>
           <TextInput
@@ -167,7 +166,6 @@ const styles = StyleSheet.create({
   list: { marginTop: 12, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#F2F2F7' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   itemTitle: { flex: 1, fontSize: 15, fontWeight: '600', color: color.text },
-  empty: { marginTop: 10, fontSize: 13, color: color.muted },
   label: { marginTop: 14, marginBottom: 6, fontSize: 13, fontWeight: '600', color: color.muted },
   input: { minHeight: 60, padding: 14, paddingTop: 12, borderRadius: 16, backgroundColor: '#F2F2F7', fontSize: 15, color: color.text, textAlignVertical: 'top' },
   send: { marginTop: 16, minHeight: 54 },

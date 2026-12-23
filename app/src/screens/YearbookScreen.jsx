@@ -572,13 +572,9 @@ export default function YearbookScreen({ navigation, route }) {
       {hasPendingMonths
         ? <Text accessibilityLiveRegion="polite" style={styles.loading}>
           {!selection && yearPhotoCount === null ? '올해 사진 전체를 불러오는 중이에요.'
-            : `월별 대표사진을 고르는 중이에요 (${frames.slice(1).filter((frame) => frame.status !== 'pending').length}/12개월).`}
+            : `${!selection && yearPhotoCount !== null ? `올해 사진 ${yearPhotoCount}장에서 ` : ''}월별 대표사진을 고르는 중이에요 (${frames.slice(1).filter((frame) => frame.status !== 'pending').length}/12개월).`}
         </Text>
         : null}
-      {/* 다 고른 뒤에는 이 안내를 숨겨요. 아래 「사진 보관함에서 고르기」가 공유 버튼 뒤로 반쯤 가려졌어요(KAN-122). */}
-      {!selection && yearPhotoCount !== null && hasPendingMonths ? (
-        <Text style={styles.loading}>올해 사진 {yearPhotoCount}장 불러왔어요.</Text>
-      ) : null}
       {selection ? (
         <Text accessibilityLiveRegion="polite" style={styles.loading}>
           선택 {selection.selectedCount}장, 올해 사진 {selection.yearCount}장
@@ -589,7 +585,9 @@ export default function YearbookScreen({ navigation, route }) {
       {limited ? <Text style={styles.loading}>허용한 사진으로 골라요. 올해 사진 전체를 보려면 설정에서 전체 접근을 허용해 주세요.</Text> : null}
       {!fixture && Platform.OS === 'ios' && loaded && linkedCount < 12 && emptyStatus !== 'no_permission' ? (
         <>
-          <Button label="사진 보관함에서 고르기" variant="secondary" onPress={() => choosePhotos()} disabled={picking} />
+          <View style={styles.pickGap}>
+            <Button label="사진 보관함에서 고르기" variant="secondary" onPress={() => choosePhotos()} disabled={picking} />
+          </View>
           {canMeasure ? (
             <Button label={timingEnabled ? '속도 측정 닫기' : '이어북 속도 측정'} variant="text" disabled={picking} onPress={() => {
               pendingTiming.current = null;
@@ -715,6 +713,7 @@ const styles = StyleSheet.create({
   seg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: color.avatar, overflow: 'hidden' },
   segFill: { height: 4, backgroundColor: color.text },
   pick: { marginTop: 18 },
+  pickGap: { marginTop: 8 },
   loading: { marginTop: 12, padding: 8, borderRadius: 6, backgroundColor: '#F2F2F2', textAlign: 'center', fontSize: 13, fontWeight: '500', color: '#595959' },
   playText: { color: color.onPrimary, fontSize: 13, fontWeight: '900' },
   offer: { borderWidth: 1, borderColor: color.line, borderRadius: 16, padding: 12, gap: 8, marginTop: 12, backgroundColor: color.background },
