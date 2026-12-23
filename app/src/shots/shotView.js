@@ -9,8 +9,8 @@ export function categoryOfShot(catalog, categoryId) {
 // 캡처 화면에서 숨긴 캡처 버튼 위에 보여 줄 안내예요. visible은 숨기지 않은 캡처 수예요(분석 중인 것도 세요).
 export function hiddenShotsNote(visible) {
   return visible
-    ? '버킷리스트와 관련 없어 보이는 캡처는 숨겨 뒀어요. 잘못 숨겨졌으면 되돌릴 수 있어요.'
-    : '버킷리스트에 담을 캡처를 찾지 못해서 모두 숨겨 뒀어요. 담고 싶은 캡처가 있으면 되돌려 주세요.';
+    ? '관련 없어 보이는 캡처는 숨겨 뒀어요.'
+    : '담을 만한 캡처가 없어 모두 숨겨 뒀어요.';
 }
 
 export function shotStatusText(shot) {
