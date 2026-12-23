@@ -7,12 +7,13 @@
 앱이 없으면 버튼 하나(「앱 설치하고 방 들어가기」)만 있는 이 페이지가 열려요. 누르면 코드를 복사하고 App Store로 가요.
 가입 마지막 단계에서 앱이 복사한 코드로 초대를 이어 받아요(1.1). 「초대 코드로 참여」에 코드를 넣어도 돼요.
 APPLE_TEAM_ID가 비어 있으면 연결 파일은 404라서 링크는 늘 이 페이지로 열려요.
+앱이 아이폰 전용이라 안드로이드에서 열면 설치 버튼 대신 「아직 아이폰만 돼요」 안내를 보여 줘요(KAN-132).
 """
 
 from html import escape
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -51,7 +52,7 @@ def apple_app_site_association() -> JSONResponse:
 
 
 @router.get("/i/{invite_code}", response_class=HTMLResponse)
-def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
+def invite_page(invite_code: str, request: Request, session: SessionDep) -> HTMLResponse:
     code = normalize_invite_code(invite_code)
     room = session.scalar(select(Room).where(Room.invite_code == code)) if code else None
     if room is None:
@@ -66,9 +67,13 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
     store = escape(get_settings().app_store_url)
     copy_text = escape(f"올해 우리는 초대 코드 {display_invite_code(room.invite_code)}")
     open_app = escape(f"ouryear://invite/{room.invite_code}")
+    base = (get_settings().public_base_url or str(request.base_url)).rstrip("/")
     head = (
         f'<meta property="og:title" content="{who} 초대했어요.">'
         f'<meta property="og:description" content="같은 날 찍은 사진을 모아 함께한 순간을 찾아봐요.">'
+        '<meta property="og:site_name" content="올해 우리는">'
+        f'<meta property="og:image" content="{escape(base)}/og-image.png">'
+        '<meta property="og:type" content="website">'
         # 웹 페이지는 거의 안 보이게, 버튼 하나만 둬요(1.1). 앱이 있으면 유니버설 링크로 이 페이지 없이 앱이 열려요.
         '<style>main{min-height:70vh;display:flex;flex-direction:column;justify-content:center;text-align:center}'
         '.who{margin:0 0 20px;color:#8A817A}'
@@ -81,6 +86,17 @@ def invite_page(invite_code: str, session: SessionDep) -> HTMLResponse:
     # 누르는 순간 초대 코드를 클립보드에 복사하고 App Store로 넘어가요. App Store는 링크 정보를 앱에 넘겨주지 않아서,
     # 앱이 가입 마지막 단계에서 클립보드의 초대 문구를 한 번 읽어 이 방으로 들어가요(app/src/invite/clipboardInvite.js).
     # 카카오톡 같은 앱 안 브라우저는 navigator.clipboard가 없을 수 있어서 execCommand 복사로 한 번 더 시도해요.
+    if "android" in request.headers.get("user-agent", "").lower():
+        # 설치 버튼을 눌러도 App Store가 열리지 않아요. 친구가 헤매지 않게 사실대로 알려요.
+        body = (
+            f'<p class="who">{who} 초대했어요.</p>'
+            '<h1>올해 우리는 앱은 아직 아이폰만 돼요</h1>'
+            '<p>안드로이드 버전은 준비 중이에요. 초대한 친구에게 아이폰 친구와 먼저 해 보라고 알려 주세요.</p>'
+            f'<p class="code">초대 코드 {shown}</p>'
+        )
+        response = page("올해 우리는 초대", body, head=head, noindex=True)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     body = (
         f'<p class="who">{who} 초대했어요.</p>'
         f'<a class="cta" id="install" href="{store}" data-copy="{copy_text}">앱 설치하고 방 들어가기</a>'

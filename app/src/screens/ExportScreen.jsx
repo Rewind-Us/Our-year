@@ -266,7 +266,7 @@ export default function ExportScreen({ navigation, route }) {
               </View>
               <View style={styles.cardFoot}>
                 <Text style={styles.cardBrand}>{year}</Text>
-                <Text style={styles.cardBrand}>rewind us</Text>
+                <Text style={styles.cardBrand}>올해 우리는</Text>
               </View>
             </View>
           )}

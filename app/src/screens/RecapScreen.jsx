@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -13,6 +14,7 @@ import Snow from '../components/Snow';
 import { TARGET_YEAR } from '../config';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
+import { askReviewOnce, takeShareNudge } from '../share/recapNudge';
 import { color, font, space } from '../theme';
 
 // 07 회고 카드
@@ -31,7 +33,25 @@ export default function RecapScreen({ navigation, route }) {
   const { width } = useWindowDimensions();
   const side = Math.max((width - CARD) / 2, space.md);
 
-  const done = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+  // 회고를 처음 본 순간에 한 번만 「친구에게 보여 주기」를 권해요(KAN-132).
+  const [nudge, setNudge] = useState(false);
+  const hasMoments = moments.length > 0;
+  useEffect(() => {
+    if (!hasMoments) return undefined;
+    let alive = true;
+    takeShareNudge(roomId).then((show) => { if (alive && show) setNudge(true); });
+    return () => { alive = false; };
+  }, [hasMoments, roomId]);
+  const shareFirst = () => {
+    setNudge(false);
+    navigation.navigate('Export', { roomId, from: 'recap', momentId: moments[0].candidate_id });
+  };
+
+  // 회고를 다 보고 나갈 때 별점을 한 번 물어요. 순간이 하나도 없으면 묻지 않아요.
+  const done = () => {
+    if (hasMoments) askReviewOnce();
+    navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -91,7 +111,17 @@ export default function RecapScreen({ navigation, route }) {
           ))}
         </ScrollView>
       )}
-      {moments.length > 1 ? <Text style={styles.hint}>옆으로 넘겨서 다음 순간 보기 →</Text> : null}
+      {nudge ? (
+        // 작은 화면에서도 카드가 눌리지 않게 한 줄로 두고, 떠 있는 동안은 넘기기 안내를 숨겨요.
+        <View style={styles.nudge}>
+          <SketchBorder corner={16} />
+          <Text style={styles.nudgeText}>친구에게 보여 줄까요?</Text>
+          <Button variant="pill" label="공유하기" onPress={shareFirst} />
+          <Pressable accessibilityRole="button" accessibilityLabel="공유 권유 닫기" hitSlop={10} onPress={() => setNudge(false)} style={styles.nudgeClose}>
+            <Text style={styles.nudgeCloseLabel}>✕</Text>
+          </Pressable>
+        </View>
+      ) : moments.length > 1 ? <Text style={styles.hint}>옆으로 넘겨서 다음 순간 보기 →</Text> : null}
       <View style={styles.footer}>
         <Button onPress={() => navigation.navigate('Yearbook', { roomId })}>
           <View style={styles.playRow}>
@@ -122,6 +152,10 @@ const styles = StyleSheet.create({
   when: { fontSize: 16, fontWeight: '800', color: color.text },
   share: { width: 36, height: 36, marginVertical: -6, marginRight: -4, borderRadius: 18, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
   hint: { marginTop: 8, textAlign: 'center', fontSize: 13, color: color.muted },
+  nudge: { marginTop: 8, marginHorizontal: space.lg, paddingVertical: 8, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, backgroundColor: color.background },
+  nudgeText: { flex: 1, fontSize: 15, fontWeight: '700', color: color.text },
+  nudgeClose: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  nudgeCloseLabel: { fontSize: 16, color: color.muted },
   footer: { paddingHorizontal: space.lg, paddingTop: 14, paddingBottom: space.md },
   playRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   playLabel: { ...font.button, color: color.onPrimary },
