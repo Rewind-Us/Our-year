@@ -79,31 +79,3 @@ def _encode(image, fmt: str, icc_profile: bytes | None) -> bytes:
     image.save(out, fmt, **options)
     return out.getvalue()
 
-
-def compact_jpeg(data: bytes, max_edge: int, quality: int) -> bytes | None:
-    """긴 변을 max_edge 이하로 줄인 JPEG를 돌려줘요. 더 작아지지 않거나 읽지 못하면 None이에요.
-
-    분석이 끝난 캡처를 보관용으로 줄일 때 써요(KAN-134). 투명한 PNG는 흰 배경에 얹어요.
-    """
-    if Image is None or max_edge <= 0:
-        return None
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            if image.size[0] * image.size[1] > MAX_PIXELS:
-                return None
-            image = ImageOps.exif_transpose(image)
-            if image.mode in ("RGBA", "LA", "P"):
-                image = image.convert("RGBA")
-                background = Image.new("RGB", image.size, (255, 255, 255))
-                background.paste(image, mask=image.getchannel("A"))
-                image = background
-            elif image.mode != "RGB":
-                image = image.convert("RGB")
-            image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-            out = io.BytesIO()
-            image.save(out, "JPEG", quality=quality, optimize=True)
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        logger.info("캡처를 줄이지 못해 원본을 그대로 둬요: %s", exc)
-        return None
-    compact = out.getvalue()
-    return compact if len(compact) < len(data) else None

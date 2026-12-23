@@ -201,7 +201,7 @@ function ShotCard({ shot, label, authorization, position, total, onBack, onNext,
         sources={sources}
         demo={DEMO_MODE}
         label={label}
-        missing={preview_url ? '캡처 이미지를 불러오지 못했어요.' : '이 휴대폰 사진첩에 캡처가 없어서 이미지는 볼 수 없어요. 캡처 이미지는 서버에 올리지 않아요.'}
+        missing={preview_url ? '캡처 이미지를 불러오지 못했어요.' : '이 휴대폰 사진첩에 캡처가 없어서 이미지는 볼 수 없어요. 캡처 이미지는 서버에 남겨 두지 않아요.'}
       />
       {DEMO_MODE && shot.linked ? <Linked text={shot.linked} /> : null}
       {pending || failed ? (
