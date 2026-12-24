@@ -66,46 +66,6 @@ test('화질은 4점 통과에만 쓰고 미적 점수 동점은 사진 ID로 �
   assert.equal(assessed.filter((id) => id === 'beauty').length, 1);
 });
 
-test('화질을 통과한 인물컷이 있으면 나머지 사진은 NIMA에 넘기지 않는다', async () => {
-  const photos = [{ id: 'menu' }, { id: 'friend' }, { id: 'other-person' }];
-  const scored = [];
-  const winner = await pickYearbookPhoto(photos, async ({ id }) => {
-    scored.push(id);
-    return { technical: 5, aesthetic: id === 'friend' ? 7 : 5 };
-  }, () => false, undefined, {
-    detectPerson: async ({ id }) => id !== 'menu',
-  });
-  assert.deepEqual(scored, ['friend', 'other-person']);
-  assert.deepEqual(winner, { status: 'recommended', photo: photos[1] });
-});
-
-test('인물컷이 화질 미달이면 사람 우선만 나머지 사진을 평가한다', async () => {
-  const photos = [{ id: 'landscape' }, { id: 'blurred-person' }, { id: 'could-not-detect' }];
-  const scored = [];
-  const score = async ({ id }) => {
-    scored.push(id);
-    return { technical: id === 'landscape' ? 5 : 3.99, aesthetic: 7 };
-  };
-  const detectPerson = async ({ id }) => {
-    if (id === 'could-not-detect') throw Error('Photo is unavailable');
-    return id === 'blurred-person';
-  };
-  const only = await pickYearbookPhoto(photos, score, () => false, undefined, { detectPerson, peopleOnly: true });
-  assert.deepEqual(only, { status: 'below_quality_threshold' });
-  assert.deepEqual(scored, ['blurred-person']);
-  scored.length = 0;
-  const priority = await pickYearbookPhoto(photos, score, () => false, undefined, { detectPerson });
-  assert.deepEqual(priority, { status: 'recommended', photo: photos[0] });
-  assert.deepEqual(scored, ['blurred-person', 'landscape', 'could-not-detect']);
-});
-
-test('인물컷이 한 장도 없는 달은 사람만 모드에서 비워 둔다', async () => {
-  const result = await pickYearbookPhoto([{ id: 'landscape' }],
-    async () => assert.fail('Person-only mode should skip NIMA'), () => false, undefined,
-    { detectPerson: async () => false, peopleOnly: true });
-  assert.deepEqual(result, { status: 'no_people' });
-});
-
 test('잇기 확정 월을 조회하지 않고 실패, 화질 미달, 빈 달을 구분한다', async () => {
   const calls = [];
   const results = new Map();
@@ -124,9 +84,9 @@ test('잇기 확정 월을 조회하지 않고 실패, 화질 미달, 빈 달을
         return { technical: id === '2' ? 3 : 6, aesthetic: 5 };
       };
     },
-    loadPersonDetector: async () => async ({ id }) => {
+    loadClassifier: async () => async ({ id }) => {
       detected.push(id);
-      return true;
+      return { category: 0, confidence: 0.8 };
     },
     pickFallback: () => assert.fail('NIMA가 반환한 화질 미달을 다른 사진으로 채우지 않는다'),
     onMonth: (month, result) => results.set(month, result),
@@ -134,7 +94,7 @@ test('잇기 확정 월을 조회하지 않고 실패, 화질 미달, 빈 달을
   });
   assert.equal(modelLoads, 1);
   assert.deepEqual(calls, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-  assert.deepEqual(detected, ['2', '3', '4']);
+  assert.deepEqual(detected, ['4']);
   assert.equal(results.get(2).status, 'below_quality_threshold');
   assert.equal(results.get(3).status, 'unavailable');
   assert.deepEqual(results.get(4), { status: 'recommended', photo: { id: '4' } });
@@ -159,7 +119,7 @@ test('모델이 없으면 기존 규칙을 쓰고 화면이 닫히면 다음 달
   assert.deepEqual(result, { status: 'fallback', photo: { id: 'legacy-choice' } });
 });
 
-test('화질을 통과한 인물컷을 미적 점수 순으로 최대 세 장 추천한다', async () => {
+test('화질과 분류를 통과한 사진을 미적 점수 순으로 최대 세 장 추천한다', async () => {
   const ratings = {
     blurred: { technical: 3, aesthetic: 10 },
     scenery: { technical: 8, aesthetic: 10 },
@@ -173,8 +133,51 @@ test('화질을 통과한 인물컷을 미적 점수 순으로 최대 세 장 �
   const result = await pickYearbookPhoto(photos, async ({ id }) => {
     evaluated.push(id);
     return ratings[id];
-  }, () => false, undefined, { detectPerson: async ({ id }) => id !== 'scenery', rankLimit: 3 });
+  }, () => false, undefined, { classify: async ({ id }) => ({ category: id === 'scenery' ? 4 : 0, confidence: 0.8 }), rankLimit: 3 });
   assert.equal(result.photo.id, 'b');
   assert.deepEqual(result.candidates.map(({ id }) => id), ['b', 'a', 'c']);
-  assert.ok(!evaluated.includes('scenery'));
+  assert.ok(evaluated.includes('scenery'));
+});
+
+test('스크린샷과 저장 이미지를 채점 전에 빼고 상위 통과 후보에서 멈춘다', async () => {
+  const photos = [{id:'capture',mediaSubtypes:['screenshot']},{id:'saved',filename:'a.PNG'},
+    ...['a','b','c','d'].map(id=>({id}))];
+  const scored = [], checked = [];
+  const result = await pickYearbookPhoto(photos, async ({id}) => {
+    scored.push(id);
+    return {technical:4, aesthetic:7};
+  }, () => false, undefined, {classify:async ({id}) => {
+    checked.push(id);
+    return {category:id==='a'?1:4,confidence:id==='c'?.4899:.49};
+  }});
+  assert.deepEqual(scored,['a','b','c','d']);
+  assert.deepEqual(checked,['a','b','c']);
+  assert.equal(result.photo.id,'c');
+});
+
+test('모두 제외된 결과는 추론 실패와 구분하고 차순위로 보완한다', async () => {
+  const run = classify => pickYearbookPhoto([{id:'a'},{id:'b'}],async()=>({technical:5,aesthetic:6}),
+    ()=>false,undefined,{classify});
+  assert.equal((await run(async()=>({category:6,confidence:.45}))).status,'all_filtered');
+  assert.equal((await run(async()=>({category:0,confidence:NaN}))).status,'unavailable');
+  assert.equal((await run(async ({id})=>{
+    if (id==='a') throw Error('read');
+    return {category:0,confidence:.7};
+  })).photo.id,'b');
+});
+
+test('분류 중 취소하면 후보를 확정하지 않는다', async () => {
+  let stopped=false;
+  const result=await pickYearbookPhoto([{id:'a'}],async()=>({technical:5,aesthetic:7}),()=>stopped,
+    undefined,{classify:async()=>{stopped=true;return {category:0,confidence:.9};}});
+  assert.equal(result,null);
+});
+
+test('분류 모델을 불러오지 못하면 NIMA 단독 사용을 표시한다', async () => {
+  let result;
+  await fillYearbookMonths({confirmedMonths:new Set(),loadMonth:async()=>[{id:'a'}],
+    loadScorer:async()=>async()=>({technical:5,aesthetic:7}),loadClassifier:async()=>null,
+    onMonth:(_,r)=>{result=r;},isCancelled:()=>!!result});
+  assert.equal(result.photo.id,'a');
+  assert.equal(result.classifierUnavailable,true);
 });

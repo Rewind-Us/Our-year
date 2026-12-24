@@ -100,14 +100,14 @@ npx expo run:ios --device
 ```
 
 1. 예시 모드의 첫 화면이나 테스트 방의 회고에서 「이어북 만들기」를 눌러요. 아이폰 사진 권한을 허용하면 올해 사진을 끝까지 읽어요. 제한된 접근을 선택하면 허용한 사진만 평가해요.
-2. 잇기로 확정한 달을 건너뛰고, 빈 달의 사진을 휴대폰에서만 평가해요. 개발 빌드는 인물 검출 점수가 0.5 이상인 사진을 먼저 NIMA로 평가해요. 화질 4점은 통과 기준이에요. 통과한 인물컷은 미적 점수로 순위를 정하고 동점이면 사진 ID 순서로 골라요. 통과한 인물컷이 없으면 그 달의 나머지 사진에 같은 NIMA 기준을 적용해요. 현재 기기에 없는 iCloud 사진은 건너뛰어요.
-3. 첫 실행에서는 고정된 가중치를 내려받아 SHA-256을 확인하고 앱 캐시에 저장해요. 캐시가 유효하면 오프라인에서도 평가할 수 있어요. [NIMA LiteRT](https://huggingface.co/litert-community/NIMA-LiteRT), [EfficientDet-Lite0 INT8](https://huggingface.co/litert-community/MediaPipe-ObjectDetector-EfficientDet-Lite0).
+2. 잇기로 확정한 달은 유지해요. 빈 달에서는 NIMA 화질 4점 이상인 사진을 미적 점수순으로 정렬해요. 동점이면 사진 ID 순서로 골라요. 상위 사진부터 MobileNetV3-Small로 검사하고 통과한 사진을 최대 3장까지 추천해요.
+3. [NIMA LiteRT](https://huggingface.co/litert-community/NIMA-LiteRT) 가중치는 내려받아 검증하고 캐시에 저장해요. 네이티브 앱은 assets/yearbook/yearbook49.tflite를 함께 배포해요. 모니터가 가장 높은 점수를 받으면 신뢰도 49% 이상일 때 제외해요. 문서, 화면 캡처, 가격표 등 정보 기록, 실수 촬영, 신분증 등이 1위이면 별도 기준 없이 제외해요.
 
 아이폰 Expo Go의 예시 첫 화면에서 「이어북 만들기」를 누르면 앱 안에서 올해 사진을 골라요. 105장을 한 번에 선택하거나 「전체 선택」을 누른 뒤 「선택한 105장으로 이어북 만들기」를 눌러요. 허용된 사진의 ID와 촬영일로 선택을 끝내고, 평가할 때마다 224픽셀 미리보기를 요청해요. iCloud에 있는 사진은 미리보기를 가져오는 데 시간이 걸릴 수 있어요. 아이폰 개발 빌드의 「사진 보관함에서 고르기」는 iOS 시스템 선택창을 사용해요.
 
-예시 모드의 Expo Go에서는 모델 파일을 받아 기기 내 WebAssembly로 EfficientDet과 NIMA를 실행해요. 사진 분석은 기기에서 끝나요. EfficientDet을 준비할 수 없으면 NIMA로 이어서 고르고, NIMA를 준비하지 못하면 촬영일 규칙을 사용하고 화면에 표시해요. 재현 테스트는 `node --test src/photos/yearbookPicking.test.mjs`로 실행해요.
+예시 모드의 Expo Go에서는 WebView에서 NIMA와 hard49 분류기를 실행해요. 분류기를 준비할 수 없으면 NIMA로 이어서 고르고, NIMA를 준비하지 못하면 촬영일 규칙을 사용해요. 사진 분석은 기기에서 끝나요.
 
-같은 달의 사진으로 기존 NIMA와 인물 우선을 비교할 때는 별도로 배포한 [아이폰 비교 시연](https://our-year-photo-picking.kwonyc5820.chatgpt.site/iphone)에서 「한 달 사진 비교」를 열어요. 두 방식이 고른 사진과 분석 시간을 나란히 보여 줘요. 시간 측정에는 모델 준비와 사진 미리보기 생성 시간이 빠져요.
+테스트는 앱 폴더에서 `node --import ./scripts/resolve-js.mjs --test src/photos/yearbookPicking.test.mjs src/photos/yearbookClassifier.test.mjs`로 실행해요. iOS 내보내기 후 dist/metadata.json의 fileMetadata.ios.assets에 tflite가 포함됐는지 확인해요.
 
 아이폰 Expo Go로 시연할 때는 PC의 Expo CLI와 아이폰의 Expo Go에 같은 Expo 계정으로 로그인해요. 같은 Wi-Fi에 연결하고, Windows PowerShell에서는 아래처럼 서버를 실행해요.
 

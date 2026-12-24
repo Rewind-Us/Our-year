@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { PERSON_MIN_CONFIDENCE } from './efficientDet';
 import { readNimaPreview } from './nima';
 import { YEARBOOK_TECHNICAL_MIN } from './yearbookPicking';
 
-const DEMO_URL = 'https://our-year-photo-picking.kwonyc5820.chatgpt.site/expo-go/engine-v3';
+const DEMO_URL = 'https://our-year-photo-picking.kwonyc5820.chatgpt.site/expo-go/engine-v5';
 const TIMEOUT = 45000;
 
 export function useYearbookDemoScorer() {
@@ -99,14 +98,10 @@ export function useYearbookDemoScorer() {
     }
   }, [analyze, prepare]);
 
-  const loadPersonDetector = useCallback(async () => {
+  const loadClassifier = useCallback(async () => {
     try {
-      await prepare('person');
-      return async (photo) => {
-        const { confidence } = await analyze('person', photo);
-        if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error('인물 점수가 유효하지 않아요.');
-        return confidence >= PERSON_MIN_CONFIDENCE;
-      };
+      await prepare('hard49');
+      return photo => analyze('hard49', photo);
     } catch {
       return null;
     }
@@ -116,7 +111,7 @@ export function useYearbookDemoScorer() {
 
   return {
     loadScorer,
-    loadPersonDetector,
+    loadClassifier,
     modelView: (
       <WebView
         ref={view}
