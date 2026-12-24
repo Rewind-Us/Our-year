@@ -2,25 +2,27 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path, SvgXml } from 'react-native-svg';
+import { SvgXml } from 'react-native-svg';
 import { useAuth } from '../auth/AuthProvider';
 import { getBucket as getServerBucket } from '../api/bucket';
+import { getAuthorizationHeaders } from '../api/client';
 import { getAllShots, getShotCategories } from '../api/shots';
 import { listHiddenShots } from '../api/shotsHidden';
-import { RINGS, SHOTS_BOX } from '../art/drawings';
-import { ARROW } from '../art/icons';
+import { SHOTS_BOX } from '../art/drawings';
+import { ARROW, CHEVRON, EYE_CLOSED } from '../art/icons';
 import Button from '../components/Button';
 import PillButton from '../components/PillButton';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { FormMessage } from '../components/FieldGroup';
 import Icon from '../components/Icon';
+import ShotImage from '../components/ShotImage';
 import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { CAN_READ_SCREENSHOTS, CAN_READ_SHOT_TEXT, countScreenshots } from '../photos/screenshots';
 import { startShotUpload, useShotUpload } from '../shots/shotUpload';
-import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote } from '../shots/shotView';
+import { ALL_HIDDEN_NOTE, HIDDEN_SHOTS_ROUTE, categoryOfShot, coverShots } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
@@ -52,21 +54,26 @@ function useScreenshotCount() {
 }
 
 async function readDashboard(options) {
-  const [catalog, shots, hidden, bucket] = await Promise.all([
+  const [catalog, shots, hidden, bucket, headers] = await Promise.all([
     getShotCategories(options),
     getAllShots({}, options),
     getAllShots({ hidden_only: true }, options),
     // 버킷리스트를 못 불러와도 캡처 화면은 보여 줘요.
     getServerBucket(options).catch(() => null),
+    getAuthorizationHeaders().catch(() => ({})),
   ]);
-  const counts = new Map();
+  const byCategory = new Map();
   for (const shot of shots) {
     const id = categoryOfShot(catalog, shot.category_id)?.category_id;
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+    byCategory.set(id, [...(byCategory.get(id) ?? []), shot]);
   }
   return {
     categories: [...catalog.items].sort((a, b) => a.order - b.order)
-      .map((category) => ({ ...category, count: counts.get(category.category_id) ?? 0 })),
+      .map((category) => {
+        const own = byCategory.get(category.category_id) ?? [];
+        return { ...category, count: own.length, covers: coverShots(own) };
+      }),
+    authorization: headers.Authorization,
     hiddenCount: hidden.length,
     pendingCount: shots.filter((shot) => shot.status === 'queued' || shot.status === 'analyzing').length,
     visibleCount: shots.length,
@@ -74,27 +81,46 @@ async function readDashboard(options) {
   };
 }
 
-// 관심사는 손그림 동그라미 안에 이름, 아래에 개수를 써요.
-function CategoryGrid({ categories, navigation }) {
+// 목록 카드에 들어가는 작은 그림이에요(긴 변).
+const COVER_WIDTH = 360;
+
+function CategoryCard({ label, count, onPress, children }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${count}개`} onPress={onPress} style={styles.cat}>
+      <SketchBorder corner={24} />
+      <View style={styles.cover}>
+        {children}
+        <View style={styles.coverEdge} pointerEvents="none" />
+      </View>
+      <View style={styles.catRow}>
+        <Text style={styles.catLabel} numberOfLines={1}>{label}</Text>
+        <Text style={styles.catCount}>{count}개</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+// 관심사마다 저장한 캡처 두 장과 이름, 개수를 보여 줘요. 숨긴 캡처는 맨 뒤에 같은 카드로 두고 그림은 보여 주지 않아요.
+function CategoryGrid({ categories, hidden, authorization, navigation }) {
   return (
     <View style={styles.grid}>
-      {categories.map((c, i) => (
-        <Pressable
-          key={c.category_id}
-          accessibilityRole="button"
-          accessibilityLabel={`${c.label} ${c.count}개`}
-          onPress={() => navigation.navigate('ShotCategory', { cat: c.category_id })}
-          style={styles.cat}
-        >
-          <View style={styles.ring}>
-            <Svg width={104} height={104} viewBox="0 0 104 104" style={styles.ringArt}>
-              <Path d={RINGS[i % RINGS.length]} stroke={color.ink} strokeWidth={1.3} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            </Svg>
-            <Text style={styles.catLabel}>{c.label}</Text>
-          </View>
-          <Text style={styles.catCount}>{c.count}개</Text>
-        </Pressable>
+      {categories.map((c) => (
+        <CategoryCard key={c.category_id} label={c.label} count={c.count} onPress={() => navigation.navigate('ShotCategory', { cat: c.category_id })}>
+          {[0, 1].map((slot) => {
+            const shot = c.covers[slot];
+            const blank = <View key={slot} style={[styles.slot, slot ? styles.slotDark : null]} />;
+            if (!shot) return blank;
+            return <ShotImage key={shot.shot_id} shot={shot} authorization={authorization} width={COVER_WIDTH} style={styles.slot} fallback={blank} />;
+          })}
+        </CategoryCard>
       ))}
+      {hidden ? (
+        <CategoryCard label="숨긴 캡처" count={hidden} onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hidden })}>
+          <View style={[styles.slot, styles.slotHidden]}>
+            <Icon paths={EYE_CLOSED} size={30} stroke="#8C8780" strokeWidth={1.6} />
+          </View>
+        </CategoryCard>
+      ) : null}
     </View>
   );
 }
@@ -119,18 +145,21 @@ function Heading({ total, onReview }) {
   );
 }
 
-// 숨긴 캡처가 많으면 관심사가 비어 보여서, 왜 숨겼고 어디서 되돌리는지 알려 줘요(KAN-134).
-// 전체 캡처, 숨긴 캡처로 가는 버튼을 한 줄에 두고, 숨긴 이유는 그 아래 한 줄로 적어요.
-function ShotLinks({ visible, hidden, navigation }) {
-  if (!visible && !hidden) return null;
+// 캡처가 모두 숨겨지면 관심사가 비어 보여서, 왜 비었는지 알려 줘요(KAN-134).
+function CategoryHeading({ visible, hidden, navigation }) {
   return (
-    <View style={styles.links}>
-      <View style={styles.linkRow}>
-        {visible ? <PillButton label="전체 캡처 보기" arrow={false} onPress={() => navigation.navigate('ShotCategory')} /> : null}
-        {hidden ? <PillButton label={`숨긴 캡처 ${hidden}장`} arrow={false} onPress={() => navigation.navigate(HIDDEN_SHOTS_ROUTE, { total: hidden })} /> : null}
+    <>
+      <View style={styles.sectionRow}>
+        <Text accessibilityRole="header" style={styles.section}>관심사</Text>
+        {visible ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="전체 캡처 보기" hitSlop={12} onPress={() => navigation.navigate('ShotCategory')} style={styles.all}>
+            <Text style={styles.allLabel}>전체 보기</Text>
+            <Icon paths={CHEVRON} size={14} stroke={color.muted} strokeWidth={2.4} />
+          </Pressable>
+        ) : null}
       </View>
-      {hidden ? <Text style={styles.hiddenNote}>{hiddenShotsNote(visible)}</Text> : null}
-    </View>
+      {hidden && !visible ? <Text style={styles.hiddenNote}>{ALL_HIDDEN_NOTE}</Text> : null}
+    </>
   );
 }
 
@@ -179,15 +208,11 @@ function RealShots({ navigation }) {
             </Text>
           ) : null}
         </View>
-        <ShotLinks visible={data?.visibleCount} hidden={data?.hiddenCount} navigation={navigation} />
-        <View style={styles.sectionRow}>
-          <Text style={styles.section}>관심사</Text>
-          <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
-        </View>
+        <CategoryHeading visible={data?.visibleCount} hidden={data?.hiddenCount} navigation={navigation} />
         <FormMessage>{error?.message}</FormMessage>
         {!data && !error ? <Text style={styles.heroLabel}>불러오는 중이에요.</Text> : null}
         {error ? <Button label="다시 불러오기" variant="text" onPress={reload} /> : null}
-        <CategoryGrid categories={data?.categories ?? []} navigation={navigation} />
+        <CategoryGrid categories={data?.categories ?? []} hidden={data?.hiddenCount} authorization={data?.authorization} navigation={navigation} />
         {data && data.bucketCount !== null ? <BucketCard count={data.bucketCount} navigation={navigation} /> : null}
       </ScrollView>
       <TabBar navigation={navigation} current="Shots" />
@@ -214,20 +239,18 @@ function DemoShots({ navigation }) {
     listHiddenShots().then(({ items }) => { if (active) setHiddenCount(items.length); }).catch(() => {});
     return () => { active = false; };
   }, []));
-  const categories = CATEGORIES
-    .map((c) => ({ ...c, count: SHOTS.filter((s) => !s.hidden && s.category_id === c.category_id).length }));
+  const categories = CATEGORIES.map((c) => {
+    const own = SHOTS.filter((s) => !s.hidden && s.category_id === c.category_id);
+    return { ...c, count: own.length, covers: coverShots(own) };
+  });
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Snow />
       <ScrollView contentContainerStyle={styles.content}>
         <Heading total={total ?? SAMPLE_TOTAL} onReview={() => navigation.navigate('ShotDetail')} />
-        <ShotLinks visible={SHOTS.filter((s) => !s.hidden).length} hidden={hiddenCount} navigation={navigation} />
-        <View style={styles.sectionRow}>
-          <Text style={styles.section}>관심사</Text>
-          <Text style={styles.sectionNote}>자동으로 묶었어요</Text>
-        </View>
-        <CategoryGrid categories={categories} navigation={navigation} />
+        <CategoryHeading visible={SHOTS.filter((s) => !s.hidden).length} hidden={hiddenCount} navigation={navigation} />
+        <CategoryGrid categories={categories} hidden={hiddenCount} navigation={navigation} />
         <BucketCard count={bucketCount} navigation={navigation} />
       </ScrollView>
       <TabBar navigation={navigation} current="Shots" />
@@ -254,17 +277,21 @@ const styles = StyleSheet.create({
   upload: { marginTop: 16, gap: 6 },
   heroLabel: { fontSize: 14, color: color.subtle },
   status: { fontSize: 14, lineHeight: 20, color: color.subtle, textAlign: 'center' },
-  links: { marginTop: 18, gap: 10, alignItems: 'center' },
-  linkRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
-  hiddenNote: { fontSize: 13, lineHeight: 18, color: color.subtle, textAlign: 'center' },
+  hiddenNote: { marginBottom: 12, fontSize: 13, lineHeight: 18, color: color.subtle },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 26, marginBottom: 12 },
   section: { fontSize: 20, fontWeight: '800', color: color.text },
-  sectionNote: { fontSize: 13, color: color.muted },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 16, columnGap: 10 },
-  cat: { width: '48%', alignItems: 'center', gap: 8 },
-  ring: { width: 104, height: 104, borderRadius: 52, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
-  ringArt: { position: 'absolute', left: 0, top: 0, overflow: 'visible' },
-  catLabel: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3, color: color.text },
+  all: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  allLabel: { fontSize: 14, fontWeight: '700', color: color.text },
+  // 두 칸씩 놓아요. 카드가 홀수면 마지막 칸은 비워 둬요.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  cat: { width: '48.5%', padding: 9, paddingBottom: 13, gap: 10, borderRadius: 24, backgroundColor: color.background },
+  cover: { height: 88, borderRadius: 17, overflow: 'hidden', flexDirection: 'row', gap: 2 },
+  coverEdge: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(30,26,23,0.16)' },
+  slot: { flex: 1, backgroundColor: '#E8E8ED' },
+  slotDark: { backgroundColor: '#DADBE0' },
+  slotHidden: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F7F6F4' },
+  catRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 6, paddingHorizontal: 8 },
+  catLabel: { flexShrink: 1, fontSize: 16, fontWeight: '800', letterSpacing: -0.3, color: color.text },
   catCount: { fontSize: 13, color: color.muted },
   bucket: { marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 18, paddingHorizontal: 22, borderRadius: 24, backgroundColor: color.soft },
   bucketText: { gap: 2 },
