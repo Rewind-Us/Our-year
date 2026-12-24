@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { CLOTHESLINE, PIN } from '../art/drawings';
 import { UPLOAD } from '../art/icons';
 import Button from '../components/Button';
 import Header from '../components/Header';
@@ -19,9 +18,7 @@ import { color, font, space } from '../theme';
 
 // 07 회고 카드
 // 둘 다 「맞아요」한 순간을 두 사람의 시선으로 나란히 보여 줘요.
-// 순간마다 빨랫줄에 집게로 걸린 카드예요. 옆으로 넘겨서 다음 순간을 봐요.
-const CARD = 300;
-const GAP = 24;
+// 순간마다 카드 하나씩, 위아래로 스크롤해서 봐요.
 export default function RecapScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { room, data, now, myName, friendName } = useLinking(roomId, { poll: true });
@@ -29,9 +26,6 @@ export default function RecapScreen({ navigation, route }) {
   const friendLabel = room?.partner_left ? '친구가 나갔어요' : `${friendName}의 사진`;
   const moments = data ? recapItems(data, now) : [];
   const year = TARGET_YEAR;
-  // 첫 카드가 어느 폭의 화면에서든 가운데에 오도록 좌우 여백을 계산해요.
-  const { width } = useWindowDimensions();
-  const side = Math.max((width - CARD) / 2, space.md);
 
   // 회고를 처음 본 순간에 한 번만 「친구에게 보여 주기」를 권해요(KAN-132).
   const [nudge, setNudge] = useState(false);
@@ -65,54 +59,39 @@ export default function RecapScreen({ navigation, route }) {
       <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
       <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
       {data && !moments.length ? (
-        <View style={styles.lineWrap}>
+        <View style={styles.listWrap}>
           <Text style={styles.empty}>아직 둘 다 맞다고 한 순간이 없어요</Text>
         </View>
       ) : (
-        <ScrollView
-          horizontal
-          snapToInterval={CARD + GAP}
-          decelerationRate="fast"
-          contentContainerStyle={[styles.line, { paddingHorizontal: side }]}
-          style={styles.lineWrap}
-        >
+        <ScrollView contentContainerStyle={styles.list} style={styles.listWrap}>
           {moments.map((m) => (
-            <View key={m.candidate_id} style={styles.slot}>
-              <Svg width={CARD + 24} height={30} viewBox="0 0 324 30" style={styles.rope} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                <Path d={CLOTHESLINE} fill="none" stroke={color.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
-              </Svg>
-              <Svg width={18} height={34} viewBox="0 0 18 34" style={styles.pin} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                <Path d={PIN} fill={color.primary} stroke={color.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-                <Path d="M9 6 L9 28" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" />
-              </Svg>
-              <SketchCard style={styles.card}>
-                <View style={styles.pair}>
-                  <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
-                  <PhotoBox uri={friendPhoto(m)?.preview_url} label={friendLabel} style={styles.photo} />
-                </View>
-                <View style={styles.pair}>
-                  <Text style={styles.caption}>{myName}의 시선</Text>
-                  <Text style={styles.caption}>{friendName}의 시선</Text>
-                </View>
-                <View style={styles.foot}>
-                  <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="이 순간 공유, 저장"
-                    onPress={() => navigation.navigate('Export', { roomId, from: 'recap', momentId: m.candidate_id })}
-                    style={styles.share}
-                  >
-                    <SketchBorder corner={18} />
-                    <View><Icon paths={UPLOAD} size={16} /></View>
-                  </Pressable>
-                </View>
-              </SketchCard>
-            </View>
+            <SketchCard key={m.candidate_id} style={styles.card}>
+              <View style={styles.pair}>
+                <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
+                <PhotoBox uri={friendPhoto(m)?.preview_url} label={friendLabel} style={styles.photo} />
+              </View>
+              <View style={styles.pair}>
+                <Text style={styles.caption}>{myName}의 시선</Text>
+                <Text style={styles.caption}>{friendName}의 시선</Text>
+              </View>
+              <View style={styles.foot}>
+                <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="이 순간 공유, 저장"
+                  onPress={() => navigation.navigate('Export', { roomId, from: 'recap', momentId: m.candidate_id })}
+                  style={styles.share}
+                >
+                  <SketchBorder corner={18} />
+                  <View><Icon paths={UPLOAD} size={16} /></View>
+                </Pressable>
+              </View>
+            </SketchCard>
           ))}
         </ScrollView>
       )}
       {nudge ? (
-        // 작은 화면에서도 카드가 눌리지 않게 한 줄로 두고, 떠 있는 동안은 넘기기 안내를 숨겨요.
+        // 작은 화면에서도 카드가 눌리지 않게 한 줄로 둬요.
         <View style={styles.nudge}>
           <SketchBorder corner={16} />
           <Text style={styles.nudgeText}>친구에게 보여 줄까요?</Text>
@@ -121,7 +100,7 @@ export default function RecapScreen({ navigation, route }) {
             <Text style={styles.nudgeCloseLabel}>✕</Text>
           </Pressable>
         </View>
-      ) : moments.length > 1 ? <Text style={styles.hint}>옆으로 넘겨서 다음 순간 보기 →</Text> : null}
+      ) : null}
       <View style={styles.footer}>
         <Button onPress={() => navigation.navigate('Yearbook', { roomId })}>
           <View style={styles.playRow}>
@@ -138,20 +117,16 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.background },
   eyebrow: { marginTop: 12, marginHorizontal: space.lg, marginBottom: 6, fontSize: 15, color: color.muted },
   title: { marginHorizontal: space.lg, marginBottom: 18, fontSize: 34, fontWeight: '800', letterSpacing: -1, color: color.text },
-  lineWrap: { flex: 1 },
-  line: { paddingTop: 8, gap: GAP },
+  listWrap: { flex: 1 },
+  list: { paddingTop: 4, paddingHorizontal: space.lg, paddingBottom: space.lg, gap: 14 },
   empty: { marginTop: 40, marginHorizontal: space.lg, textAlign: 'center', fontSize: 15, lineHeight: 22, color: color.muted },
-  slot: { width: CARD, alignItems: 'center' },
-  rope: { marginHorizontal: -12, overflow: 'visible' },
-  pin: { marginTop: -22, zIndex: 2 },
-  card: { width: CARD, marginTop: -10, padding: 14, gap: 12 },
+  card: { padding: 14, gap: 12 },
   pair: { flexDirection: 'row', gap: 6 },
-  photo: { flex: 1, height: 176 },
+  photo: { flex: 1, height: 190 },
   caption: { flex: 1, fontSize: 12, color: color.muted },
   foot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   when: { fontSize: 16, fontWeight: '800', color: color.text },
   share: { width: 36, height: 36, marginVertical: -6, marginRight: -4, borderRadius: 18, backgroundColor: color.background, alignItems: 'center', justifyContent: 'center' },
-  hint: { marginTop: 8, textAlign: 'center', fontSize: 13, color: color.muted },
   nudge: { marginTop: 8, marginHorizontal: space.lg, paddingVertical: 8, paddingLeft: 16, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, backgroundColor: color.background },
   nudgeText: { flex: 1, fontSize: 15, fontWeight: '700', color: color.text },
   nudgeClose: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
