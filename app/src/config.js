@@ -35,6 +35,9 @@ export const POLICY_VERSION = '2026-11';
 // 한 방에서 고를 수 있는 최대 사진 수. 서버 PHOTO_LIMIT(기본 60)와 같아야 해요(KAN-42). 0이면 제한 없이 골라요.
 export const PHOTO_MAX_COUNT = 60;
 
+// 한 방에 올릴 수 있는 사진 수. 서버 PHOTO_UPLOAD_LIMIT(기본 120)와 같아야 해요. 다시 고를 때 앱이 새 사진을 이만큼까지만 골라요(KAN-143).
+export const PHOTO_UPLOAD_MAX_COUNT = 120;
+
 // 사진을 고르는 연도. 서버 TARGET_YEAR(기본 2026)와 같아야 해요. 서버는 이 해 밖에서 찍은 사진을 분석하지 않아요(KAN-42).
 export const TARGET_YEAR = 2026;
 

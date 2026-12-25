@@ -18,6 +18,7 @@ import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { getProfilePhoto } from '../profile/profilePhoto';
 import { notificationState, requestNotifications } from '../push/pushTokens';
+import { forgetSubmittedPhotos } from '../photos/submittedPhotos';
 import { clearLinking } from '../rooms/linkingMock';
 import { candidateItems, loadLinking, readLinking, recapItems } from '../rooms/linkingView';
 import { getRooms } from '../rooms/roomStore';
@@ -96,6 +97,7 @@ export default function MyInfoScreen({ navigation }) {
       } else {
         await deleteMyPhotos();
       }
+      await forgetSubmittedPhotos();
       setConfirm(null);
       setStats(await loadStats().catch(() => stats));
       Alert.alert('사진을 지웠어요', '앨범에 올린 내 사진을 모두 지웠어요.');
