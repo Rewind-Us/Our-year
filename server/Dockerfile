@@ -18,7 +18,7 @@ RUN pip install -r requirements.txt
 
 COPY app ./app
 # 옛 Supabase Storage 파일을 R2로 옮기는 한 번짜리 스크립트(KAN-135). fly ssh console로 돌려요.
-COPY scripts/__init__.py scripts/copy_storage_to_r2.py scripts/drop_shot_images.py ./scripts/
+COPY scripts/__init__.py scripts/copy_storage_to_r2.py scripts/drop_shot_images.py scripts/retry_failed_shots.py ./scripts/
 
 # root가 아닌 사용자로 돌려요.
 RUN useradd --create-home --uid 10001 api
