@@ -425,3 +425,33 @@ def test_upload_race_returns_first_shot_and_removes_extra_file(client, wookyung,
     assert again.status_code == 200
     assert again.json()["shot_id"] == first.json()["shot_id"]
     assert len(storage.files) == 1
+
+
+def test_delete_shot_frees_the_limit_and_keeps_bucket_item(client, wookyung, minji, storage, db_sessionmaker, monkeypatch):
+    """KAN-144: 캡처를 지우면 파일, 작업, 결과가 사라지고 한도도 한 장 비어요. 버킷 항목은 남아요."""
+    monkeypatch.setenv("SHOT_UPLOAD_LIMIT", "1")
+    get_settings.cache_clear()
+    shot_id = upload(client, wookyung).json()["shot_id"]
+    created = client.post("/bucket/items", headers=wookyung, json={"title": "빵집 가기", "shot_ids": [shot_id]})
+    assert created.status_code == 201
+
+    assert client.delete(f"/shots/{shot_id}", headers=minji).status_code == 404
+    assert client.delete(f"/shots/{shot_id}", headers=wookyung).status_code == 204
+
+    assert storage.files == {}
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).status_code == 404
+    assert client.delete(f"/shots/{shot_id}", headers=wookyung).status_code == 404
+    with db_sessionmaker() as session:
+        assert session.scalar(select(Job).where(Job.shot_id == shot_id)) is None
+    [item] = client.get("/bucket", headers=wookyung).json()["items"]
+    assert item["title"] == "빵집 가기"
+    assert upload(client, wookyung, key="next-shot").status_code == 201
+
+
+def test_delete_shot_keeps_row_when_storage_fails(client, wookyung, storage, shot_id, monkeypatch):
+    def broken(paths):
+        raise StorageError("끊김")
+
+    monkeypatch.setattr(storage, "delete_many", broken)
+    assert client.delete(f"/shots/{shot_id}", headers=wookyung).status_code == 503
+    assert client.get(f"/shots/{shot_id}", headers=wookyung).status_code == 200

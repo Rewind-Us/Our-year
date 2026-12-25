@@ -50,6 +50,7 @@
 | `GET /shots/{shot_id}` | 없음 | 200, 캡처 하나 |
 | `GET /shots/{shot_id}/preview` | 없음 | 200, 캡처 이미지(글자만 올린 캡처는 404) |
 | `PATCH /shots/{shot_id}` | `user_title`, `user_activity`, `user_restored`, `decision` | 200, 수정한 캡처 |
+| `DELETE /shots/{shot_id}` | 없음 | 204 |
 | `POST /shots/{shot_id}/analysis/retry` | 글자만 올린 캡처는 `ocr`, 이미지 캡처는 없음 | 200, 대기 상태의 캡처 |
 
 ### 글자만 올리기 `POST /shots/text` (KAN-128)
@@ -84,7 +85,7 @@
 옛 앱(1.1.0까지)이 써요. 새 앱은 글자만 올려요.
 
 
-- `client_shot_id`는 기기 사진 ID(1~200자)예요. 같은 사용자가 같은 ID를 다시 보내면 처음의 캡처 ID, 파일, 저장 시각을 유지하고 현재 캡처를 돌려줘요. 이미지로 올린 캡처(1.1.0 앱)도 분석이 끝나면 서버가 이미지를 지우고 `preview_url`을 null로 바꿔요(KAN-140, `SHOT_KEEP_IMAGE`가 false일 때). 앱은 `client_shot_id`로 휴대폰 사진첩에서 그림을 찾아요. 분석에 실패한 캡처는 이미지를 그대로 둬서 다시 분석할 수 있어요. 사용자당 한도 `SHOT_UPLOAD_LIMIT`(기본 2,000장, 운영은 홍보 기간 베타 동안 300장, KAN-133)에 도달해도 같은 ID의 재전송은 200이에요. 새 ID는 422 `shot_count_out_of_range`로 응답해요.
+- `client_shot_id`는 기기 사진 ID(1~200자)예요. 같은 사용자가 같은 ID를 다시 보내면 처음의 캡처 ID, 파일, 저장 시각을 유지하고 현재 캡처를 돌려줘요. 이미지로 올린 캡처(1.1.0 앱)도 분석이 끝나면 서버가 이미지를 지우고 `preview_url`을 null로 바꿔요(KAN-140, `SHOT_KEEP_IMAGE`가 false일 때). 앱은 `client_shot_id`로 휴대폰 사진첩에서 그림을 찾아요. 분석에 실패한 캡처는 이미지를 그대로 둬서 다시 분석할 수 있어요. 사용자당 한도 `SHOT_UPLOAD_LIMIT`(기본 2,000장, 운영은 홍보 기간 베타 동안 1,000장, KAN-144)에 도달해도 같은 ID의 재전송은 200이에요. 새 ID는 422 `shot_count_out_of_range`로 응답해요.
 - `file`에는 캡처 한 장(JPEG, PNG, WebP, HEIC)을 담아요. 작은 글씨의 OCR 정확도를 위해 서버는 긴 변을 캡처 전용 `SHOT_MAX_EDGE`(기본 3000px)까지 줄여요. 아이폰 캡처는 이 크기 안이라 줄이지 않아요(KAN-120, 업로드 속도). 이미 이 크기 이하면 축소 없이 보관해요. 파일 용량 검사와 EXIF 제거는 잇기 사진과 같은 방식을 쓰고, 파일은 비공개 Storage에 넣어요. 계정을 삭제할 때 캡처와 저장 파일도 함께 지워요.
 - `captured_at`은 파일을 찍거나 기기에 저장한 시각이에요. 시간대가 있는 ISO 8601을 보내요. 생략하면 접수 시각을 써요. 응답에는 UTC로 바꾼 `saved_at`이 들어가요.
 - 처음 올릴 때는 `/me`에서 현재 이용약관과 개인정보 처리에 동의하고, 이 요청에 `consent=true`를 담아요.
@@ -110,6 +111,7 @@
 
 - `PATCH`는 보낸 필드만 바꿔요. `user_title`과 `user_activity`는 앞뒤 공백을 지운 뒤 각각 200자까지 받아요. 빈 문자열이나 `null`을 보내면 지워요.
 - `user_restored=true`로 모델이 숨긴 캡처를 복구해요. `false`를 보내면 모델의 숨김 결과를 다시 따라요.
+- `DELETE /shots/{shot_id}`는 캡처, 분석 작업과 결과, 서버에 남은 이미지를 지워요(KAN-144). 내 캡처가 아니면 404 `shot_not_found`, 이미지를 못 지우면 503 `storage_unavailable`이고 캡처는 남아요. 캡처로 만든 버킷 항목은 남고, 한도에서 한 장이 비어요. 서버는 지운 ID를 기억하지 않아서, 앱이 `client_shot_id`를 휴대폰에 기억해 두고 다시 올리지 않아요.
 - `decision`은 `next_year`(내년에 해 볼래요), `done`(이미 했어요), `past`(지난 관심), `null`(되돌리기)이에요. 버킷 항목을 만들거나 지우는 연결은 버킷 API 구현 때 추가해요.
 - 재시도는 `failed`에서만 받아요. 글자만 올린 캡처는 서버에 글자가 남아 있지 않아서 `{"ocr": ...}`을 다시 보내요. 없으면 422 `shot_text_required`예요. 이미지로 올린 캡처는 `ocr`을 보내지 않아요. `status`를 `queued`로 돌리고 `error_code`를 비워요. 다른 상태면 409예요. 분석 결과를 다시 저장해도 사용자 제목, 활동, 복구, 결정은 유지돼요.
 

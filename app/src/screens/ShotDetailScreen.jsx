@@ -3,17 +3,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getAuthorizationHeaders } from '../api/client';
 import { createBucketItem } from '../api/bucket';
-import { getAllShots, getShot, retryShot, updateShot } from '../api/shots';
+import { deleteShot, getAllShots, getShot, retryShot, updateShot } from '../api/shots';
+import { useAuth } from '../auth/AuthProvider';
 import Button from '../components/Button';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
 import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
 import Svg, { Path } from 'react-native-svg';
 import { API_URL, DEMO_MODE } from '../config';
 import { CAN_READ_SCREENSHOTS, CAN_READ_SHOT_TEXT, readShotText } from '../photos/screenshots';
+import { rememberDeletedShot } from '../shots/deletedShots';
 import { previewSources } from '../shots/shotPreview';
-import { cleanTitle, savedMonth, shotStatusText, shotTitle, titleCandidates } from '../shots/shotView';
-import { categoryOf, decide, editMockShot, getMockShot, getMockShots } from '../shots/shotsMock';
+import { cleanTitle, savedMonth, shotPollMs, shotStatusText, shotTitle, titleCandidates } from '../shots/shotView';
+import { categoryOf, decide, deleteMockShot, editMockShot, getMockShot, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color, radius } from '../theme';
 
@@ -143,10 +146,11 @@ function TitleCandidates({ shot, disabled, onPick }) {
   );
 }
 
-function ShotCard({ shot, label, authorization, position, total, onBack, onNext, onSave, onRetry, onDecision, error }) {
+function ShotCard({ shot, label, authorization, position, total, onBack, onNext, onSave, onRetry, onDecision, onDelete, error }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [askDelete, setAskDelete] = useState(false);
   const working = useRef(false);
   const { shot_id, client_shot_id, preview_url } = shot;
   // 5초마다 새로 받은 캡처로 그림을 다시 불러오지 않게, 그림 주소에 쓰는 값이 바뀔 때만 새로 만들어요.
@@ -243,11 +247,27 @@ function ShotCard({ shot, label, authorization, position, total, onBack, onNext,
         </View>
       ) : null}
       {onNext && !draft ? <Button label="다음 캡처" variant="text" onPress={onNext} disabled={busy} /> : null}
+      {!draft ? <Button label="이 캡처 지우기" variant="text" onPress={() => setAskDelete(true)} disabled={busy} /> : null}
+      <ConfirmDialog
+        visible={askDelete}
+        title="이 캡처를 지울까요?"
+        body="앱에서만 지워요. 사진첩의 캡처와 버킷리스트에 담은 것은 그대로 있어요."
+        okLabel="지우기"
+        danger
+        onCancel={() => setAskDelete(false)}
+        onOk={() => {
+          setAskDelete(false);
+          run(onDelete);
+        }}
+      />
     </Screen>
   );
 }
 
+const detailPollMs = (data) => shotPollMs(data.shot ? [data.shot] : []);
+
 export default function ShotDetailScreen({ navigation, route }) {
+  const { session } = useAuth();
   const { id, ids, cat } = route.params ?? {};
   const load = useCallback(async (options) => {
     if (DEMO_MODE) {
@@ -265,7 +285,7 @@ export default function ShotDetailScreen({ navigation, route }) {
     const [pending, headers] = await Promise.all([getAllShots(filters, options), getAuthorizationHeaders()]);
     return { shot: pending[0], authorization: headers.Authorization, sequence: pending.map((item) => item.shot_id), done: pending.length === 0 };
   }, [id, ids, cat]);
-  const { data, error, reload, applyUpdate } = useShotQuery(load, !DEMO_MODE);
+  const { data, error, reload, applyUpdate } = useShotQuery(load, !DEMO_MODE && detailPollMs);
   const shot = data?.shot;
 
   if (!shot || error?.status === 404) {
@@ -292,17 +312,28 @@ export default function ShotDetailScreen({ navigation, route }) {
     // 고르면 저장하고 바로 다음 캡처로 넘어가요. 마지막 캡처면 버킷리스트로 가요.
     // 실제 모드에서 「내년에 해 볼래요」는 버킷 항목을 만들고, 서버가 캡처 결정도 next_year로 바꿔요(KAN-53).
     if (DEMO_MODE) await decide(shot, choice);
-    else if (choice === 'next_year' && shot.decision !== 'next_year') {
+    else if (choice === 'next_year') {
       try {
         await createBucketItem({ title: shotTitle(shot), shot_ids: [shot.shot_id] });
       } catch (err) {
-        // 이미 버킷에 넣은 캡처면 결정만 저장해요.
+        // 이미 버킷에 넣은 캡처면 결정만 저장해요. 버킷에서 뺀 캡처는 다시 담겨요.
         if (err.code !== 'shot_in_bucket') throw err;
         await save({ decision: choice });
       }
     } else await save({ decision: choice });
     if (goNext) goNext();
     else navigation.replace('Bucket');
+  };
+
+  const remove = async () => {
+    if (DEMO_MODE) await deleteMockShot(shot.shot_id);
+    else {
+      await deleteShot(shot.shot_id);
+      // 기억하지 못해도 지우기는 끝난 거예요. 다음에 정리할 때 다시 올라올 수만 있어요.
+      await rememberDeletedShot(session?.user?.id, shot.client_shot_id).catch(() => {});
+    }
+    if (next) navigation.replace('ShotDetail', { cat, id: next, ids: data.sequence.filter((item) => item !== shot.shot_id) });
+    else navigation.goBack();
   };
 
   return (
@@ -318,6 +349,7 @@ export default function ShotDetailScreen({ navigation, route }) {
       onSave={save}
       onRetry={canRetry ? retry : null}
       onDecision={choose}
+      onDelete={remove}
       error={error}
     />
   );

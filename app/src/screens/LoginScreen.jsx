@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { authErrorMessage } from '../auth/authErrors';
 import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
+import ResendSignupEmail from '../components/ResendSignupEmail';
 import Screen from '../components/Screen';
 import { SvgXml } from 'react-native-svg';
 import { LOGIN_DOOR } from '../art/drawings';
@@ -18,6 +19,7 @@ export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(''); // 확인 메일을 누르지 않고 로그인한 이메일
   const [appleSignIn, appleBusy] = useAppleSignIn();
   const appleAvailable = useAppleAvailable();
   const [message, setMessage] = useState(isConfigured ? '' : 'Supabase 설정이 없어요. app/.env를 확인해 주세요.');
@@ -28,10 +30,12 @@ export default function LoginScreen({ navigation }) {
     if (!ready || busy) return;
     setBusy(true);
     setMessage('');
+    setUnconfirmed('');
     try {
       await signIn(email.trim(), password);
     } catch (error) {
       setMessage(authErrorMessage(error));
+      if (error.code === 'email_not_confirmed') setUnconfirmed(email.trim());
       setBusy(false);
     }
   };
@@ -99,6 +103,7 @@ export default function LoginScreen({ navigation }) {
           <Text style={styles.forgotText}>비밀번호를 잊었어요</Text>
         </Pressable>
         <FormMessage>{message}</FormMessage>
+        {unconfirmed ? <ResendSignupEmail key={unconfirmed} email={unconfirmed} /> : null}
       </View>
     </Screen>
   );

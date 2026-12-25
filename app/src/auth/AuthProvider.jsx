@@ -101,6 +101,12 @@ export function AuthProvider({ children }) {
     return { needsEmailConfirm: !data.session };
   }, []);
 
+  // 가입 확인 메일을 다시 보내요(KAN-144). 너무 자주 부르면 Supabase가 over_email_send_rate_limit으로 막아요.
+  const resendSignupEmail = useCallback(async (email) => {
+    const { error } = await supabase.auth.resend({ type: 'signup', email });
+    if (error) throw error;
+  }, []);
+
   // next는 로그아웃한 뒤 보여 줄 화면이에요. 탈퇴한 뒤에는 서버에 계정이 없어서 이 휴대폰의 로그인만 지워요(local).
   const signOut = useCallback(async ({ next = 'Start', scope } = {}) => {
     signedOutRouteRef.current = next;
@@ -119,11 +125,12 @@ export function AuthProvider({ children }) {
       isConfigured: isSupabaseConfigured,
       signIn,
       signUp,
+      resendSignupEmail,
       signOut,
       reloadMe: loadMe,
       setMe,
     }),
-    [status, session, me, meError, entryRoute, signIn, signUp, signOut, loadMe],
+    [status, session, me, meError, entryRoute, signIn, signUp, resendSignupEmail, signOut, loadMe],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

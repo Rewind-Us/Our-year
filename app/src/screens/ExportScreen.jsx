@@ -32,6 +32,7 @@ const TARGETS = [
 ];
 
 export default function ExportScreen({ navigation, route }) {
+  // roomId가 없으면 친구 없이 만든 이어북이에요. 회고 카드와 공유 링크는 앨범이 있어야 해서 숨겨요(KAN-144).
   const { roomId, from = 'yearbook', momentId, coverUri, coverFriendUri, videoPages, videoTitle } = route.params;
   const { data, now, myName, friendName } = useLinking(roomId, { poll: true });
   const [format, setFormat] = useState(from === 'yearbook' ? 'video' : 'image');
@@ -112,7 +113,7 @@ export default function ExportScreen({ navigation, route }) {
     if (format === 'video' && video.available) {
       return withVideo((uri) => Share.share({ url: uri }), '영상을 공유하지 못했어요.');
     }
-    const text = format === 'video' ? `${year} 이어북, ${title}의 올해` : `${title}, ${when}`;
+    const text = format === 'video' ? `${year} 이어북, ${roomId ? `${title}의 올해` : videoTitle}` : `${title}, ${when}`;
     return Share.share({ message: `올해 우리는\n${text}` }).catch(() => {});
   };
 
@@ -223,7 +224,7 @@ export default function ExportScreen({ navigation, route }) {
           </Pressable>
         </View>
 
-        <View accessibilityRole="tablist" style={styles.tabs}>
+        {roomId ? <View accessibilityRole="tablist" style={styles.tabs}>
           {[['video', '이어북 영상'], ['image', '회고 카드']].map(([key, label]) => (
             <Pressable
               key={key}
@@ -240,7 +241,7 @@ export default function ExportScreen({ navigation, route }) {
               <Text style={[styles.tabText, key === format && styles.tabTextOn]}>{label}</Text>
             </Pressable>
           ))}
-        </View>
+        </View> : null}
 
         <View style={styles.preview}>
           {format === 'video' ? (
@@ -294,7 +295,7 @@ export default function ExportScreen({ navigation, route }) {
           </View>
         ) : (
         <View style={styles.targets}>
-          {TARGETS.map((t) => (
+          {TARGETS.filter((t) => roomId || t.key !== 'link').map((t) => (
             <Pressable key={t.key} accessibilityRole="button" disabled={busy || (t.key === 'link' ? false : t.key === 'insta' ? !(storyReady || (format === 'video' && video.available)) : format === 'image' && !cardReady)} onPress={() => share(t.key)} style={styles.target}>
               <View style={styles.targetIcon}>
                 <SketchBorder corner={28} />

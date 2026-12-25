@@ -1,20 +1,21 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { getBucket as getServerBucket, getBucketFriends, updateBucketItem } from '../api/bucket';
+import { deleteBucketItem, getBucket as getServerBucket, getBucketFriends, updateBucketItem } from '../api/bucket';
 import { getShotCategories } from '../api/shots';
 import Avatar from '../components/Avatar';
 import Button from '../components/Button';
 import Check from '../components/Check';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { FormMessage } from '../components/FieldGroup';
-import { ARROW, CHEVRON } from '../art/icons';
+import { ARROW, CHEVRON, CLOSE } from '../art/icons';
 import Icon from '../components/Icon';
 import Screen from '../components/Screen';
 import SketchBorder from '../components/SketchBorder';
 import SketchCard, { SketchLine } from '../components/SketchCard';
 import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { bucketItemMeta, friendSummaryText } from '../shots/bucketView';
-import { bucketItems, FRIENDS, getBucket, oursSummary, toggleDone, toName, withRang } from '../shots/shotsMock';
+import { bucketItems, FRIENDS, getBucket, oursSummary, removeBucketItem, toggleDone, toName, withRang } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
 
@@ -32,25 +33,42 @@ function MoreButton({ navigation }) {
   );
 }
 
-function BucketList({ items, onToggle }) {
+function BucketList({ items, onToggle, onRemove }) {
+  const [asking, setAsking] = useState(null);
   return (
     <SketchCard style={[styles.box, styles.first]}>
       {items.map((it, i) => (
-        <Pressable
-          key={it.id}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: it.done }}
-          onPress={() => onToggle(it)}
-          style={styles.item}
-        >
+        <View key={it.id} style={styles.itemRow}>
           {i < items.length - 1 ? <SketchLine /> : null}
-          <Check on={it.done} size={26} />
-          <View style={styles.itemText}>
-            <Text style={[styles.itemTitle, it.done && styles.struck]}>{it.title}</Text>
-            <Text style={styles.itemMeta}>{it.meta}</Text>
-          </View>
-        </Pressable>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: it.done }}
+            onPress={() => onToggle(it)}
+            style={styles.item}
+          >
+            <Check on={it.done} size={26} />
+            <View style={styles.itemText}>
+              <Text style={[styles.itemTitle, it.done && styles.struck]}>{it.title}</Text>
+              <Text style={styles.itemMeta}>{it.meta}</Text>
+            </View>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${it.title} 빼기`} onPress={() => setAsking(it)} style={styles.remove}>
+            <Icon paths={CLOSE} size={12} stroke="#AEAEB2" strokeWidth={3} />
+          </Pressable>
+        </View>
       ))}
+      <ConfirmDialog
+        visible={Boolean(asking)}
+        title="버킷리스트에서 뺄까요?"
+        body={asking ? `「${asking.title}」\n캡처와 우리 버킷리스트는 그대로예요.` : ''}
+        okLabel="빼기"
+        danger
+        onCancel={() => setAsking(null)}
+        onOk={() => {
+          onRemove(asking);
+          setAsking(null);
+        }}
+      />
     </SketchCard>
   );
 }
@@ -113,6 +131,15 @@ function RealBucket({ navigation }) {
       setMessage(err.message || '다시 시도해 주세요.');
     }
   };
+  const remove = async (it) => {
+    setMessage('');
+    try {
+      await deleteBucketItem(it.id);
+      applyUpdate((old) => ({ ...old, items: old.items.filter((x) => x.id !== it.id) }));
+    } catch (err) {
+      setMessage(err.message || '다시 시도해 주세요.');
+    }
+  };
   const first = data?.friends[0];
 
   return (
@@ -120,7 +147,7 @@ function RealBucket({ navigation }) {
       {!data && !error ? <Text style={[styles.empty, styles.first]}>불러오는 중이에요.</Text> : null}
       <FormMessage>{message || error?.message}</FormMessage>
       {error ? <Button label="다시 불러오기" variant="text" onPress={reload} /> : null}
-      {data?.items.length ? <BucketList items={data.items} onToggle={toggle} /> : null}
+      {data?.items.length ? <BucketList items={data.items} onToggle={toggle} onRemove={remove} /> : null}
       {data && !data.items.length ? (
         <Text style={[styles.empty, styles.first]}>캡처에서 「내년에 해 볼래요」를 누르면 여기에 모여요.</Text>
       ) : null}
@@ -156,7 +183,7 @@ function DemoBucket({ navigation }) {
 
   return (
     <Screen onBack={navigation.goBack} headerRight={<MoreButton navigation={navigation} />} eyebrow="저장만 했던 것에서 골랐어요" title={`${year} 버킷리스트`}>
-      <BucketList items={items} onToggle={async (it) => setState(await toggleDone(it.id))} />
+      <BucketList items={items} onToggle={async (it) => setState(await toggleDone(it.id))} onRemove={async (it) => setState(await removeBucketItem(it.id))} />
       <FriendCard name={friend.name} onPress={() => navigation.navigate('BucketInvite', { friend: friend.name })} />
 
       <Text style={styles.section}>우리 버킷리스트</Text>
@@ -171,7 +198,9 @@ function DemoBucket({ navigation }) {
 const styles = StyleSheet.create({
   first: { marginTop: 18 },
   box: { paddingHorizontal: 18, paddingVertical: 4 },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15 },
+  itemRow: { flexDirection: 'row', alignItems: 'center' },
+  item: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 15 },
+  remove: { width: 44, height: 44, marginRight: -14, alignItems: 'center', justifyContent: 'center' },
   itemText: { flex: 1, gap: 2 },
   itemTitle: { fontSize: 16, fontWeight: '700', color: color.text },
   struck: { textDecorationLine: 'line-through' },

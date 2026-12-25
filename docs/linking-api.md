@@ -91,7 +91,7 @@
 | `POST /rooms/{room_id}/analysis/retry` | 없음 | 방 응답 |
 | `POST /rooms/{room_id}/reselect` | 없음 | 방 응답 |
 | `GET /rooms/{room_id}/recap` | 없음 | 회고 |
-| `GET /rooms/{room_id}/photos/{photo_id}/preview` | 없음 | 미리보기 이미지 |
+| `GET /rooms/{room_id}/photos/{photo_id}/preview` | 선택 `width` | 미리보기 이미지 |
 | `POST /rooms/{room_id}/leave` | 없음 | `room_id`, `closed`(KAN-48, 12/10 규칙 변경) |
 | `DELETE /me/photos` | 없음 | `deleted_photos`, `rooms`(KAN-52, 내 사진만 지우고 앨범에 남음) |
 | `DELETE /me` | `apple_authorization_code`(Apple 가입자만, 선택) | `deleted`, `closed_rooms`, `apple_revoke`(KAN-48) |
@@ -282,6 +282,7 @@ PUT /rooms/{room_id}/photo-times   {"minutes": [29630520, 29630531], "consent": 
 ### 미리보기 `GET /rooms/{room_id}/photos/{photo_id}/preview`
 
 - 이미지 파일 자체를 돌려줘요(`Content-Type`은 올린 형식). 내 사진이거나, 두 사람이 모두 공개한 이번 회차 후보의 사진만 받을 수 있어요. 나머지는 사진이 있는지 알 수 없게 404 `photo_not_found`예요.
+- `width`(64~1024)를 붙이면 긴 변을 그 크기로 줄여 보내요(KAN-144). 앱은 홈 표지에 240, 앨범과 회고 카드에 480을 쓰고, 후보 확인과 저장, 공유에는 붙이지 않아요. 볼 수 있는 사람은 `width`가 없을 때와 같아요.
 - 서버는 사진을 받을 때 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)를 지우고 저장해서, 친구에게 나가는 파일에는 위치가 없어요(KAN-41).
 - `Cache-Control: private, no-store`라서 공개를 거두면 바로 볼 수 없어요. 앱은 로그인 토큰을 붙여 불러야 해요.
 

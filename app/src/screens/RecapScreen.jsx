@@ -12,6 +12,7 @@ import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import Snow from '../components/Snow';
 import { TARGET_YEAR } from '../config';
+import { CARD_WIDTH } from '../photos/sizedSource';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { askReviewOnce, takeShareNudge } from '../share/recapNudge';
@@ -87,8 +88,8 @@ export default function RecapScreen({ navigation, route }) {
               </Svg>
               <SketchCard style={styles.card}>
                 <View style={styles.pair}>
-                  <PhotoBox uri={myPhoto(m).preview_url} style={styles.photo} />
-                  <PhotoBox uri={friendPhoto(m)?.preview_url} label={friendLabel} style={styles.photo} />
+                  <PhotoBox uri={myPhoto(m).preview_url} width={CARD_WIDTH} style={styles.photo} />
+                  <PhotoBox uri={friendPhoto(m)?.preview_url} width={CARD_WIDTH} label={friendLabel} style={styles.photo} />
                 </View>
                 <View style={styles.pair}>
                   <Text style={styles.caption}>{myName}의 시선</Text>

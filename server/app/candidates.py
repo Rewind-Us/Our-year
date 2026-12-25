@@ -30,7 +30,7 @@ from collections import defaultdict
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,6 +39,7 @@ from app import demo_reviewer
 from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.db import get_session
+from app.image_resize import shrink_image
 from app.models import Candidate, CandidatePhoto, CandidateResponse, Photo, Profile, Room, RoomMember
 from app.photo_times import delete_photo_times
 from app.photos import _require_member_room
@@ -420,7 +421,12 @@ def read_recap(room_id: uuid.UUID, user: CurrentUserDep, session: SessionDep) ->
     responses={200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}, "image/heic": {}}}},
 )
 def read_preview(
-    room_id: uuid.UUID, photo_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, storage: StorageDep
+    room_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    user: CurrentUserDep,
+    session: SessionDep,
+    storage: StorageDep,
+    width: Annotated[int | None, Query(ge=64, le=1024, description="목록용. 긴 변을 이 크기로 줄여요")] = None,
 ) -> Response:
     """사진 미리보기(위치 정보를 지운 축소본). 내 사진이거나, 두 사람이 모두 공개한 이번 회차 후보의 사진만 볼 수 있어요."""
     room = _require_member_room(session, str(room_id), user.id)
@@ -431,6 +437,9 @@ def read_preview(
         data = storage.download(photo.storage_path)
     except StorageError as exc:
         raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
+    if width is not None:
+        # 홈 표지, 앨범, 회고 카드처럼 작은 칸에는 줄인 사진을 보내요(KAN-144).
+        data = shrink_image(data, photo.content_type, width)
     # 공개를 거두면 바로 볼 수 없어야 해서 휴대폰이나 중간 서버에 저장해 두지 않게 해요.
     return Response(content=data, media_type=photo.content_type, headers={"Cache-Control": "private, no-store"})
 

@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
-from sqlalchemy import and_, func, or_, select, tuple_, update
+from sqlalchemy import and_, delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,6 +22,7 @@ from app.models import (
     CLIENT_PHOTO_ID_MAX_LENGTH,
     SHOT_JOB_KIND,
     SHOT_TEXT_MAX_LENGTH,
+    BucketItemShot,
     Job,
     Profile,
     Shot,
@@ -440,6 +441,23 @@ def patch_shot(shot: OwnedShotDep, body: ShotPatch, session: SessionDep) -> Shot
             raise _error(404, "shot_not_found", "캡처를 찾을 수 없어요.")
         session.commit()
     return _shot_response(shot)
+
+
+@router.delete("/{shot_id}", status_code=204, response_class=Response)
+def delete_shot(shot: OwnedShotDep, session: SessionDep, storage: StorageDep) -> Response:
+    """캡처와 분석 결과를 지워요(KAN-144). 이 캡처로 만든 버킷 항목은 남아요."""
+    if shot.storage_path is not None:
+        # 파일을 먼저 지워요. 실패하면 캡처를 남겨서 다시 지울 수 있게 해요.
+        try:
+            storage.delete_many([shot.storage_path])
+        except StorageError as exc:
+            raise _error(503, "storage_unavailable", "캡처를 지우지 못했어요. 다시 시도해 주세요.") from exc
+    # 분석 중이던 워커는 캡처가 없으면 결과를 버려요. 테스트 SQLite는 외래 키를 확인하지 않아 직접 지워요.
+    session.execute(delete(Job).where(Job.shot_id == shot.id))
+    session.execute(delete(BucketItemShot).where(BucketItemShot.shot_id == shot.id))
+    session.execute(delete(Shot).where(Shot.id == shot.id))
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{shot_id}/analysis/retry", response_model=ShotResponse)

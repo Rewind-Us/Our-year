@@ -14,6 +14,7 @@ import { ALBUM_BOX, HOME_ALLEY } from '../art/drawings';
 import { CHEVRON } from '../art/icons';
 import Icon from '../components/Icon';
 import { DEMO_MODE } from '../config';
+import { COVER_WIDTH } from '../photos/sizedSource';
 import { clearPendingInvite, loadPendingInvite } from '../invite/pendingInvite';
 import { albumStatus, getLinking } from '../rooms/linkingMock';
 import { myPhoto, readLinking, recapItems } from '../rooms/linkingView';
@@ -121,6 +122,7 @@ function AlbumCover({ covers, icon }) {
         <PhotoBox
           key={`p${i}`}
           uri={uri}
+          width={COVER_WIDTH}
           radius={3 * scale}
           style={[styles.coverPhoto, {
             left: left + (slot.cx - slot.w / 2) * scale,
