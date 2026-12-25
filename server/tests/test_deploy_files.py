@@ -111,3 +111,10 @@ def test_worker_runs_real_shot_model():
     assert f"SHOT_MODEL_DIR={env['SHOT_MODEL_DIR']}" in dockerfile
     assert "--mount=type=secret,id=HF_TOKEN" in dockerfile
     assert "scripts.download_shot_model" in dockerfile
+
+
+def test_api_image_has_operator_scripts():
+    # 운영에서 fly ssh로 돌리는 스크립트는 API 이미지에 들어 있어야 해요(KAN-141).
+    dockerfile = (SERVER / "Dockerfile").read_text(encoding="utf-8")
+    for name in ("copy_storage_to_r2.py", "drop_shot_images.py", "retry_failed_shots.py"):
+        assert f"scripts/{name}" in dockerfile
