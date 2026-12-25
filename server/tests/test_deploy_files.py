@@ -39,7 +39,7 @@ def test_worker_dockerfile_torch_matches_requirements_model():
 def test_worker_dockerfile_prefetches_model_and_runs_worker():
     dockerfile = (SERVER / "Dockerfile.worker").read_text(encoding="utf-8")
 
-    assert "load_model('cpu')" in dockerfile
+    assert "python -m scripts.pack_linking_model" in dockerfile
     assert 'CMD ["python", "-m", "app.worker"]' in dockerfile
     assert "USER worker" in dockerfile
 
@@ -91,7 +91,9 @@ def test_worker_does_not_download_model_at_start():
     dockerfile = (SERVER / "Dockerfile.worker").read_text(encoding="utf-8")
 
     # 모델은 이미지 만들 때 받고(3단계), 그 뒤로는 오프라인이에요.
-    assert dockerfile.index("load_model('cpu')") < dockerfile.index("ENV HF_HUB_OFFLINE=1")
+    assert dockerfile.index("scripts.pack_linking_model") < dockerfile.index("ENV HF_HUB_OFFLINE=1")
+    # 나눠 저장한 모델을 켜질 때도 써요. 비어 있으면 지운 원본을 찾다가 멈춰요(KAN-142).
+    assert dockerfile.index("ENV LINKING_MODEL_DIR=") < dockerfile.index("python -m scripts.pack_linking_model")
 
 
 def test_model_revision_is_pinned_to_commit_hash():

@@ -113,6 +113,9 @@ class Settings(BaseSettings):
     linking_device: str = "cpu"
     # 모델이 쓸 CPU 스레드 수. 0이면 torch 기본값(코어 수)이에요.
     linking_threads: int = Field(default=0, ge=0, le=256)
+    # 나눠 저장한 잇기 모델 폴더(scripts/pack_linking_model.py, KAN-142). 워커 이미지에서 써요.
+    # 비워 두면 Hugging Face에서 받은 원본(HF_HOME 캐시)을 한 번에 불러와요.
+    linking_model_dir: Path | None = None
     # Hugging Face 토큰. 잇기 모델은 공개라 비워 둬도 돼요. 캡처 모델(비공개)을 받을 때 필요해요.
     hf_token: SecretStr | None = None
 
@@ -132,10 +135,10 @@ class Settings(BaseSettings):
         # .env의 "SHOT_HIDE_THRESHOLD="(빈 값)은 버전 기본값을 써요.
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("shot_model_dir", mode="before")
+    @field_validator("shot_model_dir", "linking_model_dir", mode="before")
     @classmethod
     def _empty_dir_is_none(cls, value):
-        # .env의 "SHOT_MODEL_DIR="(빈 값)이 현재 폴더로 읽히지 않게 해요.
+        # .env의 "SHOT_MODEL_DIR=", "LINKING_MODEL_DIR="(빈 값)이 현재 폴더로 읽히지 않게 해요.
         return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")

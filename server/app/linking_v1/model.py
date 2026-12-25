@@ -6,7 +6,7 @@ linking_v1.load_model이 기반 MegaLoc(gberton/MegaLoc 커밋 a0f34722)과 LoRA
 
 서버에서 쓰기 좋게 계산 두 가지만 이 파일에 더했어요.
 
-- features: 백본을 한 번만 돌려 패치 특징(= linking_v1.patch_features)과 전역 벡터(MegaLoc 요약층)를 같이 얻어요.
+- patch_features, global_vectors: 백본을 한 번만 돌려 패치 특징(= linking_v1.patch_features)과 전역 벡터(MegaLoc 요약층)를 같이 얻어요.
   전역 벡터는 pipeline.py가 정밀 비교할 쌍(사진마다 비슷한 10장)을 고를 때 써요. 대량 처리 실험(stress_feats.py)과 같은 방식이에요.
 - pair_scores: N x N 전체 대신 pipeline.py가 고른 쌍만 계산해요. 계산식은 linking_v1.same_env_scores와 같아요.
   무작위 특징은 tests/test_linking_model.py, 진짜 가중치와 ETH3D 사진은 scripts/linking_verify_eth3d.py가 같은지 확인해요.
@@ -66,15 +66,32 @@ def load_model(device: str = "cpu", token: str | None = None) -> tuple[ModuleTyp
 
 
 @torch.no_grad()
-def features(net: torch.nn.Module, X: torch.Tensor, batch: int = 16) -> tuple[torch.Tensor, torch.Tensor]:
-    """(N,3,322,322) → 정규화된 패치 특징 (N,529,768), 정규화된 전역 벡터 (N,D). 백본은 한 번만 돌려요."""
+def patch_features(
+    net: torch.nn.Module, X: torch.Tensor, batch: int = 16
+) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    """(N,3,322,322) → 정규화된 패치 특징 (N,529,768), 전역 벡터를 만들 요약(batch장씩). 백본은 한 번만 돌려요.
+
+    요약층의 마지막 선형층(aggregator.linear, 가중치의 61%)은 아직 쓰지 않아요. 워커가 그 층을 나중에 읽어요(packed.py).
+    """
     device = next(net.parameters()).device
-    patches, globs = [], []
+    patches, summaries = [], []
     for start in range(0, len(X), batch):
         pf, cls = net.backbone(X[start : start + batch].to(device))
-        globs.append(F.normalize(net.aggregator((pf, cls)), dim=1).cpu())
+        summaries.append(net.aggregator.agg((pf, cls)))
         patches.append(F.normalize(pf.flatten(2).transpose(1, 2), dim=2).cpu())
-    return torch.cat(patches), torch.cat(globs)
+    return torch.cat(patches), summaries
+
+
+@torch.no_grad()
+def global_vectors(net: torch.nn.Module, summaries: list[torch.Tensor]) -> torch.Tensor:
+    """patch_features의 요약 → 정규화된 전역 벡터 (N,D). 나눠 계산해도 net.aggregator를 한 번에 돌린 값과 같아요."""
+    return torch.cat([F.normalize(net.aggregator.linear(summary), dim=1).cpu() for summary in summaries])
+
+
+def features(net: torch.nn.Module, X: torch.Tensor, batch: int = 16) -> tuple[torch.Tensor, torch.Tensor]:
+    """(N,3,322,322) → 정규화된 패치 특징 (N,529,768), 정규화된 전역 벡터 (N,D)."""
+    patches, summaries = patch_features(net, X, batch)
+    return patches, global_vectors(net, summaries)
 
 
 @torch.no_grad()

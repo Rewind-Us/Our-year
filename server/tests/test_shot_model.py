@@ -234,6 +234,7 @@ def test_check_files_rejects_missing_and_changed(tmp_path):
 
 def test_empty_model_dir_is_none():
     assert Settings(_env_file=None, shot_model_dir="").shot_model_dir is None
+    assert Settings(_env_file=None, linking_model_dir="").linking_model_dir is None
     assert Settings(_env_file=None, shot_model_dir="/models").shot_model_dir == Path("/models")
 
 

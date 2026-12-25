@@ -21,9 +21,14 @@ pytestmark = pytest.mark.usefixtures("storage")
 class CountingWaker:
     def __init__(self):
         self.calls = 0
+        self.prewarms = 0
 
     def wake(self) -> int:
         self.calls += 1
+        return 1
+
+    def prewarm(self) -> int:
+        self.prewarms += 1
         return 1
 
 
@@ -76,6 +81,36 @@ def test_fly_waker_keeps_flyv1_token_and_skips_quick_repeat():
     assert len(seen) == 2 and seen[0][2] == "FlyV1 fm2_x"
 
 
+@pytest.mark.parametrize(
+    ("states", "started"),
+    [
+        (["stopped", "stopped", "stopped"], ["m0"]),  # 1대만 켜요.
+        (["stopped", "started", "stopped"], []),  # 켜진 워커가 있으면 그대로 둬요.
+        (["starting", "stopped"], []),
+        (["destroyed", "suspended"], ["m1"]),
+    ],
+)
+def test_prewarm_starts_one_machine_only_when_none_is_running(states, started):
+    seen = []
+    machines = [{"id": f"m{i}", "state": state} for i, state in enumerate(states)]
+    waker = worker_wake.FlyWorkerWaker("w", "abc", client=fly_api(machines, seen))
+
+    assert waker.prewarm() == len(started)
+    assert [p for m, p, _ in seen if m == "POST"] == [f"/v1/apps/w/machines/{m}/start" for m in started]
+    assert waker.prewarm() == 0
+    assert sum(m == "GET" for m, _, _ in seen) == 1  # 몇 초 안에 다시 부르면 Fly에 묻지 않아요.
+
+
+def test_wake_right_after_prewarm_still_starts_the_rest():
+    machines = [{"id": "m1", "state": "stopped"}, {"id": "m2", "state": "stopped"}]
+    waker = worker_wake.FlyWorkerWaker("w", "abc", client=fly_api(machines, []))
+
+    assert waker.prewarm() == 1
+    machines[0]["state"] = "starting"
+    assert waker.wake() == 1
+    assert waker.prewarm() == 0
+
+
 def test_waker_is_chosen_by_fly_settings(monkeypatch):
     monkeypatch.setattr(worker_wake, "_default", None)
     assert isinstance(worker_wake.get_worker_waker(Settings(_env_file=None)), worker_wake.NoopWorkerWaker)
@@ -90,9 +125,12 @@ def test_wake_failure_does_not_raise():
         def wake(self):
             raise httpx.ConnectError("down")
 
+        prewarm = wake
+
     worker_wake.set_worker_waker_override(Broken())
     try:
         worker_wake.wake_worker()  # 로그만 남기고 넘어가요.
+        worker_wake.prewarm_worker()
     finally:
         worker_wake.set_worker_waker_override(None)
 
@@ -101,13 +139,14 @@ def test_submit_in_worker_mode_wakes_worker(client, full_room, wookyung, minji, 
     _, _, room = both_submit(client, full_room, wookyung, minji)
 
     assert room["status"] == "analyzing"
-    # 각자 첫 사진을 올릴 때, 첫 사람이 제출할 때 미리 켜고(KAN-101), 두 번째 제출로 작업이 생길 때 또 켜요.
-    assert waker.calls == 4
+    # 각자 첫 사진을 올릴 때, 첫 사람이 제출할 때 1대를 미리 켜고(KAN-101), 두 번째 제출로 작업이 생길 때 모두 켜요.
+    assert waker.prewarms == 3
+    assert waker.calls == 1
 
 
 def test_inline_mode_does_not_wake(client, full_room, wookyung, minji, waker):
     both_submit(client, full_room, wookyung, minji)
-    assert waker.calls == 0
+    assert waker.calls == waker.prewarms == 0
 
 
 def test_capture_upload_in_worker_mode_wakes_worker(client, wookyung, worker_mode, waker):
@@ -180,6 +219,33 @@ def test_first_photo_and_first_submit_prewarm_worker(client, full_room, wookyung
     from tests.test_photos import submit, upload_many
 
     ids = upload_many(client, wookyung, full_room, ["2026-03-01T10:00:00+09:00", "2026-03-01T10:05:00+09:00"])
-    assert waker.calls == 1  # 두 번째 사진에서는 다시 켜지 않아요.
+    assert waker.prewarms == 1  # 두 번째 사진에서는 다시 켜지 않아요.
     submit(client, wookyung, full_room, ids)
-    assert waker.calls == 2
+    assert waker.prewarms == 2
+    assert waker.calls == 0
+
+
+def test_opening_room_prewarms_only_for_the_last_person(
+    client, full_room, wookyung, minji, worker_mode, waker
+):
+    """KAN-142: 친구가 이미 낸 방을 마지막 사람이 열면, 사진을 고르는 동안 모델을 불러 둬요."""
+    from tests.test_photos import submit, upload_many
+
+    read_room(client, minji, full_room)
+    assert waker.prewarms == 0  # 아직 아무도 안 냈어요.
+
+    submit(client, wookyung, full_room, upload_many(client, wookyung, full_room, ["2026-03-01T10:00:00+09:00"]))
+    waker.prewarms = 0
+    read_room(client, wookyung, full_room)
+    assert waker.prewarms == 0  # 낸 사람이 기다리며 여는 건 켜지 않아요.
+    read_room(client, minji, full_room)
+    assert waker.prewarms == 1
+    assert waker.calls == 0
+
+
+def test_opening_room_in_inline_mode_does_not_prewarm(client, full_room, wookyung, minji, waker):
+    from tests.test_photos import submit, upload_many
+
+    submit(client, wookyung, full_room, upload_many(client, wookyung, full_room, ["2026-03-01T10:00:00+09:00"]))
+    read_room(client, minji, full_room)
+    assert waker.prewarms == 0

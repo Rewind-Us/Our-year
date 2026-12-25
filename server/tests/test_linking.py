@@ -52,7 +52,8 @@ class ColorEngine:
         self.table = table or (lambda a, b: 0.9 if a == b else 0.3)
         self.prepared_counts: list[int] = []
 
-    def prepare(self, images):
+    def prepare(self, images, needs_glob=True):
+        self.needs_glob = needs_glob
         pairs = list(images)
         images = [image for image, _ in pairs]
         self.masks = [mask for _, mask in pairs]
@@ -134,6 +135,51 @@ def test_pipeline_decides_like_router(seed):
         if v == "ask" and owners[i] != owners[j] and label[i] != label[j]
     )
     assert sorted(tuple(sorted((a, b))) for a, b, _ in result.ask) == expected_ask
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_global_vectors_do_not_matter_up_to_eleven_photos(seed):
+    """KAN-142: 묶음이 top_k + 1 = 11장 이하면 모든 쌍을 비교해서, 전역 벡터를 0으로 넘겨도 결과가 같아요."""
+    from app.linking_v1 import pipeline
+
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(2, 12))
+    S = rng.uniform(0.3, 0.8, (n, n))
+    S = (S + S.T) / 2
+    photos = [pipeline.Photo(str(i), "ab"[i % 2], 0.0) for i in range(n)]
+    glob = rng.normal(size=(n, 16))
+    glob /= np.linalg.norm(glob, axis=1, keepdims=True)
+
+    results = [
+        pipeline.link(photos, g, lambda pairs: [S[i, j] for i, j in pairs], pipeline.load_config())
+        for g in (glob, np.zeros((n, 1)))
+    ]
+
+    assert results[0] == results[1]
+    assert results[0].stats["pairs_scored"] == n * (n - 1) // 2
+
+
+@pytest.mark.parametrize(("per_person", "needs_glob"), [((6, 5), False), ((6, 6), True)])
+def test_global_vectors_are_read_only_for_big_pools(per_person, needs_glob):
+    """12장부터 비슷한 10장만 추리느라 전역 벡터가 필요해요. 그 전에는 읽지 않아요(KAN-142)."""
+
+    class NoGlob(ColorPrepared):
+        glob = property(lambda self: pytest.fail("전역 벡터를 읽었어요"), lambda self, value: None)
+
+    class Engine(ColorEngine):
+        def prepare(self, images, needs_glob=True):
+            prepared = super().prepare(images, needs_glob)
+            return prepared if needs_glob else NoGlob(prepared.colors, prepared.table)
+
+    album, engine = Album(), Engine()
+    for user, count in zip(("wookyung", "minji"), per_person):
+        for k in range(count):
+            album.add(f"{user}{k}", user, "red" if k % 2 else "green", k)
+
+    drafts = find(album, engine)
+
+    assert engine.needs_glob is needs_glob
+    assert len(drafts) == 2
 
 
 # --- 후보 찾기 ---

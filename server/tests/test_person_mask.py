@@ -276,7 +276,7 @@ class BackgroundColorEngine(ColorEngine):
     진짜 모델처럼 "사람 조각을 빼고 배경끼리 비교"하는 흐름을 가볍게 흉내 내요.
     """
 
-    def prepare(self, images):
+    def prepare(self, images, needs_glob=True):
         pairs = list(images)
         self.masks = [mask for _, mask in pairs]
         names = {value: name for name, value in COLORS.items()}

@@ -104,21 +104,24 @@ class TimedEngine:
         self.seconds = 0.0
         self.images = 0
 
-    def prepare(self, images):
+    def prepare(self, images, needs_glob=True):
         start = time.perf_counter()
-        prepared = self.engine.prepare(images)
+        prepared = self.engine.prepare(images, needs_glob)
         self.seconds += time.perf_counter() - start
-        self.images += len(prepared.glob)
+        self.images += len(prepared.patches)
         return TimedPrepared(prepared)
 
 
 class TimedPrepared:
     def __init__(self, prepared):
         self.prepared = prepared
-        self.glob = prepared.glob
         self.seconds = 0.0
         self.pairs = 0
         TimedPrepared.last = self
+
+    @property
+    def glob(self):
+        return self.prepared.glob
 
     def score(self, pairs):
         start = time.perf_counter()
