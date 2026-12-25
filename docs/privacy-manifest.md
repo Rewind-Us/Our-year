@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | `NSPrivacyCollectedDataTypeEmailAddress` | 연락처 정보 > 이메일 주소 | 가입, 로그인, 비밀번호 재설정 | Supabase Auth |
 | `NSPrivacyCollectedDataTypeUserID` | 식별자 > 사용자 ID | 계정 ID, 방과 사진의 주인 | 서버 DB |
-| `NSPrivacyCollectedDataTypePhotosorVideos` | 사용자 콘텐츠 > 사진 또는 비디오 | 잇기에 고른 사진 축소본, 촬영 시각 | 서버 Storage |
+| `NSPrivacyCollectedDataTypePhotosorVideos` | 사용자 콘텐츠 > 사진 또는 비디오 | 잇기에 고른 사진 축소본, 촬영 시각, 시각 맞추기에 동의하면 올해 사진의 촬영 시각 목록(회고 카드가 나오면 지움, KAN-143) | 서버 Storage |
 | `NSPrivacyCollectedDataTypeOtherUserContent` | 사용자 콘텐츠 > 기타 사용자 콘텐츠 | 저장만 했던 올해 캡처에서 읽은 글자(분석이 끝나면 지우고 제목 후보와 관심사만 남김, KAN-128), 캡처 제목 수정, 버킷 항목과 제안 한마디, 닉네임 | 서버 DB, Storage |
 
 ## 수집하지 않는 것 (라벨에서 체크하지 않음)
