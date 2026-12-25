@@ -22,6 +22,11 @@ export function shotStatusText(shot) {
   }
 }
 
+// 한 번에 다시 분석할 수 있는 캡처예요(KAN-141). 서버에 이미지가 없는 캡처는 휴대폰이 글자를 다시 읽을 수 있을 때만 돼요.
+export function retriableShots(shots, canReadText) {
+  return shots.filter((shot) => shot.status === 'failed' && Boolean(shot.preview_url || canReadText));
+}
+
 const PAIRS = { '[': ']', '(': ')', '<': '>', '「': '」', '『': '』', '"': '"', "'": "'", '“': '”', '‘': '’', '{': '}' };
 const CLOSERS = Object.fromEntries(Object.entries(PAIRS).map(([open, close]) => [close, open]));
 

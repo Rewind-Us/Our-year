@@ -159,7 +159,7 @@ def test_run_forever_keeps_going_after_error_and_stops(worker_mode, db_sessionma
     stop = threading.Event()
     calls = []
 
-    def flaky(make_session, settings):
+    def flaky(make_session, settings, **_options):
         calls.append(1)
         if len(calls) == 1:
             raise ConnectionError("DB 연결 끊김")

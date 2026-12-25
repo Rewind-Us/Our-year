@@ -395,8 +395,12 @@ def list_shots(
 
 
 @router.get("/{shot_id}", response_model=ShotResponse)
-def get_shot(shot: OwnedShotDep, session: SessionDep, settings: SettingsDep) -> ShotResponse:
+def get_shot(
+    shot: OwnedShotDep, session: SessionDep, settings: SettingsDep, background_tasks: BackgroundTasks
+) -> ShotResponse:
     expire_stale_shot_jobs(session, settings, shot_id=shot.id)
+    if shot.status == "queued" and shots_waiting_too_long(session, settings, shot.user_id):
+        background_tasks.add_task(wake_worker)
     return _shot_response(shot)
 
 

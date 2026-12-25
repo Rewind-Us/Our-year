@@ -45,8 +45,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import combinations
 
-from sqlalchemy import and_, case, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, exists, func, or_, select, update
+from sqlalchemy.orm import Session, aliased
 
 from app.config import get_settings
 from app.models import (
@@ -266,12 +266,16 @@ def _queued_jobs(kinds: tuple[str, ...]):
         return queued.order_by(Job.created_at, Job.id)
 
     # 사용자마다 최신 캡처 하나를 먼저 내보내요. 다른 워커가 그 작업을 잡고 있으면 다른 사용자가 기회를 얻어요.
+    # 한 번 실패했던 캡처는 그 사용자의 새 캡처 뒤로 보내요. 워커를 멈추게 하는 캡처가 있어도 나머지를 막지 않아요(KAN-141).
+    earlier = aliased(Job)
+    failed_before = exists().where(earlier.shot_id == Shot.id, earlier.status == "failed").correlate(Shot)
     heads = (
         select(
             Job.id.label("job_id"),
             Shot.user_id,
             func.row_number().over(
-                partition_by=Shot.user_id, order_by=(Shot.saved_at.desc(), Shot.id.desc())
+                partition_by=Shot.user_id,
+                order_by=(case((failed_before, 1), else_=0), Shot.saved_at.desc(), Shot.id.desc()),
             ).label("position"),
             func.min(Job.created_at).over(partition_by=Shot.user_id).label("first_waiting_at"),
         )
