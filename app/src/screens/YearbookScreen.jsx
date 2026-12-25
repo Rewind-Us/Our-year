@@ -419,6 +419,14 @@ export default function YearbookScreen({ navigation, route }) {
             ? <Button label="방으로 돌아가기" variant="secondary" onPress={returnToRoom} />
             : <Button label="앨범으로" variant="secondary" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })} />}
         </>
+      ) : !roomId && videoParams().videoPages.length ? (
+        // 친구 없이 만든 이어북도 영상으로 저장하고 공유해요(KAN-144).
+        <Button disabled={!bookReady} onPress={() => navigation.navigate('Export', { from: 'yearbook', ...storyCover(), ...videoParams() })}>
+          <View style={styles.shareRow}>
+            <Icon paths={UPLOAD} size={18} stroke={bookReady ? color.onPrimary : color.muted} />
+            <Text style={[styles.shareLabel, !bookReady && { color: color.muted }]}>{bookReady ? '공유하기' : '사진을 고르는 중이에요'}</Text>
+          </View>
+        </Button>
       ) : null}
     >
       {modelView}

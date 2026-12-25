@@ -5,8 +5,10 @@
 """
 
 import json
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 from tests.helpers import JFIF, SOS, jpeg_segment
 from tests.test_me import MINJI, WOOKYUNG
@@ -336,6 +338,23 @@ def test_preview_follows_sharing(client, full_room, wookyung, minji, storage):
     assert preview(client, wookyung, full_room, their_ids[0]).status_code == 200
     assert preview(client, wookyung, full_room, their_ids[1]).status_code == 404  # 저녁 후보는 아직 공개 전
     assert preview(client, minji, full_room, my_ids[2]).status_code == 404  # 후보에 없는 친구 사진
+
+
+def test_preview_width_returns_small_photo_with_same_access(client, full_room, wookyung, minji, storage):
+    """KAN-144: 작은 칸에는 줄인 사진을 받아요. 볼 수 없는 사진은 width를 붙여도 404예요."""
+    with BytesIO() as out, Image.new("RGB", (900, 1200), "white") as image:
+        image.save(out, "JPEG")
+        photo_id = upload(client, wookyung, full_room, client_photo_id="IMG_BIG", data=out.getvalue()).json()["photo_id"]
+    path = f"/rooms/{full_room['id']}/photos/{photo_id}/preview"
+
+    small = client.get(path, headers=wookyung, params={"width": 480})
+    assert small.headers["cache-control"] == "private, no-store"
+    with Image.open(BytesIO(small.content)) as image:
+        assert max(image.size) == 480
+    with Image.open(BytesIO(client.get(path, headers=wookyung).content)) as image:
+        assert image.size == (900, 1200)
+    assert client.get(path, headers=wookyung, params={"width": 10}).status_code == 422
+    assert client.get(path, headers=minji, params={"width": 480}).status_code == 404
 
 
 def test_uploaded_photo_has_no_exif(client, full_room, wookyung, minji, storage):

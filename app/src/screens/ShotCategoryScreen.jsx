@@ -11,7 +11,7 @@ import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
 import { API_URL, DEMO_MODE } from '../config';
 import { CAN_READ_SCREENSHOTS } from '../photos/screenshots';
-import { categoryOfShot, groupSameTitle, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
+import { categoryOfShot, groupSameTitle, savedMonth, shotPollMs, shotStatusText, shotTitle } from '../shots/shotView';
 import { previewSources } from '../shots/shotPreview';
 import { CATEGORY_RESPONSE, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
@@ -30,6 +30,8 @@ async function loadCategoryView(options) {
   ]);
   return { catalog, shots, authorization: headers.Authorization };
 }
+
+const categoryPollMs = (data) => shotPollMs(data.shots);
 
 // 썸네일을 한꺼번에 많이 부르면 서버가 잠깐 바빠서(503) 실패할 수 있어요. 조금 기다렸다가 다시 불러요.
 const RETRY_DELAYS_MS = [1500, 4000, 10000];
@@ -88,7 +90,7 @@ function Thumb({ shot, index, authorization }) {
 
 export default function ShotCategoryScreen({ navigation, route }) {
   const [cat, setCat] = useState(route.params?.cat ?? null);
-  const { data, error, reload } = useShotQuery(loadCategoryView, !DEMO_MODE);
+  const { data, error, reload } = useShotQuery(loadCategoryView, !DEMO_MODE && categoryPollMs);
   const catalog = data?.catalog ?? { items: [], retired: [] };
   const current = cat === null ? null : categoryOfShot(catalog, cat);
   const categories = data ? [...catalog.items].sort((a, b) => a.order - b.order) : [];
@@ -160,7 +162,8 @@ const styles = StyleSheet.create({
   head: { paddingHorizontal: 20 },
   eyebrow: { marginTop: 8, marginBottom: 4, fontSize: 15, color: color.muted },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
-  tabsWrap: { flexGrow: 0 },
+  // 아래 목록이 길어도 칩 줄이 눌려 잘리지 않게 해요(KAN-144).
+  tabsWrap: { flexGrow: 0, flexShrink: 0 },
   // 손그림 테두리가 칩 바깥으로 조금 나와서 위아래 여백을 넉넉히 둬요(아래가 잘려 보였어요).
   tabs: { gap: 6, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10, alignItems: 'center' },
   tab: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },

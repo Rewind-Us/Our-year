@@ -29,6 +29,7 @@ export const uploadShot = (form, options) => api.post('/shots', form, options);
 export const uploadShotText = (body, options) => api.post('/shots/text', body, options);
 export const getShot = (shotId, options) => api.get(shotPath(shotId), options);
 export const updateShot = (shotId, patch, options) => api.patch(shotPath(shotId), patch, options);
+export const deleteShot = (shotId, options) => api.delete(shotPath(shotId), undefined, options);
 // 글자만 올린 캡처는 서버에 글자가 남아 있지 않아서 ocr을 다시 보내요.
 export const retryShot = (shotId, ocr, options) => (
   api.post(`${shotPath(shotId)}/analysis/retry`, ocr ? { ocr } : undefined, options)

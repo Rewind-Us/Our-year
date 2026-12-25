@@ -4,6 +4,7 @@ import { mapLimit } from '../photos/mapLimit';
 import {
   CAN_READ_SHOT_TEXT, countScreenshots, readScreenshots, readShotText, requestScreenshotPermission, uploadScreenshot,
 } from '../photos/screenshots';
+import { getDeletedShots } from './deletedShots';
 import { retriableShots } from './shotView';
 
 // 캡처 올리기(KAN-102). 화면이 아니라 이 모듈이 올리기를 들고 있어서, 다른 탭으로 가도 멈추지 않고 이어서 올려요.
@@ -47,7 +48,7 @@ function start(owner, work) {
   return running;
 }
 
-export const startShotUpload = (year, owner) => start(owner, () => upload(year));
+export const startShotUpload = (year, owner) => start(owner, () => upload(year, owner));
 // 분석에 실패한 캡처를 한 번에 다시 분석해요(KAN-141). 올리기와 겹치지 않게 같은 자리에서 하나만 돌아요.
 export const startShotRetry = (owner) => start(owner, retryFailed);
 
@@ -80,7 +81,7 @@ async function retryFailed() {
   }
 }
 
-async function upload(year) {
+async function upload(year, owner) {
   update({ busy: true, notice: '' });
   const signal = new AbortController().signal;
   let sent = 0;
@@ -93,7 +94,8 @@ async function upload(year) {
     }
     update({ total: await countScreenshots(year) });
     const shots = await getAllShots({ include_hidden: true }, { signal });
-    const knownIds = new Set(shots.map((shot) => shot.client_shot_id));
+    // 이미 올린 캡처와 앱에서 지운 캡처는 다시 올리지 않아요.
+    const knownIds = new Set([...shots.map((shot) => shot.client_shot_id), ...await getDeletedShots(owner)]);
     const pending = [];
     for await (const asset of readScreenshots(year, signal)) {
       found = true;

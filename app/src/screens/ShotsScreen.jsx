@@ -20,7 +20,7 @@ import TabBar from '../components/TabBar';
 import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { CAN_READ_SCREENSHOTS, CAN_READ_SHOT_TEXT, countScreenshots } from '../photos/screenshots';
 import { startShotRetry, startShotUpload, useShotUpload } from '../shots/shotUpload';
-import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote, retriableShots } from '../shots/shotView';
+import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote, pendingShots, retriableShots, shotPollMs } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
@@ -68,12 +68,15 @@ async function readDashboard(options) {
     categories: [...catalog.items].sort((a, b) => a.order - b.order)
       .map((category) => ({ ...category, count: counts.get(category.category_id) ?? 0 })),
     hiddenCount: hidden.length,
-    pendingCount: shots.filter((shot) => shot.status === 'queued' || shot.status === 'analyzing').length,
+    pendingCount: pendingShots(shots).length,
+    pollMs: shotPollMs(shots),
     failedCount: retriableShots(shots, CAN_READ_SHOT_TEXT).length,
     visibleCount: shots.length,
     bucketCount: bucket ? bucket.items.length : null,
   };
 }
+
+const dashboardPollMs = (data) => data.pollMs;
 
 // 관심사는 손그림 동그라미 안에 이름, 아래에 개수를 써요.
 function CategoryGrid({ categories, navigation }) {
@@ -156,8 +159,8 @@ function RealShots({ navigation }) {
   const upload = useShotUpload(owner);
   const { busy, notice } = upload;
   const total = upload.total ?? counted;
-  // 올리는 동안은 5초마다 다시 부르지 않아요(업로드와 겹쳐 느려져요). 끝나면 poll이 바뀌며 한 번 새로 불러요.
-  const { data, error, reload } = useShotQuery(readDashboard, !busy);
+  // 분석 중인 캡처가 있을 때만 다시 불러요(KAN-144). 올리는 동안은 업로드와 겹쳐 느려져서 쉬고, 끝나면 poll이 바뀌며 한 번 새로 불러요.
+  const { data, error, reload } = useShotQuery(readDashboard, !busy && dashboardPollMs);
 
   const startUpload = () => {
     setConfirming(false);
