@@ -9,6 +9,12 @@ test('친구가 들어온 알림은 방 대기 화면으로 가요', async () =>
   assert.deepEqual(await routeForPush({ type: 'friend_joined', room_id: 'r' }, room('waiting')), { name: 'Room', params: { roomId: 'r' } });
 });
 
+test('찍은 시각을 맞추는 알림은 05로 가고, 05가 사진 고르기로 이어 줘요', async () => {
+  for (const type of ['photo_times_waiting', 'photo_times_ready']) {
+    assert.deepEqual(await routeForPush({ type, room_id: 'r' }, room('awaiting_submission')), { name: 'Status', params: { roomId: 'r' } });
+  }
+});
+
 test('공개 여부를 아직 안 정한 후보가 있으면 공개 승인으로 가요', async () => {
   const target = await routeForPush({ type: 'analysis_finished', room_id: 'r' }, room('reviewing'), list('approved', 'pending'));
   assert.equal(target.name, 'Approve');

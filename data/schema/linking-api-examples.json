@@ -44,6 +44,22 @@
       ]
     }
   },
+  "photo_times_waiting": {
+    "photo_times": {
+      "status": "waiting",
+      "minutes": []
+    }
+  },
+  "photo_times_ready": {
+    "photo_times": {
+      "status": "ready",
+      "minutes": [
+        29709180,
+        29630520,
+        29709212
+      ]
+    }
+  },
   "analyzing": {
     "room": {
       "id": "room-demo",

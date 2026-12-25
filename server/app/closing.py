@@ -66,6 +66,7 @@ from app.models import (
     Submission,
     SubmissionPhoto,
 )
+from app.photo_times import delete_photo_times
 from app.push import friend_left, notify_after_commit
 from app.rooms import _error, _is_member, _not_room_member, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
@@ -198,6 +199,8 @@ def remove_member(session: Session, room: Room, leaver_id: str, reason: ClosureR
         delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id, AnalysisConsent.user_id == leaver_id)
     )
     session.execute(delete(Photo).where(Photo.room_id == room_id, Photo.user_id == leaver_id))
+    # 분석이 시작된 뒤에 나갔으면 다시 고를 수 없어서 남은 사람의 시각 목록도 필요 없어요.
+    delete_photo_times(session, room_id, leaver_id if before_analysis else None)
     # 나간 사람이 앨범에서 "친구가 나갔어요" 표시를 받았던 줄도 지워요(둘 다 나간 경우는 위에서 방째 지움).
     session.execute(delete(RoomClosure).where(RoomClosure.room_id == room_id, RoomClosure.user_id == leaver_id))
     _delete_share_links(session, room_id)
@@ -244,6 +247,7 @@ def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: Closu
     session.execute(delete(Submission).where(Submission.room_id == room_id))
     session.execute(delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id))
     session.execute(delete(Photo).where(Photo.room_id == room_id))
+    delete_photo_times(session, room_id)
     # rooms.job_id와 jobs.room_id가 서로 가리켜서, 방의 작업 연결을 먼저 끊어요.
     session.execute(update(Room).where(Room.id == room_id).values(job_id=None))
     session.execute(delete(Job).where(Job.room_id == room_id))
@@ -305,6 +309,7 @@ def delete_member_photos(session: Session, room: Room, user_id: str) -> int:
         delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id, AnalysisConsent.user_id == user_id)
     )
     session.execute(delete(Photo).where(Photo.room_id == room_id, Photo.user_id == user_id))
+    delete_photo_times(session, room_id, user_id)
 
     session.refresh(room)
     if keep:

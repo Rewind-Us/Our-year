@@ -20,6 +20,8 @@ server/
 │   ├── me.py        # /me, /me/consents (닉네임, 약관 동의)
 │   ├── rooms.py     # /rooms, /invites (방 만들기, 초대, 참여)
 │   ├── photos.py    # /rooms/{id}/photos, /submit, /analysis/retry, /reselect (사진 올리기, 제출, 다시 시도, 다시 고르기)
+│   ├── photo_times.py # /rooms/{id}/photo-times (사진을 고르기 전에 두 사람이 찍은 시각 맞추기, KAN-143)
+│   ├── time_match.py # 겹친 시각을 찾고 먼저 낼 순서를 정하는 규칙 (KAN-143)
 │   ├── shots.py     # /shots (캡처 올리기, 목록, 상세, 미리보기, 수정, 재시도)
 │   ├── jobs.py      # /jobs/{id} (분석 작업 조회)
 │   ├── candidates.py # 후보, 공개 승인, 같은 순간 확인, 회고, 사진 미리보기
@@ -37,7 +39,7 @@ server/
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
-│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, jobs, candidates, candidate_photos, candidate_responses, push_tokens, room_closures, shots)
+│   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, photo_times, jobs, candidates, candidate_photos, candidate_responses, push_tokens, room_closures, shots)
 │   └── config.py    # .env에서 설정 읽기
 ├── migrations/      # Supabase SQL Editor에서 실행할 테이블 SQL
 ├── tests/           # pytest 테스트 (conftest.py가 테스트용 DB를 만들어요)
@@ -401,7 +403,7 @@ GET /me
 ## DB 테이블 만들기 (Supabase)
 
 1. Supabase 대시보드 > SQL Editor를 열어요.
-2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요. 0011은 버킷리스트 표를 만들어요(KAN-53). 0012는 캡처 제목 후보 칸을 더해요(KAN-59). 0013은 공유 링크 표를 만들어요. 0014는 글자만 올린 캡처의 `ocr` 칸을 더해요(KAN-128). API와 워커를 배포하기 전에 먼저 실행해요.
+2. `migrations/` 안의 SQL 파일을 번호 순서대로(0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0015) 붙여 넣고 Run을 눌러요. 여러 번 실행해도 괜찮아요. 0003은 사진 버킷 `photos`(비공개)도 만들어요. 0009는 이미 대기 상태인 캡처에 분석 작업을 생성해요. 0011은 버킷리스트 표를 만들어요(KAN-53). 0012는 캡처 제목 후보 칸을 더해요(KAN-59). 0013은 공유 링크 표를 만들어요. 0014는 글자만 올린 캡처의 `ocr` 칸을 더해요(KAN-128). 0015는 찍은 시각을 맞추는 `photo_times` 표를 만들어요(KAN-143). API와 워커를 배포하기 전에 먼저 실행해요.
 3. `.env`의 `DATABASE_URL`에 연결 주소를 넣어요(Connect > Session pooler 주소, 비밀번호 포함).
 
 | 테이블 | 한 줄의 뜻 | 주요 칸 |

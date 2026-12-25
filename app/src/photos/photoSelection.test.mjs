@@ -63,3 +63,9 @@ test('전체 사진 줄은 달, 날짜, 네 장씩이고 key가 겹치지 않아
   assert.deepEqual(rows.slice(0, 4).map((r) => r.type), ['month', 'day', 'photos', 'photos']);
   assert.equal(new Set(rows.map((r) => r.key)).size, rows.length);
 });
+
+test('냈던 날만 남으면 그날의 안 냈던 사진부터 골라요', () => {
+  const state = fill(EMPTY_SELECTION, { limit: 20 - 1, submitted: ['p0', 'p2', 'p4', 'p6', 'p8', 'p10', 'p12', 'p14', 'p16', 'p18'] });
+  assert.equal(isSelected(state, 'p18'), false);
+  assert.equal(isSelected(state, 'p19'), true);
+});

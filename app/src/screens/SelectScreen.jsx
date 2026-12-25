@@ -11,7 +11,7 @@ import SketchBorder from '../components/SketchBorder';
 import SketchCard from '../components/SketchCard';
 import Screen from '../components/Screen';
 import { DEMO_MODE, PHOTO_MAX_COUNT, PHOTO_UPLOAD_MAX_COUNT, TARGET_YEAR } from '../config';
-import { rankPhotos } from '../photos/autoPick';
+import { rankByMinutes, rankPhotos } from '../photos/autoPick';
 import { uploadLibraryPhoto } from '../photos/linkingUpload';
 import { mapLimit } from '../photos/mapLimit';
 import { dayPickIds, spreadPick } from '../photos/dayPick';
@@ -20,13 +20,15 @@ import {
   EMPTY_SELECTION, addPhotos, dayKey, fillSelection, isSelected, keepAvailable, libraryRows, pickedRows, removePhotos, selectedCount,
 } from '../photos/photoSelection';
 import { loadSubmittedPhotos, rememberPhotos } from '../photos/submittedPhotos';
-import { shouldAskNotifications } from '../push/pushTokens';
+import { useTimeMatch } from '../photos/useTimeMatch';
+import { requestNotifications, shouldAskNotifications } from '../push/pushTokens';
 import { submitPhotos } from '../rooms/linkingMock';
+import { nudgeFriend } from '../rooms/nudgeFriend';
 import { color, font, space } from '../theme';
 
 // 04 사진 고르기
-// 한 해 회고라서 TARGET_YEAR(2026년)에 찍은 사진만 보여 줘요. 화면을 열면 앱이 한도만큼 먼저 골라 두고(KAN-143),
-// 「고른 사진」에서 확인하며 빼거나 「전체 사진」에서 날짜나 한 장씩 더해요. 앱이 고른 사진도 제출을 눌러야 올라가요.
+// 한 해 회고라서 TARGET_YEAR(2026년)에 찍은 사진만 보여 줘요. 두 사람이 동의하면 서로 찍은 시각을 맞춰서,
+// 친구도 사진을 찍던 때의 사진을 앱이 먼저 골라 둬요(KAN-143, useTimeMatch). 「고른 사진」에서 확인하며 빼거나 「전체 사진」에서 날짜나 한 장씩 더해요. 앱이 고른 사진도 제출을 눌러야 올라가요.
 // 서버도 같은 해 사진만 분석해서, 기기 시계가 다른 해여도 2026년으로 고정해요(KAN-42).
 const UPLOAD_CONCURRENCY = 4;
 // 날짜를 눌렀을 때 한 번에 고르는 최대 장수. 하루가 자리를 다 차지하면 다른 날을 찾지 못해요. 더 넣고 싶으면 한 장씩 눌러요.
@@ -81,14 +83,7 @@ export default function SelectScreen({ navigation, route }) {
     ])
       .then(([data, saved]) => {
         if (!alive) return;
-        const photos = data.flatMap((m) => m.photos);
-        const days = new Map(photos.map((p) => [p.id, dayKey(p.creationTime)]));
-        const order = rankPhotos(photos);
-        const next = (prev) => fillSelection(keepAvailable(prev, days), order, days, fillOptions(saved));
         setHistory(saved);
-        setSelection(next);
-        // 캡처와 저장한 그림뿐이면 앱이 고를 사진이 없어서 전체 사진부터 보여 줘요.
-        if (order.length === 0) setView('all');
         setMonths(data);
       })
       .catch((error) => {
@@ -103,9 +98,33 @@ export default function SelectScreen({ navigation, route }) {
 
   const allPhotos = useMemo(() => (months || []).flatMap((m) => m.photos), [months]);
   const dayOf = useMemo(() => new Map(allPhotos.map((p) => [p.id, dayKey(p.creationTime)])), [allPhotos]);
-  const ranked = useMemo(() => rankPhotos(allPhotos), [allPhotos]);
+  const match = useTimeMatch(roomId, months && allPhotos, () => navigation.replace('Status', { roomId }));
+  const matched = match.status === 'ready';
+  const picking = matched || match.status === 'alone';
+  const ranked = useMemo(
+    () => (matched ? rankByMinutes(allPhotos, match.minutes) : rankPhotos(allPhotos)),
+    [allPhotos, matched, match.minutes],
+  );
   const libraryList = useMemo(() => libraryRows(months || []), [months]);
   const pickedList = useMemo(() => pickedRows(months || [], selection), [months, selection]);
+
+  // 고를 순서가 정해지면(시각을 맞췄거나 혼자 고르기로 했으면) 빈자리를 채워요.
+  useEffect(() => {
+    if (!picking || allPhotos.length === 0) return;
+    setSelection((prev) => fillSelection(keepAvailable(prev, dayOf), ranked, dayOf, fillOptions(history)));
+    // 앱이 고를 사진이 없으면 전체 사진부터 보여 줘요.
+    setView(ranked.length === 0 ? 'all' : 'picked');
+  }, [picking, allPhotos, dayOf, ranked, history]);
+
+  const waiting = match.status === 'waiting';
+  const [canAskPush, setCanAskPush] = useState(false);
+  useEffect(() => {
+    if (waiting) shouldAskNotifications().then(setCanAskPush);
+  }, [waiting]);
+  const askPush = async () => {
+    setCanAskPush(false);
+    await requestNotifications().catch(() => {});
+  };
 
   const count = selectedCount(selection);
   const over = LIMIT !== null && count > LIMIT;
@@ -236,21 +255,42 @@ export default function SelectScreen({ navigation, route }) {
         {limited ? <Button label="고를 수 있는 사진 추가하기" variant="secondary" onPress={addMorePhotos} style={styles.deniedButton} /> : null}
       </View>
     );
+  } else if (match.status === 'checking') {
+    body = <ActivityIndicator style={styles.loading} color={color.text} />;
+  } else if (!picking) {
+    body = (
+      <SketchCard style={styles.matchCard}>
+        <Text accessibilityRole="header" style={styles.deniedTitle}>{waiting ? '친구를 기다리고 있어요' : '친구와 찍은 시각을 맞춰 볼까요?'}</Text>
+        {(waiting ? WAITING_LINES : ASK_LINES).map((line) => <Text key={line} style={styles.deniedBody}>{line}</Text>)}
+        {waiting && canAskPush ? (
+          <Pressable accessibilityRole="button" onPress={askPush} hitSlop={8}>
+            <Text style={styles.dayToggle}>친구가 오면 알림 받기</Text>
+          </Pressable>
+        ) : null}
+      </SketchCard>
+    );
   }
 
   const ready = !body;
+  // 시각을 맞출지 묻거나 친구를 기다리는 카드가 보일 때예요.
+  const asking = Boolean(granted && months?.length && (match.status === 'ask' || waiting));
   const picked = view === 'picked';
+  const noMatch = matched && ranked.length === 0;
   const description = !ready
-    ? `${year}년 사진에서 친구와 같이 있었을 만한 날을 먼저 골라 드려요.`
-    : !picked
-      ? `날짜나 사진을 눌러 더해요.${LIMIT !== null && selection.auto.size > 0 ? ` ${LIMIT}장이 차면 앱이 고른 사진부터 빠져요.` : ''}`
-      : history.submitted.length > 0
+    ? `${year}년 사진에서 친구와 같이 있던 날을 먼저 골라 드려요.`
+    : noMatch
+      ? '친구와 같은 때 찍은 사진을 찾지 못했어요. 같이 보낸 날이 있으면 날짜를 눌러 골라 주세요.'
+      : !picked
+        ? `날짜나 사진을 눌러 더해요.${LIMIT !== null && selection.auto.size > 0 ? ` ${LIMIT}장이 차면 앱이 고른 사진부터 빠져요.` : ''}`
+        : history.submitted.length > 0
         ? '되도록 지난번과 다른 날로 골랐어요. 친구가 없던 날은 눌러서 빼고, 다른 날로 채워 주세요.'
+        : matched
+          ? '친구도 사진을 찍던 때의 사진이에요. 우연히 시각만 겹친 날이 있으면 눌러서 빼 주세요.'
         : '친구와 같이 있었을 만한 날로 먼저 골라 뒀어요. 친구가 없던 날은 눌러서 빼고, 다른 날로 채워 주세요.';
   const heading = (
     <View style={ready && styles.heading}>
       <Text accessibilityRole="header" style={styles.title}>사진 고르기</Text>
-      <Text style={styles.description}>{description}</Text>
+      {asking ? null : <Text style={styles.description}>{description}</Text>}
       {ready ? (
         <View accessibilityRole="tablist" style={styles.tabs}>
           <Tab label={`고른 사진 ${count}`} on={picked} onPress={() => setView('picked')} />
@@ -336,9 +376,9 @@ export default function SelectScreen({ navigation, route }) {
           {busy ? null : <AlbumOptionsButton roomId={roomId} canManage={false} />}
         </>
       }
-      footer={
+      footer={ready ? (
         <SketchCard style={styles.footerCard}>
-          {ready && !busy && refillCount > 0 ? (
+          {!busy && refillCount > 0 ? (
             <Pressable accessibilityRole="button" onPress={() => setSelection(refilled)} hitSlop={6} style={styles.refill}>
               <Text style={styles.refillText}>{LIMIT - count}자리가 비었어요</Text>
               <Text style={styles.dayToggle}>다른 날로 {refillCount}장 채우기</Text>
@@ -362,7 +402,23 @@ export default function SelectScreen({ navigation, route }) {
             style={styles.submit}
           />
         </SketchCard>
-      }
+      ) : asking ? (
+        <>
+          <FormMessage>{match.error}</FormMessage>
+          {waiting ? (
+            <Button label="친구에게 알리기" onPress={() => nudgeFriend('submit')} />
+          ) : (
+            <Button label={match.busy ? '맞춰 보는 중' : '동의하고 맞춰 보기'} onPress={match.agree} disabled={match.busy} />
+          )}
+          <Button
+            label={waiting ? '기다리지 않고 혼자 고르기' : '시각을 보내지 않고 혼자 고르기'}
+            variant="text"
+            onPress={match.pickAlone}
+            disabled={match.busy}
+            style={styles.alone}
+          />
+        </>
+      ) : null}
     >
       {ready ? (
         <FlatList
@@ -387,6 +443,17 @@ export default function SelectScreen({ navigation, route }) {
     </Screen>
   );
 }
+
+// 시각을 보내기 전에 무엇을 보내고 어떻게 쓰는지 알려 줘요. 내용이 바뀌면 개인정보 처리방침(server/app/web/privacy.html)도 같이 고쳐요.
+const ASK_LINES = [
+  '두 사람이 같은 때 찍은 사진을 골라 드려요. 그래야 같은 순간을 찾을 수 있어요.',
+  `${TARGET_YEAR}년 사진을 찍은 시각만 서버로 보내요. 사진과 위치는 보내지 않아요.`,
+  '친구에게 내 시각을 보여 주지 않고, 회고 카드가 나오면 지워요.',
+];
+const WAITING_LINES = [
+  '친구도 사진 고르기에서 시각 맞추기에 동의하면, 같은 때 찍은 사진을 바로 골라 드려요.',
+  '화면을 닫고 나중에 다시 열어도 돼요.',
+];
 
 const fillOptions = ({ submitted, uploaded }) => ({ limit: LIMIT, submitted, uploaded, uploadLimit: PHOTO_UPLOAD_MAX_COUNT });
 
@@ -424,6 +491,8 @@ const styles = StyleSheet.create({
   deniedTitle: { fontSize: 18, fontWeight: '800', color: color.text },
   deniedBody: { fontSize: 14, lineHeight: 21, color: color.muted },
   deniedButton: { marginTop: space.md },
+  matchCard: { marginTop: space.xl, padding: space.lg, gap: 12 },
+  alone: { minHeight: 48 },
   empty: { marginTop: 40, textAlign: 'center', color: color.muted },
   limited: { paddingVertical: 8 },
   limitedText: { fontSize: 13, fontWeight: '600', color: color.text },

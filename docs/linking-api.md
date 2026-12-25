@@ -80,6 +80,8 @@
 | `GET /invites/{invite_code}` | 없음(로그인 전에도 가능) | `room_id`, `owner_nickname`, `member_count`, `capacity`, `is_full` |
 | `POST /rooms/{room_id}/join` | `invite_code` | 방 응답 |
 | `GET /rooms/{room_id}` | 없음 | 방 응답 |
+| `GET /rooms/{room_id}/photo-times` | 없음 | `status`, `minutes`(KAN-143) |
+| `PUT /rooms/{room_id}/photo-times` | `minutes`, `consent` | `status`, `minutes`(KAN-143) |
 | `POST /rooms/{room_id}/photos` | 사진 한 장: `client_photo_id`, 축소본 파일, `captured_at`, `person_mask`(선택, KAN-45) | `photo_id`, `client_photo_id`, `person_mask` |
 | `POST /rooms/{room_id}/submit` | `photo_ids`, `consent` | 방 응답(두 번째 제출 뒤에는 `job_id` 포함) |
 | `GET /jobs/{job_id}` | 없음 | 작업 응답 |
@@ -118,6 +120,25 @@
 
 - `job_id`는 이번 회차의 분석 작업이에요. 두 번째 제출 전에는 `null`이에요.
 - `round`는 다시 고르기를 할 때마다 1씩 늘어요. 프런트가 화면에 저장해 둔 값(선택한 사진 등)이 지난 회차 것인지 구분할 때 써요.
+
+### 찍은 시각 맞추기 (KAN-143)
+
+사진을 고르기 전에 두 사람의 찍은 시각만 맞춰, 친구도 사진을 찍던 때의 **내 시각**을 돌려줘요. 앱은 그 시각의 사진을 골라 두고, 사진은 제출할 때 올려요.
+
+```json
+PUT /rooms/{room_id}/photo-times   {"minutes": [29630520, 29630531], "consent": true}
+→ {"status": "waiting", "minutes": []}        친구를 기다려요
+→ {"status": "ready", "minutes": [29630520]}   맞춰 봤어요. 먼저 낼 순서예요
+```
+
+- `minutes`는 1970년부터 센 분(epoch 분)이에요. 올해 카메라로 찍은 사진의 시각만, 20,000개까지 보내요. 사진 ID, 위치, 파일 이름은 보내지 않아요.
+- `status`는 `not_sent`(내가 아직 안 보냄), `waiting`, `ready`예요. 기다리는 동안은 `GET`으로 다시 물어봐요. `ready`인데 `minutes`가 비어 있으면 겹친 때가 없는 거예요.
+- 두 사람 시각이 30분 안이면 겹친 것으로 봐요. 분석이 비교하는 간격과 같아요. 돌려주는 시각은 120개까지예요.
+- **친구의 시각, 사진 수, 시각 차이는 응답에 없어요.** 목록을 바꿔 보내며 친구 시각을 알아내지 못하게, 바뀐 목록은 방마다 10번까지만 받아요. 그 뒤에는 200이지만 마지막에 받은 목록으로 답해요.
+- 친구가 이미 제출했으면 친구가 보낸 목록 대신 **제출한 사진의 촬영 시각**과 맞춰요. 그래서 시각을 보내지 않는 1.1.0 앱의 친구와도 돼요.
+- 처음 보낼 때 친구에게 푸시가 한 번 가요. 친구가 아직이면 `photo_times_waiting`, 친구가 기다리고 있었으면 `photo_times_ready`예요.
+- 앨범 나가기, 올린 사진 모두 삭제, 계정 삭제에서 지우고, `recap_ready`가 되면 두 사람 것을 모두 지워요.
+- 오류: `consent`가 `true`가 아니면 422 `photo_times_consent_required`, 이미 제출했으면 409 `already_submitted`, 사진을 고르는 때가 아니면 409 `invalid_room_state`, 친구가 나간 방은 409 `partner_left`예요.
 
 ### 사진 올리기와 제출
 
@@ -295,6 +316,8 @@
 | `type` | 보내는 때 | 받는 사람 |
 | --- | --- | --- |
 | `friend_submitted` | 친구가 사진을 제출함 | 방의 다른 사람 |
+| `photo_times_waiting` | 친구가 먼저 찍은 시각을 보내고 기다려요(KAN-143) | 방의 다른 사람 |
+| `photo_times_ready` | 두 사람 시각을 맞춰 봤어요(KAN-143) | 먼저 보내고 기다리던 사람 |
 | `analysis_finished` | 분석이 끝남(후보 있음, 없음, 실패 모두. 분석이 시간 제한을 넘겨 실패로 바뀐 때도) | 방의 모든 사람 |
 | `friend_reviewed` | 친구가 공개 여부와 같은 순간 확인을 모두 마침 | 방의 다른 사람 |
 | `recap_ready` | 마지막 답으로 회고 카드가 준비됨 | 방의 다른 사람(마지막으로 답한 사람 말고) |

@@ -232,6 +232,29 @@ class SubmissionPhoto(Base):
     )
 
 
+class PhotoTimes(Base):
+    """사진을 고르기 전에 받은 촬영 시각 목록(KAN-143, app/photo_times.py). 사진 없이 시각만 있어요."""
+
+    __tablename__ = "photo_times"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["room_id", "user_id"],
+            ["room_members.room_id", "room_members.user_id"],
+            ondelete="CASCADE",
+            name="photo_times_member_fkey",
+        ),
+    )
+
+    room_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    # 1970년부터 센 분. 겹치는 값 없이 오름차순이에요.
+    minutes: Mapped[list[int]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    # 목록이 바뀐 횟수. 목록을 바꿔 가며 친구 시각을 알아내지 못하게 세어요.
+    changes: Mapped[int] = mapped_column(Integer, default=1)
+    agreed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class AnalysisConsent(Base):
     __tablename__ = "analysis_consents"
     __table_args__ = (

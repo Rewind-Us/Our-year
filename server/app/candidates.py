@@ -40,6 +40,7 @@ from app.analysis import as_utc
 from app.auth import CurrentUser, get_current_user
 from app.db import get_session
 from app.models import Candidate, CandidatePhoto, CandidateResponse, Photo, Profile, Room, RoomMember
+from app.photo_times import delete_photo_times
 from app.photos import _require_member_room
 from app.push import friend_reviewed, notify_after_commit, recap_ready
 from app.rooms import _error, ensure_partner_present
@@ -297,6 +298,7 @@ def _notify_progress(
     others = [uid for uid in member_ids if uid != user_id]
     if room.status == "recap_ready" and status_before != "recap_ready":
         notify_after_commit(session, others, recap_ready(room.id))
+        delete_photo_times(session, room.id)  # 사진 고르기가 끝나 찍은 시각 목록은 더 필요 없어요(KAN-143).
     elif open_before > 0 and open_after == 0:
         me = session.get(Profile, user_id)
         notify_after_commit(session, others, friend_reviewed(room.id, me.nickname if me else None))

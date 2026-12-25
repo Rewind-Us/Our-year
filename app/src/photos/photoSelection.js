@@ -19,16 +19,18 @@ export const dayKey = (time) => {
 };
 
 // 빈자리를 ranked 순서대로 채워요. 사용자가 통째로 뺀 날은 건너뛰어요.
-// 이미 냈던 날(submitted)은 다른 날을 다 쓴 뒤에 골라요. 같은 사진을 다시 내면 결과도 같아서예요.
+// 이미 냈던 날(submitted)은 다른 날을 다 쓴 뒤에, 그중에서도 냈던 사진은 맨 뒤에 골라요. 같은 사진을 다시 내면 결과도 같아서예요.
 // 방마다 올릴 수 있는 장수가 정해져 있어서, 새로 올릴 사진은 uploadLimit까지만 골라요.
 export function fillSelection(state, ranked, dayOf, { limit, submitted = [], uploaded = [], uploadLimit = Infinity }) {
   const kept = new Set([...state.auto, ...state.mine].map((id) => dayOf.get(id)));
   const skippedDays = new Set([...state.removed].map((id) => dayOf.get(id)).filter((day) => !kept.has(day)));
+  const tried = new Set(submitted);
   const triedDays = new Set(submitted.map((id) => dayOf.get(id)).filter(Boolean));
   const usable = ranked.filter((id) => !isSelected(state, id) && !state.removed.has(id) && !skippedDays.has(dayOf.get(id)));
   const order = [
     ...usable.filter((id) => !triedDays.has(dayOf.get(id))),
-    ...usable.filter((id) => triedDays.has(dayOf.get(id))),
+    ...usable.filter((id) => triedDays.has(dayOf.get(id)) && !tried.has(id)),
+    ...usable.filter((id) => tried.has(id)),
   ];
   const onServer = new Set(uploaded);
   let room = limit === null ? Infinity : limit - selectedCount(state);

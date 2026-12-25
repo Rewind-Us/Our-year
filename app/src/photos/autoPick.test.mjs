@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rankPhotos } from './autoPick.js';
+import { photoMinutes, rankByMinutes, rankPhotos } from './autoPick.js';
 
 const at = (month, day, hour, minute = 0, second = 0) => new Date(2026, month - 1, day, hour, minute, second).getTime();
 const photo = (id, creationTime, extra) => ({ id, creationTime, ...extra });
@@ -44,4 +44,23 @@ test('들어온 순서가 달라도 같은 결과를 내요', () => {
   const photos = [...outing('a', 3, 7, 12, 8), ...outing('b', 3, 10, 18, 8), ...outing('c', 4, 4, 18, 8)];
   assert.deepEqual(rankPhotos([...photos].reverse()), rankPhotos(photos));
   assert.deepEqual(rankPhotos([]), []);
+});
+
+test('보낼 시각은 카메라 사진의 분만, 겹치지 않게 보내요', () => {
+  const minute = at(5, 3, 19, 10) / 60000;
+  const photos = [
+    photo('b', at(5, 3, 19, 10, 40)), photo('a', at(5, 3, 19, 10, 5)), photo('c', at(5, 3, 19, 12)),
+    photo('캡처', at(5, 3, 20), { mediaSubtypes: ['screenshot'] }), photo('시각 없음', 0),
+  ];
+  assert.deepEqual(photoMinutes(photos), [minute, minute + 2]);
+});
+
+test('겹친 시각 순서대로 사진을 한 장씩 골라요', () => {
+  const minute = at(5, 3, 19, 10) / 60000;
+  const photos = [
+    photo('a', at(5, 3, 19, 10, 5)), photo('b', at(5, 3, 19, 10, 20)), photo('c', at(5, 3, 19, 10, 40)),
+    photo('d', at(6, 7, 13)), photo('e', at(8, 1, 9)),
+  ];
+  assert.deepEqual(rankByMinutes(photos, [at(6, 7, 13) / 60000, minute, minute + 99]), ['d', 'b']);
+  assert.deepEqual(rankByMinutes(photos, []), []);
 });
