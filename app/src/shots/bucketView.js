@@ -2,9 +2,9 @@ import { categoryOfShot } from './shotView.js';
 
 // 서버 버킷 응답을 화면 문장으로 바꿔요. 서버는 문장을 보내지 않아요(docs/shots-api.md).
 
-// 12 내 버킷 항목 한 줄 설명. 예: "문화생활, 5월에 2번 저장", 캡처 없이 적은 건 "직접 적었어요"
+// 12 내 버킷 항목 한 줄 설명. 예: "문화생활, 5월에 2번 저장", 붙은 캡처가 없으면(캡처를 지웠을 때) "연결된 캡처가 없어요"
 export function bucketItemMeta(item, catalog) {
-  if (!item.first_saved_at || !item.saved_count) return '직접 적었어요';
+  if (!item.first_saved_at || !item.saved_count) return '연결된 캡처가 없어요';
   const month = new Date(item.first_saved_at).getMonth() + 1;
   const when = item.saved_count > 1 ? `${month}월에 ${item.saved_count}번 저장` : `${month}월에 저장`;
   const label = item.category_id && catalog ? categoryOfShot(catalog, item.category_id)?.label : null;

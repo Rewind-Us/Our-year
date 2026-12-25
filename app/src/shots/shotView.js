@@ -22,6 +22,16 @@ export function shotStatusText(shot) {
   }
 }
 
+const isPending = (shot) => shot.status === 'queued' || shot.status === 'analyzing';
+export const pendingShots = (shots) => shots.filter(isPending);
+
+// 목록을 몇 ms 뒤에 다시 받을지예요. 분석 중인 캡처가 없으면 0(다시 받지 않음)이에요(KAN-144).
+// 캡처가 많으면 한 번에 여러 쪽을 받아야 해서 덜 자주 물어봐요.
+export function shotPollMs(shots) {
+  if (!shots.some(isPending)) return 0;
+  return shots.length > 300 ? 15000 : 5000;
+}
+
 // 한 번에 다시 분석할 수 있는 캡처예요(KAN-141). 서버에 이미지가 없는 캡처는 휴대폰이 글자를 다시 읽을 수 있을 때만 돼요.
 export function retriableShots(shots, canReadText) {
   return shots.filter((shot) => shot.status === 'failed' && Boolean(shot.preview_url || canReadText));

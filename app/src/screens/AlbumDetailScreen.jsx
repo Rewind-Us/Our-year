@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import AlbumOptionsButton from '../components/AlbumOptionsButton';
@@ -9,6 +9,7 @@ import PhotoBox from '../components/PhotoBox';
 import SketchCard from '../components/SketchCard';
 import Snow from '../components/Snow';
 import { TARGET_YEAR } from '../config';
+import { CARD_WIDTH } from '../photos/sizedSource';
 import { friendPhoto, formatWhen, myPhoto, recapItems } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
@@ -48,34 +49,45 @@ export default function AlbumDetailScreen({ navigation, route }) {
           </View>
         }
       />
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
-        <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
-        <View style={styles.members}>
-          <View style={styles.avatars}>
-            {names.map((n) => (
-              <View key={n} style={styles.ring}>
-                <Avatar name={n} size={30} />
+      {/* 순간이 많아도 화면 가까이에 있는 사진만 불러와요(KAN-144). */}
+      <FlatList
+        data={moments}
+        keyExtractor={(m) => m.candidate_id}
+        contentContainerStyle={styles.content}
+        initialNumToRender={3}
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        ListHeaderComponent={
+          <>
+            <Text style={styles.eyebrow}>{year}, {moments.length}개의 순간</Text>
+            <Text accessibilityRole="header" style={styles.title}>{myName} & {friendName}</Text>
+            <View style={styles.members}>
+              <View style={styles.avatars}>
+                {names.map((n) => (
+                  <View key={n} style={styles.ring}>
+                    <Avatar name={n} size={30} />
+                  </View>
+                ))}
               </View>
-            ))}
-          </View>
-          <Text style={styles.membersText}>{names.join(', ')}, {names.length}명</Text>
-          {gone ? <Text style={styles.membersText}>친구가 앨범을 나갔어요</Text> : null}
-        </View>
+              <Text style={styles.membersText}>{names.join(', ')}, {names.length}명</Text>
+              {gone ? <Text style={styles.membersText}>친구가 앨범을 나갔어요</Text> : null}
+            </View>
 
-        {/* 캔버스 08.5: 03, 05, 07.5와 같은 흰 버튼(KAN-76) */}
-        <Button label="이어북 만들기" variant="secondary" onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook} />
+            {/* 캔버스 08.5: 03, 05, 07.5와 같은 흰 버튼(KAN-76) */}
+            <Button label="이어북 만들기" variant="secondary" onPress={() => navigation.navigate('Yearbook', { roomId })} style={styles.yearbook} />
 
-        <View style={styles.sectionRow}>
-          <Text style={styles.section}>같이 보낸 순간</Text>
-          <Text style={styles.sectionCount}>{moments.length}개</Text>
-        </View>
-        {moments.map((m) => (
-          <Pressable key={m.candidate_id} accessibilityRole="button" onPress={() => navigation.navigate('Recap', { roomId })}>
+            <View style={styles.sectionRow}>
+              <Text style={styles.section}>같이 보낸 순간</Text>
+              <Text style={styles.sectionCount}>{moments.length}개</Text>
+            </View>
+          </>
+        }
+        renderItem={({ item: m }) => (
+          <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Recap', { roomId })}>
             <SketchCard style={styles.moment}>
               <View style={styles.pair}>
-                <PhotoBox uri={myPhoto(m).preview_url} radius={0} style={[styles.photo, styles.photoLeft]} />
-                <PhotoBox uri={friendPhoto(m)?.preview_url} radius={0} style={[styles.photo, styles.photoRight]} label={friendLabel} />
+                <PhotoBox uri={myPhoto(m).preview_url} width={CARD_WIDTH} radius={0} style={[styles.photo, styles.photoLeft]} />
+                <PhotoBox uri={friendPhoto(m)?.preview_url} width={CARD_WIDTH} radius={0} style={[styles.photo, styles.photoRight]} label={friendLabel} />
               </View>
               <View style={styles.pair}>
                 <Text style={styles.caption}>{myName}의 시선</Text>
@@ -84,8 +96,8 @@ export default function AlbumDetailScreen({ navigation, route }) {
               <Text style={styles.when}>{formatWhen(myPhoto(m).captured_at)}</Text>
             </SketchCard>
           </Pressable>
-        ))}
-      </ScrollView>
+        )}
+      />
     </SafeAreaView>
   );
 }
