@@ -19,8 +19,8 @@ import Snow from '../components/Snow';
 import TabBar from '../components/TabBar';
 import { DEMO_MODE, TARGET_YEAR } from '../config';
 import { CAN_READ_SCREENSHOTS, CAN_READ_SHOT_TEXT, countScreenshots } from '../photos/screenshots';
-import { startShotUpload, useShotUpload } from '../shots/shotUpload';
-import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote } from '../shots/shotView';
+import { startShotRetry, startShotUpload, useShotUpload } from '../shots/shotUpload';
+import { HIDDEN_SHOTS_ROUTE, categoryOfShot, hiddenShotsNote, retriableShots } from '../shots/shotView';
 import { bucketItems, CATEGORIES, getBucket, SAMPLE_TOTAL, SHOTS } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
@@ -69,6 +69,7 @@ async function readDashboard(options) {
       .map((category) => ({ ...category, count: counts.get(category.category_id) ?? 0 })),
     hiddenCount: hidden.length,
     pendingCount: shots.filter((shot) => shot.status === 'queued' || shot.status === 'analyzing').length,
+    failedCount: retriableShots(shots, CAN_READ_SHOT_TEXT).length,
     visibleCount: shots.length,
     bucketCount: bucket ? bucket.items.length : null,
   };
@@ -177,6 +178,13 @@ function RealShots({ navigation }) {
             <Text accessibilityLiveRegion="polite" style={styles.status}>
               {[notice, data?.pendingCount ? `${data.pendingCount}장${notice ? '은' : ''} 분석 중이에요.` : ''].filter(Boolean).join(' ')}
             </Text>
+          ) : null}
+          {data?.failedCount && !busy ? (
+            <Button
+              label={`분석하지 못한 캡처 ${data.failedCount}장 다시 분석`}
+              variant="text"
+              onPress={() => startShotRetry(owner)}
+            />
           ) : null}
         </View>
         <ShotLinks visible={data?.visibleCount} hidden={data?.hiddenCount} navigation={navigation} />

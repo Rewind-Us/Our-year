@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from app.analysis import claim_next_job, run_analysis
 from app.config import Settings, get_settings
 from app.models import SHOT_JOB_KIND, Job
-from app.shot_analysis import expire_stale_shot_jobs, run_shot_analysis
+from app.shot_analysis import ShotAnalyzerUnavailable, expire_stale_shot_jobs, run_shot_analysis
 from app.storage import PhotoStorage
 
 logger = logging.getLogger(__name__)
@@ -81,15 +81,24 @@ def _windows_peak_mb() -> float | None:
 
 
 KINDS = ("linking", SHOT_JOB_KIND)
+# 캡처 분석기를 준비하지 못했을 때 캡처 작업을 다시 가져가 보기까지 기다리는 시간(초). 그동안 잇기는 계속해요(KAN-141).
+SHOT_PAUSE_SECONDS = 60.0
 
 
 def run_once(
-    make_session: Callable[[], Session], settings: Settings, *, storage: PhotoStorage | None = None
+    make_session: Callable[[], Session],
+    settings: Settings,
+    *,
+    storage: PhotoStorage | None = None,
+    kinds: tuple[str, ...] = KINDS,
 ) -> bool:
-    """작업 하나를 가져와 처리해요. 처리했으면 True, 줄이 비어 있으면 False."""
+    """작업 하나를 가져와 처리해요. 처리했으면 True, 줄이 비어 있으면 False.
+
+    캡처 분석기를 준비하지 못하면 작업을 줄에 돌려놓고 ShotAnalyzerUnavailable을 내요.
+    """
     with make_session() as session:
         expire_stale_shot_jobs(session, settings)
-        job_id = claim_next_job(session, KINDS)
+        job_id = claim_next_job(session, kinds)
         if job_id is None:
             return False
         job = session.get(Job, job_id)
@@ -99,7 +108,7 @@ def run_once(
     logger.info("분석 작업 %s 시작(%s)", job_id, kind)
     started = time.monotonic()
     if kind == SHOT_JOB_KIND:
-        run_shot_analysis(make_session, job_id, settings, storage)
+        run_shot_analysis(make_session, job_id, settings, storage, release_if_unavailable=True)
     else:
         run_analysis(make_session, job_id, settings.target_year)
     # 처리 시간과 최대 메모리를 남겨요. 배포 뒤 방 하나 처리 기록(KAN-47 완료 기준)에 써요.
@@ -117,9 +126,16 @@ def run_once(
 def run_forever(make_session: Callable[[], Session], settings: Settings, stop: threading.Event) -> None:
     """stop이 켜질 때까지 작업을 처리해요. 줄이 비면 WORKER_POLL_SECONDS만큼 쉬어요."""
     last_work = time.monotonic()
+    shots_paused_until = 0.0
     while not stop.is_set():
+        paused = time.monotonic() < shots_paused_until
         try:
-            worked = run_once(make_session, settings)
+            worked = run_once(make_session, settings, kinds=("linking",) if paused else KINDS)
+        except ShotAnalyzerUnavailable:
+            # 여기서 계속 가져가면 줄에 있는 캡처가 모두 실패해요. 줄에 남겨 두면 고친 뒤 이어서 분석해요.
+            logger.error("캡처 분석기를 준비하지 못해 캡처 작업을 줄에 남겨 둬요. %.0f초 뒤 다시 해요.", SHOT_PAUSE_SECONDS)
+            shots_paused_until = time.monotonic() + SHOT_PAUSE_SECONDS
+            worked = False
         except Exception:
             # DB 연결이 잠깐 끊기는 등 작업 바깥의 오류. 워커는 멈추지 않고 잠시 뒤 다시 해요.
             logger.exception("작업을 가져오지 못했어요. 잠시 뒤 다시 해요.")

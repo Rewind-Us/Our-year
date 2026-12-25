@@ -2,7 +2,6 @@
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 import logging
 import re
 import sys
@@ -12,7 +11,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app import analysis, shot_analysis, worker
+from app import shot_analysis, worker
 from app.config import get_settings
 from app.db import Base, get_sessionmaker
 from app.main import app
@@ -152,54 +151,14 @@ def test_failed_analysis_retry_preserves_user_edits(
     assert {key: item[key] for key in edits} == edits
 
 
-def test_model_selection_fails_with_clear_code(client, wookyung, worker_settings, storage, db_sessionmaker):
+def test_inline_without_model_fails_with_clear_code(client, wookyung, monkeypatch):
+    # inline은 나중에 가져갈 워커가 없어서 바로 실패로 알려요. 워커는 줄에 남겨 둬요(test_shot_retries.py).
+    monkeypatch.setenv("SHOT_ANALYZER", "model")
+    monkeypatch.setenv("SHOT_MODEL_DIR", "")
+    get_settings.cache_clear()
     shot_id = upload_id(client, wookyung)
-    settings = worker_settings.model_copy(update={"shot_analyzer": "model", "shot_model_dir": None})
-    assert worker.run_once(db_sessionmaker, settings, storage=storage)
-    assert capture(client, wookyung, shot_id)["error_code"] == "shot_model_not_configured"
-
-
-@pytest.mark.parametrize("state", ["queued", "processing"])
-def test_expired_capture_job_fails_with_matching_capture(
-    client, wookyung, worker_settings, storage, db_sessionmaker, state
-):
-    shot_id = upload_id(client, wookyung)
-    job_id = shot_job(db_sessionmaker, shot_id, "queued").id
-    with db_sessionmaker.begin() as session:
-        if state == "processing":
-            assert analysis.claim_job(session, job_id)
-    with db_sessionmaker.begin() as session:
-        job = session.get(Job, job_id)
-        if state == "queued":
-            job.created_at = utc_now() - timedelta(seconds=worker_settings.analysis_queue_timeout_seconds + 10)
-        else:
-            job.started_at = utc_now() - timedelta(seconds=worker_settings.analysis_timeout_seconds + 10)
-    if state == "queued":
-        assert not worker.run_once(db_sessionmaker, worker_settings, storage=storage)
     item = capture(client, wookyung, shot_id)
-    assert (item["status"], item["error_code"]) == ("failed", "analysis_timeout")
-    assert shot_job(db_sessionmaker, shot_id, "failed").error_code == "analysis_timeout"
-
-
-def test_result_after_timeout_is_discarded(
-    client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch
-):
-    shot_id = upload_id(client, wookyung)
-    job_id = shot_job(db_sessionmaker, shot_id, "queued").id
-
-    def slow(_capture):
-        with db_sessionmaker.begin() as session:
-            session.get(Job, job_id).started_at = utc_now() - timedelta(
-                seconds=worker_settings.analysis_timeout_seconds + 10
-            )
-        assert capture(client, wookyung, shot_id)["status"] == "failed"
-        return ShotResult("늦게 나온 제목", None, None, None, 0.1)
-
-    monkeypatch.setattr(shot_analysis, "get_shot_analyzer", lambda _: slow)
-    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
-    item = capture(client, wookyung, shot_id)
-    assert item["target"] is None
-    assert item["error_code"] == "analysis_timeout"
+    assert (item["status"], item["error_code"]) == ("failed", "shot_model_not_configured")
 
 
 def test_worker_handles_linking_and_capture_from_same_queue(

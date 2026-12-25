@@ -267,14 +267,24 @@ def test_model_analyzer_reports_not_configured(monkeypatch):
     def missing(_model_dir, _version):
         raise files.ShotModelNotConfigured("캡처 모델 파일이 없어요: s0/full.pt")
 
-    with pytest.raises(shot_analysis.ShotAnalysisError) as error:
+    # 캡처 탓이 아니라서 ShotAnalysisError가 아니에요. 워커는 작업을 줄에 남겨 둬요(KAN-141).
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
         use_pipeline(monkeypatch, missing)(CAPTURE)
-    assert error.value.code == "shot_model_not_configured"
 
     monkeypatch.setitem(sys.modules, "app.shot_model.pipeline", None)  # 모델 패키지가 설치되지 않은 서버
-    with pytest.raises(shot_analysis.ShotAnalysisError) as error:
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
         shot_analysis.model_analyzer(CAPTURE, Path("/models"))
-    assert error.value.code == "shot_model_not_configured"
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
+        shot_analysis.model_analyzer(CAPTURE, None)
+
+
+def test_model_analyzer_reports_any_load_error_as_unavailable(monkeypatch):
+    # 12/12에는 OCR 모델 파일이 빠지고 폴더에 쓸 수 없어서, 모델을 불러오다 PermissionError가 났어요.
+    def broken(_model_dir, _version):
+        raise PermissionError("rapidocr/models")
+
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
+        use_pipeline(monkeypatch, broken)(CAPTURE)
 
 
 # --- n2-v1(KAN-124): 버전 선택, 숨김 기준, 한 줄 구간 고르기 ---

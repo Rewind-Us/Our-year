@@ -140,7 +140,8 @@ from jobs;
 | 분석 하나가 3분 넘음 | `fly logs -c fly.worker.toml`에서 처리 시간을 보고, 3대로도 모자라면 `fly scale count 5 -c fly.worker.toml` |
 | 몰림이 끝남(줄이 하루 넘게 거의 빔) | `fly scale count 3 -c fly.worker.toml`, 필요할 때만 켜기로 되돌리기 |
 
-- 워커를 여러 대 띄워도 작업 하나는 한 대만 처리해요(KAN-43 `SKIP LOCKED`). 1시간 넘게 시작 못 한 작업은 실패(`analysis_timeout`)로 바뀌니까 **기다림이 30분을 넘기 전에 늘려요.**
+- 워커를 여러 대 띄워도 작업 하나는 한 대만 처리해요(KAN-43 `SKIP LOCKED`). 1시간 넘게 시작 못 한 잇기 작업은 실패(`analysis_timeout`)로 바뀌니까 **기다림이 30분을 넘기 전에 늘려요.** 캡처는 7일까지 기다려요(KAN-141).
+- 워커 로그에 「캡처 분석기를 준비하지 못해」가 보이면 모델이나 OCR 파일 문제예요. 캡처는 줄에 남아 있으니 이미지를 고쳐 다시 배포하면 이어서 분석해요.
 - 워커 1대가 DB 연결을 1~2개 써요. Supabase 무료 플랜 연결 수 안에서 5대 정도까지는 괜찮아요.
 
 ## 배포 검증 기록 (KAN-47 완료 기준)
@@ -177,6 +178,11 @@ from jobs;
 | `WORKER_IDLE_EXIT_SECONDS` | 워커 | `fly.worker.toml`에 적혀 있음(300) | 줄이 비면 끝나기, 0이면 항상 켜짐 |
 
 워커(`fly.worker.toml`)에는 `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`(사진 받기)를 API와 같은 값으로 넣어요. 분석 끝남 푸시도 워커가 보내요. `FLY_API_TOKEN`은 API에만 넣어요.
+
+### 분석에 실패한 캡처 다시 분석하기 (KAN-141)
+
+1. 미리 보기: `fly ssh console -a our-year-api -C "python -m scripts.retry_failed_shots"`. 실패한 날, 오류 코드, 이미지가 남았는지별로 수만 보여 주고 아무것도 바꾸지 않아요.
+2. 수를 확인한 뒤 `--apply`를 붙이면 이미지가 남은 것을 다시 줄에 세우고 워커를 켜요. 글자만 올린 캡처는 앱의 「분석하지 못한 캡처 다시 분석」으로 해요.
 
 ### 사진 저장을 Cloudflare R2로 옮기기 (KAN-135)
 
