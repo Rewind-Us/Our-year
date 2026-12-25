@@ -34,7 +34,7 @@ flowchart LR
 | 앱 | 설정 파일 | 이미지 | 기계 | 바깥 주소 | 켜지는 때 | 월 비용(대략) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `our-year-api` | `server/fly.toml` | `server/Dockerfile` | shared-cpu-1x, 512MB | `https://our-year-api.fly.dev` | 앱 요청이 오면 Fly가 켬, 몇 분 조용하면 멈춤 | 켜진 시간만 (항상 켜면 약 $5) |
-| `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x(공유 CPU 2개), 4GB, 3대 | 없음 | API가 작업을 넣을 때 멈춘 기계를 모두 켬, 줄이 5분 비면 각자 끝남 | 켜진 시간만 (공유 CPU라 전용보다 훨씬 쌈) |
+| `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x(공유 CPU 2개), 4GB, 3대 | 없음 | API가 작업을 넣을 때 멈춘 기계를 모두 켬, 곧 잇기 분석이 올 것 같으면 1대만 미리 켬(KAN-142), 줄이 5분 비면 각자 끝남 | 켜진 시간만 (공유 CPU라 전용보다 훨씬 쌈) |
 
 - **베타 예상: 월 약 $1~3.** 예: 방 100개 x (분석 1분 + 기다림 5분) = 약 10시간 x 시간당 약 $0.045 ≈ $0.5, API 몇 시간, 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.3. **Fly에는 무료 사용량이나 월 구독료가 없어요**(2026-12 확인, 새 조직은 쓴 만큼 카드 청구).
 - 계산 근거(2026-10 가격): shared-cpu-1x 512MB 월 $3.69, shared-cpu-2x 4GB 월 약 $25.4(CPU $1.39 + RAM 4GB x $6), 도쿄 약 1.3배 → API 약 $4.8, 워커 약 $33. 멈춘 기계는 디스크(rootfs)값 GB당 월 $0.15만 내요.
@@ -55,6 +55,7 @@ fly secrets list -a our-year-api       # FLY_API_TOKEN이 있어야 워커를 �
 
 - **GPU는 필요 없어요.** 60장x2명 분석이 4코어 CPU 약 33초, 2코어 약 58초, 메모리 최대 약 2.9GB예요(KAN-44 측정). 분석 제한 10분 안이에요.
 - 워커 이미지는 만들 때 모델(약 920MB)을 미리 받아 둬요. 그래서 워커가 다시 켜져도 Hugging Face에서 다시 받지 않고, 이미지가 약 2GB예요.
+- **공유 CPU 2개짜리 기계는 디스크를 1초에 16MiB까지만 읽어요**([Fly 문서](https://docs.fly.io/volumes/overview), 이미지 디스크도 같아요). 잇기 모델 872MiB를 읽는 데만 약 55초라, 이미지를 만들 때 분석에 먼저 필요한 336MiB와 나머지로 나눠 저장해요(`LINKING_MODEL_DIR`, `scripts/pack_linking_model.py`, KAN-142). 워커 로그의 `잇기 모델 v1 준비 끝(N초)`가 분석을 시작할 수 있게 된 시간이에요. 이미지에 큰 파일을 더하거나 워커가 켜질 때 부르는 라이브러리를 늘리면 이 시간이 같이 늘어요.
 - 워커는 공유 CPU(shared-cpu-2x) 3대예요(KAN-118, 2026-12-12 대흠 결정). 공유 CPU는 몇 분 뒤 기본 성능으로 묶여 캡처 한 장에 30~70초가 걸려서, 3대로 나눠 처리해요. 전용 CPU(performance-2x)는 Fly 무료 플랜에서 막혀서(배포 실패) 유료 종량제로 바꾼 뒤에 써요. 기계는 `fly scale count 3 -c fly.worker.toml`로 3대를 둬요. 줄은 `SKIP LOCKED`로 꺼내서 여러 대가 같은 작업을 잡지 않아요.
 
 ### Fly.io로 올리기
