@@ -9,7 +9,7 @@
     1. 각자 사진을 촬영 시각으로 사건으로 나눠요(120분 넘게 비면 끊어요).
     2. 두 사람 사건이 앞뒤 30분 안에서 겹치는 곳만 비교 묶음으로 만들어요. 겹치지 않는 사진은 내려받지도 않아요.
     3. 묶음 안 사진만 Storage에서 받아 특징을 뽑아요(322x322). 사람 마스크가 있으면 같이 받아 사람 조각을 빼요(KAN-45).
-    4. 사진마다 전역 벡터가 가장 비슷한 10장만 같은 환경 점수로 정밀 비교해요.
+    4. 사진마다 전역 벡터가 가장 비슷한 10장만 같은 환경 점수로 정밀 비교해요. 묶음이 11장 이하면 모든 쌍을 비교해요.
     5. 직접(0.611 초과), 다리(0.631 초과)로 이어진 묶음 중 두 사람 사진이 모두 있는 것 → 후보(same_scene)
        자동으로 안 이어졌지만 서로 1등인 쌍(확인 질문) → 남는 자리에 사진 2장 후보로
 
@@ -20,10 +20,14 @@
 import io
 import logging
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import cached_property
 from itertools import combinations
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -40,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 
 class Prepared(Protocol):
-    """특징을 뽑은 사진 묶음. glob은 사진별 정규화된 전역 벡터(N x D)."""
+    """특징을 뽑은 사진 묶음. glob은 사진별 정규화된 전역 벡터(N x D)이고, 비교할 쌍을 추릴 때만 읽어요."""
 
     glob: np.ndarray
 
@@ -52,8 +56,10 @@ ImageWithMask = tuple[Image.Image, Image.Image | None]
 
 
 class LinkingEngine(Protocol):
-    def prepare(self, images: Iterable[ImageWithMask]) -> Prepared:
-        """(사진, 사람 마스크)를 하나씩 받아 특징을 뽑아요. 메모리를 아끼려고 다 쓴 사진은 바로 닫아요."""
+    def prepare(self, images: Iterable[ImageWithMask], needs_glob: bool = True) -> Prepared:
+        """(사진, 사람 마스크)를 하나씩 받아 특징을 뽑아요. 메모리를 아끼려고 다 쓴 사진은 바로 닫아요.
+
+        needs_glob이 False면 결과의 glob을 읽지 않겠다는 뜻이에요."""
         ...
 
 
@@ -61,12 +67,19 @@ class LinkingEngine(Protocol):
 class _TorchPrepared:
     patches: object  # torch.Tensor (N, 529, 768)
     masks: object  # torch.Tensor (N, 529) bool
-    glob: np.ndarray
+    make_glob: Callable[[], np.ndarray]
+    pause_loading: Callable[[], AbstractContextManager] = nullcontext
+
+    @cached_property
+    def glob(self) -> np.ndarray:
+        """처음 쓸 때 계산해요. 워커가 켜진 직후면 선형층을 다 읽을 때까지 여기서 기다려요(KAN-142)."""
+        return self.make_glob()
 
     def score(self, pairs: list[tuple[int, int]]) -> np.ndarray:
         from app.linking_v1.model import pair_scores
 
-        return pair_scores(self.patches, self.masks, pairs)
+        with self.pause_loading():
+            return pair_scores(self.patches, self.masks, pairs)
 
 
 class TorchLinkingEngine:
@@ -75,7 +88,12 @@ class TorchLinkingEngine:
     불러오기와 전처리는 Hugging Face의 linking_v1.py(load_model, preprocess)를 그대로 써요(app/linking_v1/model.py).
     """
 
-    def __init__(self, device: str = "cpu", threads: int = 0, token: str | None = None):
+    # 나눠 저장한 모델에서 나중에 읽는 층(app/linking_v1/packed.py). 한 번에 불러온 모델이면 None이에요.
+    _global_layer = None
+
+    def __init__(
+        self, device: str = "cpu", threads: int = 0, token: str | None = None, model_dir: Path | None = None
+    ):
         import torch
 
         from app.linking_v1 import model
@@ -84,7 +102,22 @@ class TorchLinkingEngine:
             torch.set_num_threads(threads)
         self._model = model
         self._torch = torch
-        self.v1, self.net = model.load_model(device=device, token=token)
+        if model_dir is not None:
+            from app.linking_v1.packed import load_packed
+
+            self.v1, self.net, self._global_layer = load_packed(model_dir, device)
+        else:
+            self.v1, self.net = model.load_model(device=device, token=token)
+
+    def finish_loading(self) -> None:
+        """나중에 읽는 층까지 마저 읽어요. 그 층이 필요 없는 분석이 도는 동안은 쉬어요."""
+        if self._global_layer is not None:
+            self._global_layer.load_in_background()
+
+    def _global_vectors(self, summaries) -> np.ndarray:
+        if self._global_layer is not None:
+            self._global_layer.load()
+        return self._model.global_vectors(self.net, summaries).numpy()
 
     @classmethod
     def from_loaded(cls, v1, net) -> "TorchLinkingEngine":
@@ -101,19 +134,23 @@ class TorchLinkingEngine:
         """linking_v1.preprocess 그대로. 마스크 조각(14x14)의 절반 넘게 사람이면 그 조각을 점수에서 빼요."""
         return self.v1.preprocess(image, person_mask=person_mask)
 
-    def prepare(self, images: Iterable[ImageWithMask]) -> Prepared:
-        items = []
-        for image, mask in images:  # 1280px 사진 120장을 한꺼번에 들고 있지 않게 하나씩 줄여요(약 450MB 아낌).
-            items.append(self.preprocess(image, mask))
-            image.close()
-            if mask is not None:
-                mask.close()
-        if not items:
-            return _TorchPrepared(None, None, np.zeros((0, 1)))
-        X = self._torch.stack([x for x, _ in items])
-        M = self._torch.stack([m for _, m in items])
-        patches, glob = self._model.features(self.net, X)
-        return _TorchPrepared(patches, M, glob.numpy())
+    def prepare(self, images: Iterable[ImageWithMask], needs_glob: bool = True) -> Prepared:
+        # 전역 벡터가 필요 없는 분석이면, 뒤에서 읽던 선형층을 잠깐 멈춰서 디스크를 이 분석이 다 쓰게 해요.
+        layer = self._global_layer
+        pause_loading = nullcontext if needs_glob or layer is None else layer.pause_background
+        with pause_loading():
+            items = []
+            for image, mask in images:  # 1280px 사진 120장을 한꺼번에 들고 있지 않게 하나씩 줄여요(약 450MB 아낌).
+                items.append(self.preprocess(image, mask))
+                image.close()
+                if mask is not None:
+                    mask.close()
+            if not items:
+                return _TorchPrepared(None, None, lambda: np.zeros((0, 1)))
+            X = self._torch.stack([x for x, _ in items])
+            M = self._torch.stack([m for _, m in items])
+            patches, summaries = self._model.patch_features(self.net, X)
+        return _TorchPrepared(patches, M, lambda: self._global_vectors(summaries), pause_loading)
 
 
 _engine: LinkingEngine | None = None
@@ -132,16 +169,25 @@ def get_linking_engine(settings: Settings) -> LinkingEngine:
     with _engine_lock:
         if _engine is None:
             token = settings.hf_token.get_secret_value() if settings.hf_token else None
-            _engine = TorchLinkingEngine(settings.linking_device, settings.linking_threads, token)
+            _engine = TorchLinkingEngine(
+                settings.linking_device, settings.linking_threads, token, settings.linking_model_dir
+            )
         return _engine
 
 
 def preload(settings: Settings) -> None:
-    """워커 시작 때 모델을 미리 불러요. 가중치를 못 받거나 sha256이 다르면 여기서 멈춰요."""
+    """워커 시작 때 모델을 미리 불러요. 가중치를 못 받거나 sha256이 다르면 여기서 멈춰요.
+
+    나눠 저장한 모델(LINKING_MODEL_DIR)이면 앞부분만 읽은 때부터 다른 스레드가 분석을 시작할 수 있고,
+    나머지 층은 여기서 이어 읽어요(KAN-142).
+    """
     if settings.linking_engine == "model":
         logger.info("잇기 모델 v1(약 920MB)을 불러와요. 이미지에 들어 있으면 받지 않고 디스크에서 읽어요.")
-        get_linking_engine(settings)
-        logger.info("잇기 모델 v1 준비 끝")
+        started = time.monotonic()
+        engine = get_linking_engine(settings)
+        logger.info("잇기 모델 v1 준비 끝(%.1f초). 분석을 시작할 수 있어요.", time.monotonic() - started)
+        engine.finish_loading()
+        logger.info("잇기 모델 v1 나머지 층까지 다 읽음(%.1f초)", time.monotonic() - started)
 
 
 # --- 분석 ---
@@ -179,6 +225,9 @@ def find_model_candidates(
     # 1, 2. 두 사람씩(베타는 방에 2명이라 한 번) 시간이 겹치는 비교 묶음을 만들고, 묶음에 든 사진만 모아요.
     pairs_of_users = []
     needed: dict[str, int] = {}
+    # 묶음마다 11장(top_k + 1) 이하면 pipeline.link가 모든 쌍을 비교해서 전역 벡터가 결과에 영향을 주지 않아요.
+    # 그때는 전역 벡터를 계산하지 않고, 아직 읽는 중인 선형층도 기다리지 않아요(KAN-142).
+    needs_glob = False
     for first, second in combinations(users, 2):
         group = [p for p in timed if p.user_id in (first, second)]
         items = [pipeline.Photo(p.photo_id, "a" if p.user_id == first else "b", minutes(p)) for p in group]
@@ -187,6 +236,7 @@ def find_model_candidates(
             continue
         pairs_of_users.append(group)
         for members in pools.values():
+            needs_glob = needs_glob or len(members) > pc["top_k"] + 1
             for index in members:
                 needed.setdefault(group[index].photo_id, len(needed))
     if not needed:
@@ -217,7 +267,7 @@ def find_model_candidates(
             logger.warning("사진 %s의 사람 마스크를 읽지 못해 마스크 없이 분석해요.", photo_id)
         return mask
 
-    prepared = engine.prepare(images())
+    prepared = engine.prepare(images(), needs_glob=needs_glob)
     if not rows:
         return []
 
@@ -231,7 +281,7 @@ def find_model_candidates(
         if owners.count("a") == 0 or owners.count("b") == 0:
             continue
         index_rows = [rows[p.photo_id] for p in group]
-        glob = prepared.glob[index_rows]
+        glob = prepared.glob[index_rows] if needs_glob else np.zeros((len(items), 1))
         scores: dict[tuple[str, str], float] = {}
 
         def score_fn(pairs, group=group, index_rows=index_rows, scores=scores):

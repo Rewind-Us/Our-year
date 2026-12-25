@@ -102,7 +102,8 @@ python -m app.worker             # 분석 워커(다른 터미널에서)
 - 설치: `python -m pip install -r requirements.txt -r requirements-model.txt`. CPU 서버는 `--index-url https://download.pytorch.org/whl/cpu`로 CPU용 torch를 받으면 훨씬 작아요.
 - 켜기: `.env`에 `ANALYSIS_RUNNER=worker`, `LINKING_ENGINE=model`. **API 서버(inline)에서 model을 켜면 설정 오류로 멈춰요.** 모델이 메모리 약 1GB를 써서 다른 요청까지 느려지기 때문이에요.
 - **불러오기와 전처리는 Hugging Face `Damisoda/our-year-linking-v1`의 `linking_v1.py`를 그대로 받아 써요**(`load_model`이 sha256 대조). 받는 곳은 커밋 해시로 고정했고(약 920MB, 캐시 `HF_HOME`), 받은 `config.json`이 서버 복사본과 다르면 작업을 가져가기 전에 멈춰요. 가중치는 저장소에 넣지 않아요.
-- `app/linking_v1/model.py`에는 서버용 계산 두 가지만 있어요. 백본을 한 번 돌려 패치 특징과 전역 벡터를 같이 얻기(`features`), 고른 쌍만 점수 내기(`pair_scores`, `same_env_scores`와 같은 값).
+- `app/linking_v1/model.py`에는 서버용 계산 두 가지만 있어요. 백본을 한 번 돌려 패치 특징과 전역 벡터를 같이 얻기(`patch_features`, `global_vectors`), 고른 쌍만 점수 내기(`pair_scores`, `same_env_scores`와 같은 값).
+- **워커 이미지는 나눠 저장한 모델을 써요(`LINKING_MODEL_DIR`, `app/linking_v1/packed.py`, KAN-142).** 백본과 LoRA, 요약층 앞부분(336MiB)만 읽으면 분석을 시작하고, 요약층의 마지막 선형층(536MiB)은 뒤이어 읽어요. 이 층은 비교 묶음이 12장 이상일 때 비슷한 10장을 추리는 데만 써서, 그보다 작은 방은 기다리지 않아요. 값은 원본 그대로이고, 이미지를 만들 때 원본과 값, 계산 결과가 같은지 확인해요. 로컬에서는 비워 두면 원본을 한 번에 불러와요.
 - `app/linking_v1/pipeline.py`, `router.py`, `config.json`은 `ml/linking/v1/`과 같은 파일이에요. 배포 이미지에는 `server/`만 들어가서 복사해 뒀어요. 기준값을 바꾸면 두 곳을 같이 바꿔요(`tests/test_linking.py`가 바이트까지 같은지, `pipeline.link`의 판정이 `router.route`와 같은지 확인해요).
 - **점수 검증(진짜 가중치)**: `python -m pip install py7zr` 뒤 `python -m scripts.linking_verify_eth3d`. 모델 카드와 같은 ETH3D 공개 사진을 저장소 밖(`~/.cache/our-year-eth3d`)에 받아, 서버 경로 점수가 모델 카드 사용법 점수와 0.001 안으로 같은지 봐요.
 - 시간 재기: `python -m scripts.linking_benchmark`(가짜 무늬 사진 60장 x 2명). 4코어 CPU에서 약 33초, 메모리 최대 약 2.9GB였어요(무작위 가중치, 계산량은 같아요).

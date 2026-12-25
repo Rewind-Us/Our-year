@@ -56,7 +56,7 @@ from app.person_mask import PersonMaskError, image_size, mask_path, prepare_pers
 from app.push import friend_submitted, notify_after_commit
 from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, ensure_partner_present, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
-from app.worker_wake import wake_worker
+from app.worker_wake import prewarm_worker, wake_worker
 
 router = APIRouter(tags=["photos"])
 
@@ -364,11 +364,12 @@ def _delete_quietly(storage: PhotoStorage, path: str) -> None:
 def _prewarm_worker(background_tasks: BackgroundTasks, settings: Settings) -> None:
     """곧 잇기 분석이 올 것 같을 때 꺼진 워커를 미리 켜요(KAN-101).
 
-    워커는 켜지면서 잇기 모델을 불러오는 데 약 1분이 걸려요. 사진을 올리기 시작할 때와 첫 사람이 제출할 때 켜 두면
-    마지막 사람이 제출할 즈음 모델이 준비돼 있어요. 할 일이 없으면 워커가 WORKER_IDLE_EXIT_SECONDS 뒤 스스로 꺼져요.
+    워커는 켜지면서 잇기 모델을 불러와요. 사진을 올리기 시작할 때와 첫 사람이 제출할 때 켜 두면
+    마지막 사람이 제출할 즈음 모델이 준비돼 있어요. 마지막 사람이 방을 열 때는 rooms.py read_room이 켜요(KAN-142).
+    1대만 켜고, 할 일이 없으면 워커가 WORKER_IDLE_EXIT_SECONDS 뒤 스스로 꺼져요.
     """
     if settings.analysis_runner == "worker":
-        background_tasks.add_task(wake_worker)
+        background_tasks.add_task(prewarm_worker)
 
 
 def _schedule_analysis(
@@ -470,7 +471,7 @@ def submit_photos(
         # 앱은 analyzing 응답을 먼저 받고 GET /jobs/{job_id}로 진행을 봐요.
         _schedule_analysis(background_tasks, make_session, new_job_id, settings)
     else:
-        # 먼저 제출한 사람이 있으면 워커를 미리 켜서 모델(약 1분)을 불러 둬요(KAN-101).
+        # 먼저 제출한 사람이 있으면 워커를 미리 켜서 모델을 불러 둬요(KAN-101).
         _prewarm_worker(background_tasks, settings)
     return _build_room(session, room, user.id)
 
