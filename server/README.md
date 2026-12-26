@@ -37,6 +37,7 @@ server/
 │   ├── push.py      # 푸시 토큰 등록(/me/push-tokens)과 Expo로 알림 보내기 (KAN-48)
 │   ├── account_services.py # Supabase 로그인 계정 지우기, Apple 로그인 연결 끊기 (KAN-48)
 │   ├── errors.py    # 오류 응답 모양 통일 {"detail": {"code", "message"}}
+│   ├── monitoring.py # 서버 오류 자동 알림, 보내도 되는 것만 골라 Sentry로 (KAN-86, docs/error-monitoring.md)
 │   ├── auth.py      # Supabase 로그인 토큰 확인
 │   ├── db.py        # DB 연결 (DATABASE_URL)
 │   ├── models.py    # DB 테이블 모양 (profiles, consents, rooms, room_members, photos, submissions, submission_photos, analysis_consents, photo_times, jobs, candidates, candidate_photos, candidate_responses, push_tokens, room_closures, shots)

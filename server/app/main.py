@@ -16,8 +16,10 @@ from fastapi import FastAPI
 from app import bucket, candidates, closing, invite_page, jobs, me, photo_times, photos, push, rooms, share, shot_categories, shots, web
 from app.config import get_settings
 from app.errors import install_error_handlers
+from app.monitoring import MonitoringMiddleware, init_monitoring
 
 settings = get_settings()
+monitoring_on = init_monitoring(settings, "api")  # SENTRY_DSN이 있을 때만 켜져요(KAN-86).
 
 app = FastAPI(title="올해 우리는 API", version="0.1.0")
 app.include_router(me.router)
@@ -35,6 +37,8 @@ app.include_router(share.router)
 app.include_router(web.router)
 app.include_router(invite_page.router)
 install_error_handlers(app)
+if monitoring_on:
+    app.add_middleware(MonitoringMiddleware)
 
 
 @app.get("/health")

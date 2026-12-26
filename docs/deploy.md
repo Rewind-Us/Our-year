@@ -167,6 +167,7 @@ from jobs;
 | `SUPABASE_URL` | 필수 | Supabase > Project Settings > API | 로그인 토큰 확인, Storage |
 | `SUPABASE_SERVICE_ROLE_KEY` | 필수 | Supabase > API Keys > secret | 사진 저장, **계정 삭제** |
 | `APP_ENV` | 권장 | `production` | |
+| `SENTRY_DSN` | 선택(KAN-86) | Sentry > 프로젝트 > DSN | 서버 오류 자동 알림. API와 워커 둘 다에. 비어 있으면 꺼짐. [켜는 순서](error-monitoring.md) |
 | `PUSH_PROVIDER` | 선택 | 기본 `expo` | `off`면 알림을 보내지 않음 |
 | `EXPO_ACCESS_TOKEN` | 선택 | expo.dev > Access tokens | Enhanced push security를 켰을 때만 |
 | `APPLE_CLIENT_ID` | Apple 로그인 시 | `com.rewindus.ouryear` | Apple 연결 끊기 |

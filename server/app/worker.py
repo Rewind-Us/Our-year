@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.analysis import claim_next_job, run_analysis
 from app.config import Settings, get_settings
 from app.models import SHOT_JOB_KIND, Job
+from app.monitoring import init_monitoring
 from app.shot_analysis import ShotAnalyzerUnavailable, expire_stale_shot_jobs, run_shot_analysis
 from app.storage import PhotoStorage
 
@@ -176,6 +177,7 @@ def main(argv: list[str] | None = None) -> None:
     from app.db import _cached_sessionmaker
 
     settings = get_settings()
+    init_monitoring(settings, "worker")  # SENTRY_DSN이 있을 때만 켜져요(KAN-86).
     make_session = _cached_sessionmaker()  # DATABASE_URL이 비어 있으면 여기서 RuntimeError로 멈춰요.
     from app.linking import preload
 

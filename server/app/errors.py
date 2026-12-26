@@ -18,6 +18,8 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import monitoring
+
 logger = logging.getLogger(__name__)
 
 # 우리 코드가 code를 정하지 않은 오류(FastAPI, Starlette가 직접 낸 오류)에 붙이는 code와 문구
@@ -36,6 +38,8 @@ def error_body(code: str, message: str) -> dict[str, dict[str, str]]:
 
 
 async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    if exc.status_code >= 500:
+        monitoring.capture(exc)  # 사진 저장소가 멈춘 경우 등 서버 쪽 문제예요(KAN-86). 4xx는 보내지 않아요.
     detail = exc.detail
     if isinstance(detail, dict) and "code" in detail:
         body = {"detail": detail}
@@ -59,6 +63,7 @@ async def db_busy_handler(request: Request, exc: Exception) -> JSONResponse:
     # 요청이 몰려 DB 연결 풀이 다 찼거나(PoolTimeoutError) DB 연결이 잠깐 끊긴 경우(OperationalError)예요(KAN-107).
     # 앱이 잠시 뒤 다시 시도할 수 있게 500 대신 503과 Retry-After를 보내요. 예외 메시지는 접속 정보가 섞일 수 있어 종류만 남겨요.
     logger.warning("DB 바쁨 %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    monitoring.capture(exc)
     body = error_body("server_busy", "사람이 많아 잠시 느려요. 조금 뒤에 다시 시도해 주세요.")
     return JSONResponse(body, status_code=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "2"})
 
