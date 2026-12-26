@@ -672,7 +672,7 @@ export default function YearbookScreen({ navigation, route }) {
         />
       ) : null}
       {Object.values(album).some((result) => result.classifierUnavailable)
-        ? <Text style={styles.loading}>사진 분류 모델이 준비되지 않아 일부 달은 NIMA 점수로만 골랐어요.</Text>
+        ? <Text style={styles.loading}>일부 달은 문서나 화면을 찍은 사진을 거르지 못하고 골랐어요.</Text>
         : null}
       {Object.values(album).some((result) => result.status === 'fallback')
         ? <Text style={styles.loading}>이 환경에서는 촬영일을 기준으로 사진을 골랐어요.</Text>

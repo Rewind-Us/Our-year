@@ -51,7 +51,7 @@ export async function pickYearbookPhoto(
 
   ranked.sort(compareScores);
   const candidates = [];
-  let failed = false;
+  const unchecked = [];
   for (const { photo } of ranked) {
     if (isCancelled()) return null;
     if (classify) {
@@ -61,17 +61,20 @@ export async function pickYearbookPhoto(
         if (excludeContent(prediction)) continue;
       } catch {
         if (isCancelled()) return null;
-        failed = true;
+        unchecked.push(photo);
         continue;
       }
     }
     candidates.push(photo);
     if (candidates.length >= Math.max(1, rankLimit)) break;
   }
-  if (!candidates.length) return { status: failed ? 'unavailable' : 'all_filtered' };
+  // 분류를 통과한 사진이 없고 분류에 실패한 사진만 남으면, 달을 비우지 않고 NIMA 순위로 골라요.
+  const usable = candidates.length ? candidates : unchecked.slice(0, Math.max(1, rankLimit));
+  if (!usable.length) return { status: 'all_filtered' };
   return {
-    status: 'recommended', photo: candidates[0],
-    ...(rankLimit > 0 ? { candidates } : {}),
+    status: 'recommended', photo: usable[0],
+    ...(rankLimit > 0 ? { candidates: usable } : {}),
+    ...(candidates.length ? {} : { classifierUnavailable: true }),
   };
 }
 
