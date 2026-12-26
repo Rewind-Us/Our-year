@@ -2,7 +2,7 @@
   "expo": {
     "name": "올해 우리는",
     "slug": "our-year",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "runtimeVersion": {
       "policy": "appVersion"
     },
