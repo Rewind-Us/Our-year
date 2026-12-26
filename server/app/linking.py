@@ -331,13 +331,16 @@ def _draft(ids, info, kind, draft_cls, tz):
 
 
 def model_finder(settings: Settings | None = None) -> CandidateFinder:
-    """LINKING_ENGINE=model일 때 run_analysis가 쓰는 후보 찾기. 사진은 Storage에서 받아요."""
-    from app.storage import _cached_storage
+    """LINKING_ENGINE=model일 때 run_analysis가 쓰는 후보 찾기.
+
+    사진은 API가 올릴 때와 같은 저장소에서 받아요. R2를 켜면 R2를 먼저 보고 없으면 Supabase를 봐요(KAN-146).
+    """
+    from app.storage import get_photo_storage
 
     settings = settings or get_settings()
     key = settings.supabase_service_role_key.get_secret_value() if settings.supabase_service_role_key else ""
     if not settings.supabase_url or not key:
         raise RuntimeError("SUPABASE_URL이나 SUPABASE_SERVICE_ROLE_KEY가 비어 있어 워커가 사진을 받을 수 없어요.")
     engine = get_linking_engine(settings)
-    storage = _cached_storage(settings.supabase_url, key, settings.photo_bucket)
+    storage = get_photo_storage(settings)
     return lambda photos: find_model_candidates(photos, storage.download, engine)
