@@ -13,6 +13,8 @@
     후보 없음(no_candidates) 등  POST /rooms/{id}/reselect        누른 사람만 다시 골라요. round +1, 친구 제출은 그대로
 
 - 같은 client_photo_id로 다시 올리면 새로 만들지 않고 처음 올린 사진을 돌려줘요(200). 새로 만들면 201.
+- 사진을 저장소로 보내는 동안에는 DB 연결을 놓아요. 기록 직전에 방 줄을 잠그고 올릴 수 있는지 다시 확인하고,
+  기록하지 못하면 올린 파일을 지워요(KAN-146).
 - 같은 photo_ids로 다시 제출하면 처음 결과를 그대로 돌려줘요. 다른 목록이면 409 already_submitted.
 - 두 사람이 거의 동시에 제출해도 방 줄을 잠그고(SELECT ... FOR UPDATE) 차례로 처리해서 작업은 하나만 생겨요.
 - 제출 한도는 설정값 PHOTO_LIMIT(기본 60), 올리기 한도는 PHOTO_UPLOAD_LIMIT(기본 120)예요(KAN-42).
@@ -24,6 +26,7 @@
   사진 옆 {사진 ID}.mask.png로 저장해요. 확인 규칙은 app/person_mask.py에 있어요.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
@@ -31,7 +34,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import demo_reviewer
@@ -57,6 +60,8 @@ from app.push import friend_submitted, notify_after_commit
 from app.rooms import RoomResponse, _build_room, _error, _is_member, _not_room_member, ensure_partner_present, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
 from app.worker_wake import prewarm_worker, wake_worker
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["photos"])
 
@@ -288,21 +293,14 @@ def upload_photo(
 
     person_mask를 같이 보내면 분석에서 사람 부분을 빼요(KAN-45). 안 보내면 마스크 없이 분석해요.
     """
-    room = _require_member_room(session, str(room_id), user.id)
-    ensure_partner_present(session, room.id, user.id)
-
-    existing = _find_photo(session, room.id, user.id, client_photo_id)
+    room_key = str(room_id)
+    existing, _ = _check_can_upload(session, room_key, user.id, client_photo_id, settings)
+    # 사진을 줄이고 저장소로 보내는 동안(사진마다 최대 몇 초) DB 연결을 놓아요(KAN-146). 잡고 있으면 앱이 4장씩
+    # 동시에 올릴 때 4명만 겹쳐도 연결(최대 15개)이 모자라요. 세션은 다음에 DB를 쓸 때 연결을 다시 빌려요.
+    session.close()
     if existing is not None:
         response.status_code = status.HTTP_200_OK
         return _uploaded(existing)
-
-    if session.get(Submission, (room.id, user.id)) is not None:
-        raise _already_submitted()
-    if room.status != "awaiting_submission":
-        raise _invalid_room_state()
-    my_count = _my_photo_count(session, room.id, user.id)
-    if my_count >= settings.photo_upload_limit:
-        raise _upload_limit_reached(settings.photo_upload_limit)
 
     captured = parse_captured_at(captured_at)
     data, content_type, extension = prepare_photo(file, settings, max_edge=settings.photo_max_edge)
@@ -310,55 +308,112 @@ def upload_photo(
     mask = read_person_mask(person_mask, data, settings) if person_mask is not None else None
 
     photo_id = str(uuid.uuid4())
-    path = f"{room.id}/{user.id}/{photo_id}.{extension}"
+    path = f"{room_key}/{user.id}/{photo_id}.{extension}"
     person_mask_path = mask_path(path) if mask is not None else None
+    paths = [path] if person_mask_path is None else [path, person_mask_path]
     try:
         storage.upload(path, data, content_type)
-    except StorageError as exc:
-        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
-    if mask is not None:
-        try:
+        if mask is not None:
             storage.upload(person_mask_path, mask, "image/png")
-        except StorageError as exc:
-            _delete_quietly(storage, path)
-            raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
+    except StorageError as exc:
+        _remove_files(storage, paths)  # 파일은 들어갔는데 답만 못 받은 경우도 있어요.
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, "storage_unavailable", str(exc)) from exc
 
-    session.add(
-        Photo(
-            id=photo_id,
-            room_id=room.id,
-            user_id=user.id,
-            client_photo_id=client_photo_id,
-            storage_path=path,
-            content_type=content_type,
-            size_bytes=len(data),
-            captured_at=captured,
-            person_mask_path=person_mask_path,
-        )
+    photo = Photo(
+        id=photo_id,
+        room_id=room_key,
+        user_id=user.id,
+        client_photo_id=client_photo_id,
+        storage_path=path,
+        content_type=content_type,
+        size_bytes=len(data),
+        captured_at=captured,
+        person_mask_path=person_mask_path,
     )
     try:
-        session.commit()
-    except IntegrityError:
-        # 같은 사진을 거의 동시에 두 번 올린 경우. 먼저 들어간 줄을 돌려주고 방금 올린 파일은 지워요.
+        existing, my_count = _save_new_photo(session, photo, settings)
+    except Exception:
+        # 그사이 방을 나갔거나, 제출했거나, 한도가 찼거나, DB 연결을 얻지 못했어요.
         session.rollback()
-        _delete_quietly(storage, path)
-        if person_mask_path is not None:
-            _delete_quietly(storage, person_mask_path)
-        existing = _find_photo(session, room.id, user.id, client_photo_id)
-        if existing is None:
-            raise
+        _remove_files(storage, paths)
+        raise
+    if existing is not None:  # 같은 사진이 먼저 들어왔어요.
+        session.close()
+        _remove_files(storage, paths)
         response.status_code = status.HTTP_200_OK
         return _uploaded(existing)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        if _surely_not_saved(session, photo_id):
+            _remove_files(storage, paths)
+        raise
     if my_count == 0:
         _prewarm_worker(background_tasks, settings)  # 이 사람의 첫 사진이면 워커를 미리 켜요(KAN-101).
     return PhotoUploaded(photo_id=photo_id, client_photo_id=client_photo_id, person_mask=mask is not None)
 
 
-def _delete_quietly(storage: PhotoStorage, path: str) -> None:
+def _check_can_upload(
+    session: Session, room_id: str, user_id: str, client_photo_id: str, settings: Settings, *, lock: bool = False
+) -> tuple[Photo | None, int]:
+    """지금 이 방에 사진을 올릴 수 있는지 봐요. (같은 client_photo_id로 이미 올린 사진, 내 사진 수)를 돌려줘요."""
+    room = _require_member_room(session, room_id, user_id, lock=lock)
+    ensure_partner_present(session, room.id, user_id)
+    my_count = _my_photo_count(session, room.id, user_id)
+    existing = _find_photo(session, room.id, user_id, client_photo_id)
+    if existing is not None:
+        return existing, my_count
+    if session.get(Submission, (room.id, user_id)) is not None:
+        raise _already_submitted()
+    if room.status != "awaiting_submission":
+        raise _invalid_room_state()
+    if my_count >= settings.photo_upload_limit:
+        raise _upload_limit_reached(settings.photo_upload_limit)
+    return None, my_count
+
+
+def _save_new_photo(session: Session, photo: Photo, settings: Settings) -> tuple[Photo | None, int]:
+    """올릴 수 있는지 다시 확인하고 사진 줄을 넣어요. 커밋은 부른 쪽에서 해요.
+
+    같은 사진이 먼저 들어와 있으면 넣지 않고 그 사진을 돌려줘요. 방 줄을 잠가서 방 나가기, 제출,
+    다른 사진 올리기와 차례로 처리해요. 잠금은 DB에 기록하는 동안만 걸어요.
+    """
+    room_id, user_id, client_photo_id = photo.room_id, photo.user_id, photo.client_photo_id
+    existing, my_count = _check_can_upload(session, room_id, user_id, client_photo_id, settings, lock=True)
+    if existing is not None:
+        return existing, my_count
+    session.add(photo)
     try:
-        storage.delete(path)
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        existing = _find_photo(session, room_id, user_id, client_photo_id)
+        if existing is None:
+            raise
+        return existing, my_count
+    return None, my_count
+
+
+def _surely_not_saved(session: Session, photo_id: str) -> bool:
+    """커밋 답을 못 받았을 때 사진 줄이 정말 없는지 봐요. 확인할 수 없으면 False라서 파일을 남겨요.
+
+    저장된 사진의 파일을 지우면 그 방의 분석이 실패해서, 모를 때는 남는 파일 쪽을 골라요.
+    """
+    try:
+        return session.get(Photo, photo_id) is None
+    except SQLAlchemyError:
+        session.rollback()
+        logger.warning("사진 %s가 저장됐는지 확인하지 못해 파일을 남겨 뒀어요.", photo_id)
+        return False
+
+
+def _remove_files(storage: PhotoStorage, paths: list[str]) -> None:
+    try:
+        storage.delete_many(paths)
     except StorageError:
-        pass  # 남은 파일은 DB에 없는 파일이라 앱에서 보이지 않아요.
+        # 남은 파일은 DB에 없는 파일이라 앱에서 보이지 않아요.
+        logger.warning("DB에 저장하지 못한 사진 파일을 지우지 못했어요: %s", ", ".join(paths))
 
 
 def _prewarm_worker(background_tasks: BackgroundTasks, settings: Settings) -> None:
