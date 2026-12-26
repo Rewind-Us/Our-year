@@ -375,6 +375,7 @@ GET /me
 | 3 | 방에 딸린 줄 지우기, 남은 사람마다 `room_closures` 한 줄, 내 캡처, 닉네임, 동의, 푸시 토큰 지우기 | |
 | 4 | Supabase 로그인 계정 지우기(관리자 API) | 503 `account_delete_failed`, 다시 부르면 이 단계만 |
 
+- **표마다 어떻게 지우는지와 배포 서버 확인 방법은 [탈퇴하면 지워지는 데이터](../docs/data-deletion.md)에 있어요.** 새 표를 만들고 삭제를 빠뜨리면 `tests/test_data_deletion.py`가 실패해요(KAN-91).
 - DB cascade에 기대지 않고 코드가 직접 지워요. 그래서 `rooms.created_by`의 cascade(방장 계정이 지워질 때만 방이 지워지던 연결)가 혼자 동작할 일이 없어요.
 - 계정 삭제에는 `SUPABASE_SERVICE_ROLE_KEY`가 꼭 있어야 해요(없으면 아무것도 지우기 전에 503 `account_delete_not_configured`). Apple 연결 끊기는 `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`가 모두 있어야 하고, 없으면 건너뛰어요(`apple_revoke: not_configured`).
 - Apple 로그인 토큰도 이메일 로그인과 같은 방법으로 확인해요(같은 프로젝트 키, `aud`, `iss`). 토큰의 `app_metadata.provider`가 `apple`이면 Apple 가입자로 봐요(`app/auth.py`).

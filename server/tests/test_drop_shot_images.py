@@ -45,12 +45,16 @@ def test_plan_splits_files_and_drop_keeps_results(client, wookyung, worker_setti
     assert drop_batch(db_sessionmaker, storage, plan.to_drop) == (0, 0)
 
 
-def test_drop_leaves_orphan_when_file_delete_fails(client, wookyung, worker_settings, storage, db_sessionmaker):  # noqa: F811
+def test_failed_delete_keeps_path_and_next_run_finishes(client, wookyung, worker_settings, storage, db_sessionmaker):  # noqa: F811
     shot_id = upload_id(client, wookyung, key="done")
     assert worker.run_once(db_sessionmaker, worker_settings.model_copy(update={"shot_keep_image": True}), storage=storage)
     (path,) = storage.files
     storage.fail_delete = True
-    assert drop_batch(db_sessionmaker, storage, [(shot_id, path)]) == (1, 1)
+    assert drop_batch(db_sessionmaker, storage, [(shot_id, path)]) == (0, 1)
     with db_sessionmaker() as session:
         plan = make_plan(session, objects_for(storage))
-    assert plan.orphans == [(path, len(storage.files[path][0]))]  # 다음 --orphans에서 지워져요.
+    assert plan.to_drop == [(shot_id, path)] and plan.orphans == []  # 경로가 남아 있어서 다시 지울 수 있어요.
+
+    storage.fail_delete = False
+    assert drop_batch(db_sessionmaker, storage, plan.to_drop) == (1, 0)
+    assert not storage.files

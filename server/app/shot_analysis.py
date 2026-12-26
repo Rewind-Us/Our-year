@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Protocol, get_args
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.analysis import as_utc, claim_job, fail_job
@@ -263,7 +263,7 @@ def run_shot_analysis(
         # 원인을 찾을 수 있게 예외 종류와 일어난 위치(파일:줄 함수)만 기록해요.
         logger.warning("캡처 분석 작업 %s 실패: %s at %s", job_id, type(exc).__name__, error_location(exc))
 
-    dropped = None
+    finished_path = None
     with make_session() as session:
         job = session.get(Job, job_id, with_for_update=True)
         shot = session.get(Shot, job.shot_id, with_for_update=True) if job is not None else None
@@ -294,19 +294,31 @@ def run_shot_analysis(
             # 분석이 끝난 캡처 이미지는 남기지 않아요(KAN-140, 12/23 대흠 결정). 결과와 사진첩 ID(client_shot_id)만 남고,
             # 앱은 휴대폰 사진첩에서 그림을 불러와요. 실패한 캡처는 다시 분석할 때 필요해서 이미지를 남겨요.
             if not settings.shot_keep_image and shot.storage_path is not None:
-                dropped, shot.storage_path, shot.content_type = shot.storage_path, None, None
+                finished_path = shot.storage_path
+            shot_id = shot.id
         session.commit()
-    # DB에서 경로를 비운 뒤에 파일을 지워요. 지우다 실패하면 DB가 가리키지 않는 파일로 남아요(scripts/drop_shot_images.py).
-    _delete_quietly(storage, dropped)
+    if storage is not None and finished_path is not None:
+        _drop_image(make_session, storage, shot_id, finished_path)
 
 
-def _delete_quietly(storage: PhotoStorage | None, path: str | None) -> None:
-    if storage is None or path is None:
-        return
+def _drop_image(make_session: Callable[[], Session], storage: PhotoStorage, shot_id: str, path: str) -> None:
+    """파일을 지운 다음에 DB의 경로를 비워요.
+
+    순서가 반대면, 파일을 못 지웠을 때 DB가 모르는 파일이 남아 계정을 지워도 찾지 못해요(KAN-91).
+    실패하면 경로가 남아서 계정 삭제나 scripts/drop_shot_images.py가 나중에 지워요.
+    """
     try:
         storage.delete(path)
     except StorageError:
-        logger.info("캡처 파일 하나를 지우지 못했어요. 저장소에 남아요.")
+        logger.warning("분석이 끝난 캡처 파일을 지우지 못했어요. 경로를 남겨 둬요.")
+        return
+    with make_session() as session:
+        session.execute(
+            update(Shot)
+            .where(Shot.id == shot_id, Shot.storage_path == path)
+            .values(storage_path=None, content_type=None)
+        )
+        session.commit()
 
 
 def run_inline(

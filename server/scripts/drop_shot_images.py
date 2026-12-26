@@ -9,8 +9,8 @@
 
 - 분석이 끝난(done) 캡처만 지워요. 실패한 캡처는 다시 분석할 때 이미지가 필요하고(1.1.0 앱은 글자를 못 읽어요),
   분석 전 캡처는 아직 분석해야 해서 그대로 둬요.
-- 한 번에 최대 100장씩: DB에서 경로를 먼저 비워 커밋하고, 그다음 Storage API로 파일을 지워요(SQL로 지우지 않아요).
-  파일 지우기가 실패하면 DB가 가리키지 않는 파일로 남고, 다음에 --orphans로 지워져요. 몇 번을 돌려도 돼요.
+- 한 번에 최대 100장씩: Storage API로 파일을 먼저 지우고, 그다음 DB에서 경로를 비워요(SQL로 지우지 않아요).
+  파일 지우기가 실패하면 경로가 DB에 남아서 다시 돌리거나 계정을 지울 때 지워져요(KAN-91). 몇 번을 돌려도 돼요.
 - 새 파일을 저장하지 않아서 저장 공간이 꽉 차 있어도 돌아요.
 - --orphans는 DB의 어떤 캡처도 가리키지 않는, 하루 넘게 지난 shots/ 파일만 지워요.
 """
@@ -96,26 +96,34 @@ def _aware(value):
 
 
 def drop_batch(make_session, storage: PhotoStorage, batch: list[tuple[str, str]]) -> tuple[int, int]:
-    """(DB에서 비운 수, 파일 지우기에 실패한 수)."""
-    cleared: list[str] = []
+    """(지운 수, 파일 지우기에 실패한 수)."""
     with make_session() as session:
-        for shot_id, path in batch:
-            changed = session.execute(
-                update(Shot)
-                .where(Shot.id == shot_id, Shot.storage_path == path, Shot.status == "done")
-                .values(storage_path=None, content_type=None)
-            ).rowcount
-            if changed:
-                cleared.append(path)
-        session.commit()
-    if not cleared:
+        # 미리 보기 뒤에 바뀌었을 수 있어서, 아직 분석 끝남이고 경로가 그대로인 것만 지워요.
+        current = {
+            shot_id: path
+            for shot_id, path in session.execute(
+                select(Shot.id, Shot.storage_path).where(
+                    Shot.id.in_([shot_id for shot_id, _path in batch]), Shot.status == "done"
+                )
+            )
+        }
+    ready = [(shot_id, path) for shot_id, path in batch if current.get(shot_id) == path]
+    if not ready:
         return 0, 0
     try:
-        storage.delete_many(cleared)
+        storage.delete_many([path for _shot_id, path in ready])
     except StorageError as exc:
-        print(f"파일 {len(cleared)}개를 지우지 못했어요({exc}). 다음에 --orphans로 지워져요.", file=sys.stderr)
-        return len(cleared), len(cleared)
-    return len(cleared), 0
+        print(f"파일 {len(ready)}개를 지우지 못했어요({exc}). 다시 돌리면 이어서 지워요.", file=sys.stderr)
+        return 0, len(ready)
+    with make_session() as session:
+        for shot_id, path in ready:
+            session.execute(
+                update(Shot)
+                .where(Shot.id == shot_id, Shot.storage_path == path)
+                .values(storage_path=None, content_type=None)
+            )
+        session.commit()
+    return len(ready), 0
 
 
 def _mb(size: int) -> str:

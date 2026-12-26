@@ -40,3 +40,12 @@ def test_network_error_is_storage_error(storage, monkeypatch):
     monkeypatch.setattr(httpx, "post", offline)
     with pytest.raises(StorageError):
         storage.upload("room/user/photo.jpg", b"jpeg", "image/jpeg")
+
+
+def test_delete_failure_is_storage_error(storage, monkeypatch):
+    # 파일을 못 지웠는데 지운 것으로 알면 DB만 비워져서 파일이 남아요(KAN-91).
+    monkeypatch.setattr(httpx, "request", lambda *args, **kwargs: httpx.Response(500))
+    with pytest.raises(StorageError):
+        storage.delete("shots/user/shot.png")
+    with pytest.raises(StorageError):
+        storage.delete_many(["shots/user/shot.png"])

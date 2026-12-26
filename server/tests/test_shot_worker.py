@@ -238,6 +238,20 @@ def test_finished_capture_image_is_dropped(client, wookyung, worker_settings, st
     assert not storage.files
 
 
+def test_image_left_by_failed_delete_goes_with_the_account(
+    client, wookyung, worker_settings, storage, auth_admin, db_sessionmaker
+):
+    shot_id = upload_id(client, wookyung, key="done")
+    storage.fail_delete = True
+    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
+    assert capture(client, wookyung, shot_id)["status"] == "done"
+    assert len(storage.files) == 1  # 저장소 오류로 못 지웠어요. 경로가 DB에 남아 있어야 나중에 찾아요(KAN-91).
+
+    storage.fail_delete = False
+    assert client.request("DELETE", "/me", headers=wookyung).status_code == 200
+    assert not storage.files
+
+
 def test_failed_capture_keeps_image(client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch):
     def fail(_capture):
         raise RuntimeError("boom")
