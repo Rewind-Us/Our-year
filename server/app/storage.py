@@ -74,17 +74,7 @@ class SupabasePhotoStorage:
         return response.content
 
     def delete(self, path: str) -> None:
-        try:
-            httpx.request(
-                "DELETE",
-                f"{self.base_url}/{self.bucket}",
-                json={"prefixes": [path]},
-                headers=self.headers,
-                timeout=self.timeout,
-            )
-        except httpx.HTTPError as exc:
-            raise StorageError("사진 저장소에 연결하지 못했어요.") from exc
-
+        self.delete_many([path])
 
     def delete_many(self, paths: list[str]) -> None:
         """여러 파일을 지워요(방 나가기, 계정 삭제). 실패하면 StorageError. 이미 없는 파일은 그냥 넘어가요."""
@@ -117,7 +107,7 @@ class MemoryPhotoStorage:
         self.files[path] = (data, content_type)
 
     def delete(self, path: str) -> None:
-        self.files.pop(path, None)
+        self.delete_many([path])
 
     def delete_many(self, paths: list[str]) -> None:
         if self.fail_delete:

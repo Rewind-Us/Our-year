@@ -6,7 +6,7 @@ import { api } from './client';
 export const getMe = () => api.get('/me');
 export const saveConsents = (items) => api.post('/me/consents', { items });
 export const updateProfile = (fields) => api.patch('/me', fields);
-// 회원 탈퇴. 내가 들어간 방(두 사람 사진 포함)과 내 정보, 로그인 계정을 모두 지워요(KAN-48).
+// 회원 탈퇴. 방마다 나가면서 내 사진만 지우고(앨범은 친구에게 남음) 내 정보와 로그인 계정을 모두 지워요(KAN-99).
 // Apple 가입자는 apple_authorization_code를 같이 보내 Apple 연결을 끊어요(KAN-82).
 export const deleteMe = (body = {}) => api.delete('/me', body);
 

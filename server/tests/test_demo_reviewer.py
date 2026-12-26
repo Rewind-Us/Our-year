@@ -1,8 +1,10 @@
 """App Store 심사용 가상 친구 테스트(KAN-85). 우경을 심사 계정, 민지를 가상 친구로 써요."""
 
 import pytest
+from sqlalchemy import func, select
 
 from app.config import get_settings
+from app.models import Photo, Room, RoomClosure
 from tests.helpers import JUNHO, onboard
 from tests.test_candidates import candidates, confirm, share_all
 from tests.test_me import MINJI, WOOKYUNG
@@ -42,6 +44,26 @@ def test_reviewer_reaches_recap_and_share_link_alone(client, demo_on, wookyung, 
 
     link = client.post(f"/rooms/{room['id']}/share-links", headers=wookyung).json()
     assert link["link_status"] == "active"
+
+
+@pytest.mark.parametrize("how", ["account", "leave"])
+def test_reviewer_leaving_deletes_friend_copies_too(
+    client, demo_on, wookyung, minji, storage, auth_admin, db_sessionmaker, how
+):
+    # 가상 친구 사진은 심사 계정 사진의 사본이라, 심사 계정이 떠나면 사본과 방도 남기지 않아요(KAN-91).
+    room = client.post("/rooms", headers=wookyung).json()
+    submit(client, wookyung, room, upload_many(client, wookyung, room, TIMES))
+    assert len(storage.files) == 4
+
+    if how == "account":
+        assert client.request("DELETE", "/me", headers=wookyung).status_code == 200
+    else:
+        assert client.post(f"/rooms/{room['id']}/leave", headers=wookyung).json()["closed"] is True
+
+    assert not storage.files
+    with db_sessionmaker() as session:
+        for model in (Photo, Room, RoomClosure):
+            assert session.scalar(select(func.count()).select_from(model)) == 0
 
 
 def test_other_users_are_untouched(client, demo_on, minji, storage):
