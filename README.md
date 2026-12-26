@@ -122,13 +122,13 @@
 **문제**: 이어북은 1년치 사진첩 전체에서 달마다 한 장을 골라야 한다. 수백, 수천 장을 서버로 올리면 개인정보 부담과 저장, 계산 비용이 모두 커진다.
 
 **접근**
-- EfficientDet-Lite0 INT8로 인물 점수 0.5 이상인 사진을 먼저 보고, NIMA 화질 점수 4점 이상 중 미적 점수가 가장 높은 사진을 고른다. 인물컷이 없는 달은 나머지 사진에 같은 기준을 쓴다.
-- 공개 사진 100장에서 세 방식을 비교했다. NIMA만 쓰면 인물 사진이 5개월, 사람이 있는 사진만 쓰면 3개월이 빈칸이었고, 인물 우선 방식이 열두 달을 채우며 10개월을 인물 사진으로 골랐다.
+- NIMA 화질 점수 4점 이상인 사진을 미적 점수 순으로 세우고, 위에서부터 MobileNetV3-Small로 문서, 화면 캡처, 모니터 촬영 같은 사진을 걸러 처음 통과한 사진을 고른다. 화면 캡처와 저장한 그림은 채점 전에 뺀다.
+- 배경에 지나가는 사람이 뽑히고 풍경, 음식 사진이 밀려서 처음의 인물 우선 방식(EfficientDet-Lite0)은 뺐다. 검증 사진 584장에서 모니터 사진은 96.27%를 걸렀고, 일반 사진 343장 중 2장을 잘못 걸렀다.
 - 사진 읽기(PhotoKit)와 영상 만들기(AVAssetWriter)는 자체 Swift 모듈로, 모델은 `react-native-fast-tflite`로 돌린다. 가중치는 첫 실행에 SHA-256을 확인해 캐시하고, 그다음부터는 오프라인으로 동작한다.
 
-**결과**: iPhone 12 mini에서 401장은 52.24초, 1,025장은 141.28초에 열두 달 추천을 마쳤다. 중간에 앱을 백그라운드로 보내거나 「선택한 사진만 허용」 권한이어도 끝까지 처리했다.
+**결과**: iPhone 12 mini에서 401장은 52.24초, 1,025장은 141.28초에 열두 달 추천을 마쳤다(분류 모델을 넣기 전 측정). 중간에 앱을 백그라운드로 보내거나 「선택한 사진만 허용」 권한이어도 끝까지 처리했다.
 
-**한계**: 실기기 측정은 iPhone 12 mini 한 대뿐이다. 추천 품질은 공개 사진 100장 비교로만 확인했다.
+**한계**: 실기기 측정은 iPhone 12 mini 한 대뿐이다. 분류 모델은 Expo Go에서만 재 봤고 배포용 앱에서는 아직 확인하지 않았다. 문서, 실수 촬영 같은 나머지 분류는 따로 검증하지 않았다.
 
 자세히: [이어북 구현 상세](docs/engineering/yearbook.md), [측정 기록](docs/yearbook-performance.md)
 
@@ -193,7 +193,7 @@
 | --- | --- |
 | Mobile | Expo SDK 58, React Native 0.88, React Navigation, Swift 네이티브 모듈(PhotoKit, AVFoundation), react-native-fast-tflite |
 | Backend | Python 3.12, FastAPI, SQLAlchemy, PyJWT, Pillow |
-| AI / Machine Learning | PyTorch, Transformers, MegaLoc + LoRA, KoELECTRA-small, RapidOCR(ONNX Runtime), EfficientDet-Lite0, NIMA(TFLite) |
+| AI / Machine Learning | PyTorch, Transformers, MegaLoc + LoRA, KoELECTRA-small, RapidOCR(ONNX Runtime), MobileNetV3-Small, NIMA(TFLite) |
 | Database & Storage | Supabase PostgreSQL, Supabase Storage, Supabase Auth |
 | Infrastructure | Fly.io(도쿄), Docker, Hugging Face Hub, EAS Build, Submit, Update, Expo 푸시 |
 

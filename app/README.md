@@ -106,7 +106,7 @@ npx expo run:ios --device
 
 아이폰 Expo Go의 예시 첫 화면에서 「이어북 만들기」를 누르면 앱 안에서 올해 사진을 골라요. 105장을 한 번에 선택하거나 「전체 선택」을 누른 뒤 「선택한 105장으로 이어북 만들기」를 눌러요. 허용된 사진의 ID와 촬영일로 선택을 끝내고, 평가할 때마다 224픽셀 미리보기를 요청해요. iCloud에 있는 사진은 미리보기를 가져오는 데 시간이 걸릴 수 있어요. 아이폰 개발 빌드의 「사진 보관함에서 고르기」는 iOS 시스템 선택창을 사용해요.
 
-예시 모드의 Expo Go에서는 WebView에서 NIMA와 hard49 분류기를 실행해요. 분류기를 준비할 수 없으면 NIMA로 이어서 고르고, NIMA를 준비하지 못하면 촬영일 규칙을 사용해요. 사진 분석은 기기에서 끝나요.
+예시 모드의 Expo Go에서는 WebView에서 NIMA와 hard49 분류기를 실행해요. 분류기를 준비할 수 없거나 한 달의 분류가 모두 실패하면 NIMA 순위로 고르고 화면에 알려요. NIMA를 준비하지 못하면 촬영일 규칙을 사용해요. 사진 분석은 기기에서 끝나요.
 
 테스트는 앱 폴더에서 `node --import ./scripts/resolve-js.mjs --test src/photos/yearbookPicking.test.mjs src/photos/yearbookClassifier.test.mjs`로 실행해요. iOS 내보내기 후 dist/metadata.json의 fileMetadata.ios.assets에 tflite가 포함됐는지 확인해요.
 

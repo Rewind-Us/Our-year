@@ -155,11 +155,17 @@ test('스크린샷과 저장 이미지를 채점 전에 빼고 상위 통과 후
   assert.equal(result.photo.id,'c');
 });
 
-test('모두 제외된 결과는 추론 실패와 구분하고 차순위로 보완한다', async () => {
+test('모두 제외되면 비우고, 분류에 실패하면 차순위나 NIMA 순위로 보완한다', async () => {
   const run = classify => pickYearbookPhoto([{id:'a'},{id:'b'}],async()=>({technical:5,aesthetic:6}),
     ()=>false,undefined,{classify});
   assert.equal((await run(async()=>({category:6,confidence:.45}))).status,'all_filtered');
-  assert.equal((await run(async()=>({category:0,confidence:NaN}))).status,'unavailable');
+  assert.deepEqual(await run(async()=>({category:0,confidence:NaN})),
+    {status:'recommended',photo:{id:'a'},classifierUnavailable:true});
+  const partly = await run(async ({id})=>{
+    if (id==='b') throw Error('model');
+    return {category:1,confidence:.9};
+  });
+  assert.deepEqual(partly,{status:'recommended',photo:{id:'b'},classifierUnavailable:true});
   assert.equal((await run(async ({id})=>{
     if (id==='a') throw Error('read');
     return {category:0,confidence:.7};
