@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app import monitoring
 from app.analysis import as_utc, claim_job, fail_job
 from app.config import Settings
 from app.models import SHOT_JOB_KIND, Job, Shot, ShotActionType, utc_now
@@ -258,10 +259,13 @@ def run_shot_analysis(
         error_code = "storage_unavailable"
         retryable = not isinstance(exc, StorageNotFound)
         logger.warning("캡처 분석 작업 %s가 파일을 받지 못했어요: %s", job_id, type(exc).__name__)
+        if retryable:  # 지워진 파일은 오류가 아니라 알리지 않아요.
+            monitoring.capture(exc)
     except Exception as exc:
         # 분석기의 예외 메시지에는 캡처 속 글자가 들어갈 수 있어 메시지는 남기지 않아요.
         # 원인을 찾을 수 있게 예외 종류와 일어난 위치(파일:줄 함수)만 기록해요.
         logger.warning("캡처 분석 작업 %s 실패: %s at %s", job_id, type(exc).__name__, error_location(exc))
+        monitoring.capture(exc)  # 메시지는 빼고 종류와 위치만 보내요(KAN-86).
 
     finished_path = None
     with make_session() as session:
