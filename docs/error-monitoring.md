@@ -17,7 +17,7 @@ flowchart LR
 2. 데이터 위치(US, EU)를 골라요. **나중에 바꿀 수 없어요.** 처리방침 초안(4번)은 US 기준이라 EU를 고르면 나라를 독일로 바꿔요.
 3. 프로젝트를 만들어요. 플랫폼은 FastAPI, 이름은 `our-year-server`. 화면에 나온 **DSN**(`https://...@...ingest...sentry.io/...`)을 복사해요. 설치 안내 코드는 따라 하지 않아도 돼요.
 4. Monitors > Alerts > Create Alert에서 **"A new issue is created"** 조건, 나에게 알림으로 하나 만들어요.
-5. PowerShell, `server` 폴더에서 두 앱에 같은 값을 넣고 배포해요. DSN은 저장소에 적지 않아요. **PR 169(KAN-146)도 같이 나가면 워커를 먼저 배포해요.**
+5. PowerShell, `server` 폴더에서 두 앱에 같은 값을 넣고 배포해요. DSN은 저장소에 적지 않아요. **KAN-146이 아직 배포 전이면 같이 나가니 워커를 먼저 배포해요.**
 
 ```powershell
 fly secrets set --stage -c fly.worker.toml SENTRY_DSN="복사한 값"
