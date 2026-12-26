@@ -18,7 +18,9 @@ from sqlalchemy import select
 from app import linking, worker
 from app.analysis import SubmittedPhoto
 from app.config import Settings, get_settings
+from app.main import app
 from app.models import MAX_CANDIDATES, Candidate, CandidatePhoto
+from app.storage import MemoryPhotoStorage, get_photo_storage
 from tests.test_photos import submit, upload
 from tests.test_retry_reselect import read_room
 
@@ -350,6 +352,7 @@ def model_worker(monkeypatch, storage):
     monkeypatch.setenv("LINKING_ENGINE", "model")
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-key")
+    monkeypatch.setenv("R2_BUCKET", "")  # .env에 R2 설정이 있어도 테스트는 메모리 저장소만 써요.
     monkeypatch.setattr("app.storage._cached_storage", lambda *_: storage)
     engine = ColorEngine()
     linking.set_linking_engine(engine)
@@ -391,6 +394,30 @@ def test_worker_uses_model(client, full_room, wookyung, minji, model_worker, db_
     # (우경 초록 사진 두 장이 서로 더 닮아서 확인 질문 짝도 생기지 않아요.)
     assert photos == {mine[0], theirs[0]}
     assert candidate.match_kind == "same_scene"
+
+
+def test_worker_reads_new_photos_from_r2(
+    client, full_room, wookyung, minji, model_worker, storage, db_sessionmaker, monkeypatch
+):
+    """R2를 켜면 새 사진은 R2에만 있어요. 켜기 전에 올린 사진은 Supabase에 남아 있어요(KAN-146)."""
+    [old] = upload_colors(client, wookyung, full_room, [("red", "2026-07-04T12:00:00+09:00")])
+
+    r2 = MemoryPhotoStorage()
+    for name in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"):
+        monkeypatch.setenv(name, "test")
+    monkeypatch.setattr("app.storage._r2", lambda *_: r2)
+    get_settings.cache_clear()
+    settings = get_settings()
+    # API도 진짜 저장소 고르기를 그대로 써요. 진짜 R2와 Supabase만 메모리로 바꿨어요.
+    monkeypatch.setitem(app.dependency_overrides, get_photo_storage, lambda: get_photo_storage(settings))
+    [new] = upload_colors(client, minji, full_room, [("red", "2026-07-04T12:10:00+09:00")])
+    assert len(r2.files) == 1 and len(storage.files) == 1
+
+    submit(client, wookyung, full_room, [old])
+    submit(client, minji, full_room, [new])
+    assert worker.run_once(db_sessionmaker, settings) is True
+
+    assert read_room(client, wookyung, full_room)["status"] == "reviewing"
 
 
 def test_worker_model_no_match_means_no_candidates(client, full_room, wookyung, minji, model_worker, db_sessionmaker):

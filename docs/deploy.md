@@ -192,7 +192,7 @@ Supabase 무료 플랜은 저장 공간 1GB, 전송량 5GB라 금방 차요. R2�
 
 1. Cloudflare 가입 → R2 시작(카드 등록, 10GB까지 0원) → 버킷 `our-year-photos`(위치 아시아 태평양), 공개하지 않음.
 2. R2 > API 토큰 관리 > 토큰 만들기: 「객체 읽기 및 쓰기」, 버킷 `our-year-photos`만. 키는 맥미니 `~/our-year-deploy-secrets/r2.env`에만 둬요.
-3. API와 워커 **둘 다**에 같은 네 값을 넣어요: `fly secrets set -c fly.toml R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=our-year-photos`, 같은 명령을 `-c fly.worker.toml`로 한 번 더.
+3. **KAN-146이 들어간 워커를 먼저 배포해요.** 그 전 워커는 잇기 사진을 Supabase에서만 찾아서, R2를 켜면 새 사진의 분석이 실패해요. 그다음 API와 워커 **둘 다**에 같은 네 값을 넣어요: `fly secrets set -c fly.toml R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=our-year-photos`, 같은 명령을 `-c fly.worker.toml`로 한 번 더.
 4. 그 뒤 새 사진과 캡처는 R2에 올라가고, R2에 없는 옛 파일은 Supabase에서 읽어요. 지울 때는 둘 다에서 지워요.
 5. 옛 파일 옮기기: `fly ssh console -a our-year-api -C "python -m scripts.copy_storage_to_r2"`(복사만, 여러 번 돌려도 됨). 결과에 실패가 0이면 `--delete`를 붙여 한 번 더 돌려 Supabase에서 지워요.
 6. 되돌리려면 네 값을 `fly secrets unset`해요. 단, 그동안 R2에만 올라간 파일은 Supabase로 다시 옮겨야 보여요.

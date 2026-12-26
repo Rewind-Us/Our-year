@@ -246,6 +246,8 @@ GET /me
 
 응답: `{"photo_id": "...", "client_photo_id": "IMG_0001", "person_mask": true}`. **사람 마스크는 긴 변 1280px, 1비트 PNG로 사진 옆 `{사진 ID}.mask.png`에 저장하고 `photos.person_mask_path`에 적어요(`app/person_mask.py`, 0010 마이그레이션).** 마스크가 잘못되면 사진도 저장하지 않아요. 서버는 위치 정보를 저장하지 않아요. 파일 안의 EXIF, XMP 같은 숨은 정보(GPS 위치 포함)는 서버가 Storage에 넣기 전에 지워요(`app/image_meta.py`, KAN-41). **저장 전에 긴 변을 1280px(`PHOTO_MAX_EDGE`)까지 줄이고, EXIF의 회전 표시대로 사진을 돌려 저장해요(`app/image_resize.py`, Pillow, KAN-42).** 이미 작은 사진은 다시 압축하지 않아요. HEIC와 Pillow가 읽지 못하는 파일은 줄이지 않고 그대로 저장해요. 구조를 읽지 못하는 파일은 지웠다고 장담할 수 없어 422 `unsupported_image`로 받지 않아요.
 
+**사진을 저장소로 보내는 동안에는 DB 연결을 잡지 않아요(KAN-146).** 올릴 수 있는지 확인한 뒤 연결을 놓고, 파일을 보낸 다음 방 줄을 잠그고 다시 확인해서 기록해요. 그사이 방을 나갔거나 제출했거나 올리기 한도가 찼으면 기록하지 않고 올린 사진과 마스크 파일을 지워요. 저장됐는지 끝내 확인할 수 없을 때만 파일을 남기고 로그를 남겨요.
+
 **제출** `POST /rooms/{id}/submit` `{"photo_ids": ["...", "..."], "consent": true}` → 방 응답
 
 - `consent`는 사진 분석 동의예요. `true`가 아니면 422 `analysis_consent_required`. 제출할 때마다 `analysis_consents`에 한 줄 쌓여요(지우지 않음).
