@@ -215,7 +215,7 @@ def expire_stale_analysis(
         if not job_expired(job, now, timeout_seconds, queue_timeout_seconds):
             return False
         fail_job(job, "analysis_timeout", now)
-        logger.warning("분석 작업 %s가 시간 제한을 넘겨 실패로 바꿨어요", job.id)
+        logger.error("분석 작업 %s가 시간 제한을 넘겨 실패로 바꿨어요", job.id)
     room.status = "analysis_failed"
     if notify:
         members = session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room.id))

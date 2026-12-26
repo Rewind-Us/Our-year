@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "local"
+    # 서버 오류 자동 알림(KAN-86, app/monitoring.py). Sentry 프로젝트의 DSN이에요. 비어 있으면 꺼져요.
+    sentry_dsn: SecretStr | None = None
 
     # 비어 있어도 서버는 켜져요. DB와 Supabase를 쓰는 기능에서 값이 필요해요.
     database_url: SecretStr | None = None
