@@ -6,12 +6,8 @@ export function categoryOfShot(catalog, categoryId) {
     ?? catalog.items.find((item) => item.category_id === 'other');
 }
 
-// 캡처 화면에서 숨긴 캡처 버튼 위에 보여 줄 안내예요. visible은 숨기지 않은 캡처 수예요(분석 중인 것도 세요).
-export function hiddenShotsNote(visible) {
-  return visible
-    ? '관련 없어 보이는 캡처는 숨겨 뒀어요.'
-    : '담을 만한 캡처가 없어 모두 숨겨 뒀어요.';
-}
+// 보이는 캡처가 하나도 없을 때(분석 중인 것도 세요) 캡처 화면에 보여 줄 안내예요.
+export const ALL_HIDDEN_NOTE = '담을 만한 캡처가 없어 모두 숨겨 뒀어요.';
 
 export function shotStatusText(shot) {
   switch (shot.status) {
@@ -97,6 +93,14 @@ export function groupSameTitle(shots) {
   }
   return cards;
 }
+
+// 관심사 카드에 보여 줄 캡처예요. 같은 제목은 한 번만, 분석이 끝난 것부터 골라요.
+export function coverShots(shots, limit = 2) {
+  const cards = groupSameTitle(shots).map((card) => card.shot);
+  const ready = cards.filter((shot) => shot.status === 'done');
+  return [...ready, ...cards.filter((shot) => shot.status !== 'done')].slice(0, limit);
+}
+
 export const savedMonth = (shot) => new Date(shot.saved_at).getMonth() + 1;
 
 // 머리말 숫자예요. 목록은 30장씩 받아서, 캡처 탭이 알려 준 전체 수에서 되돌린 수를 빼요.
