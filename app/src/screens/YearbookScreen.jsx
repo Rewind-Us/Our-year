@@ -18,6 +18,7 @@ import { seedYearbookTestBook, YEARBOOK_TEST_IMAGES, YEARBOOK_TEST_ROOM, YEARBOO
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { cameraPhotos, withoutScreenshots } from '../photos/screenshotFilter';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
+import { readYearbookFavorite } from '../photos/yearbookFavorite';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
 import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
 import { useYearbookPerformance, yearbookPerformanceLine, yearbookTimingSources } from '../photos/yearbookPerformance';
@@ -201,6 +202,7 @@ export default function YearbookScreen({ navigation, route }) {
           loadMonth: async (month) => photosByMonth.get(month) ?? [],
           loadScorer,
           loadClassifier,
+          readFavorite: readYearbookFavorite,
           pickFallback: pickForMonth,
           rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
           onMonth: (month, result) => {

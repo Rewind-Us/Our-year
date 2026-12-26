@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { selectedGalleryPhotos } from '../photos/gallerySelection';
 import { loadMonth, loadYear } from '../photos/library';
+import { YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
 import { color, space } from '../theme';
 import Button from './Button';
 import Check from './Check';
@@ -21,19 +22,26 @@ export default function YearbookGallery({ year, month, candidates, rankPhotos, o
     const byId = new Map(photos.map((photo) => [photo.id, photo]));
     return candidates.map((id) => byId.get(id)).filter(Boolean);
   }, [photos, candidates]);
-  const recommendations = savedRecommendations.length ? savedRecommendations
-    : ranked?.photos === photos ? ranked.items : [];
-  const shouldRank = Boolean(month && rankPhotos && photos?.length && !savedRecommendations.length);
-  const isRanking = shouldRank && ranked?.photos !== photos;
+  // 즐겨찾기만 채점한 달은 바꾸기 화면을 열었을 때만 나머지 추천 칸을 채워요.
+  const remaining = YEARBOOK_RECOMMENDATION_COUNT - savedRecommendations.length;
+  const shouldRank = Boolean(month && rankPhotos && remaining > 0 && photos?.length > savedRecommendations.length);
+  const ready = ranked?.photos === photos && ranked?.saved === savedRecommendations;
+  const recommendations = ready ? [...savedRecommendations, ...ranked.items] : savedRecommendations;
+  const isRanking = shouldRank && !ready && !savedRecommendations.length;
 
   useEffect(() => {
     if (!shouldRank) return undefined;
     let active = true;
-    rankPhotos(photos, () => !active)
-      .then((items) => { if (active) setRanked({ photos, items }); })
-      .catch(() => { if (active) setRanked({ photos, items: [] }); });
+    const savedIds = new Set(savedRecommendations.map(photo => photo.id));
+    const rest = savedIds.size ? photos.filter(photo => !savedIds.has(photo.id)) : photos;
+    const finish = items => {
+      if (active) setRanked({ photos, saved: savedRecommendations, items: items.slice(0, remaining) });
+    };
+    rankPhotos(rest, () => !active)
+      .then(finish)
+      .catch(() => finish([]));
     return () => { active = false; };
-  }, [photos, rankPhotos, shouldRank]);
+  }, [photos, rankPhotos, shouldRank, savedRecommendations, remaining]);
   const reload = () => setRevision((n) => n + 1);
 
   useEffect(() => {
