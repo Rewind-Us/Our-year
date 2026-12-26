@@ -4,6 +4,7 @@
     SHOT_MODEL_DIR=/srv/models/shots-v1 python -m scripts.download_shot_model
     SHOT_MODEL_VERSION=n2-v1 SHOT_MODEL_DIR=/srv/models/shots-v1 python -m scripts.download_shot_model  # n2-v1(약 280MB)
     SHOT_MODEL_VERSION=gp2-v1 SHOT_MODEL_DIR=/srv/models/shots-v1 python -m scripts.download_shot_model  # gp2-v1(약 280MB, KAN-130)
+    SHOT_MODEL_VERSION=d5-v1 SHOT_MODEL_DIR=/srv/models/shots-v1 python -m scripts.download_shot_model  # d5-v1(약 280MB, gp2-v1과 같은 구조)
 
 비공개 저장소라 읽기 권한이 있는 HF_TOKEN이나 hf auth login이 필요해요. 커밋 해시로 고정해 받고 sha256을 확인해요(약 170MB).
 """

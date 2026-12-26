@@ -393,6 +393,7 @@ def tiny_gp_model(gp):
                            num_attention_heads=2, intermediate_size=32, max_position_embeddings=520)
     torch.manual_seed(0)
     model = gp.GPModel.__new__(gp.GPModel)
+    model.version = files.VERSION_GP2
     model._tokenizer = FakeTokenizer()
     model._models = [gp.GPTagger(config).eval(), gp.GPTagger(config).eval()]
     return model
@@ -418,3 +419,33 @@ def test_gp_predict_hides_without_candidates_and_handles_empty_and_long_input(mo
     found = model.predict([{"t": "별빛가상빵집", "tags": ["위"]}])
     assert found.target is None and found.title_candidates == ()
     assert found.category_id in CATEGORY_IDS.values() and found.action_type in ACTIONS
+
+
+# --- d5-v1: gp2-v1과 같은 구조, 학습 데이터와 기준값만 달라요 ---
+
+
+def test_d5_settings_hide_threshold_and_hide_without_title():
+    settings = Settings(_env_file=None, shot_model_version="d5-v1")
+    assert settings.hide_threshold() == 0.51 and settings.hide_without_title()
+    assert Settings(_env_file=None, shot_model_version="gp2-v1").hide_threshold() == 0.77  # 되돌리면 기준도 따라가요.
+
+
+def test_d5_manifest_has_five_seeds_under_its_folder_and_uses_gp_head():
+    revision, model_files, seeds = files.MANIFESTS[files.VERSION_D5]
+    assert seeds == tuple(f"d5-v1/s{i}" for i in range(5))
+    assert set(model_files) == {f"{seed}/{name}" for seed in seeds for name in ("full.pt", "full_config.json")}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in model_files.values())
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)
+    assert files.GP_VERSIONS == (files.VERSION_GP2, files.VERSION_D5)
+    assert not set(model_files) & set(files.MANIFESTS[files.VERSION_GP2][1])  # gp2-v1 파일과 겹치지 않아요.
+
+
+def test_d5_uses_its_own_span_score_threshold():
+    gp = pytest.importorskip("app.shot_model.gp")
+    model = tiny_gp_model(gp)
+    assert model.min_score() == gp.GP_MIN_SCORE == -9.82
+    model.version = files.VERSION_D5
+    assert model.min_score() == gp.D5_MIN_SCORE == -5.66
+    texts, ij = ["별빛빵집", "소금빵"], ([1, 3], [2, 4])
+    assert gp.choose(texts, ij, [-6.0, -7.0], [0, 0], 3) == [0, 1]  # gp2-v1 기준(-9.82)이면 둘 다
+    assert gp.choose(texts, ij, [-6.0, -7.0], [0, 0], 3, gp.D5_MIN_SCORE) == []  # d5-v1 기준(-5.66)이면 없음

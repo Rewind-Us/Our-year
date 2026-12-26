@@ -97,7 +97,7 @@
 - `action_type`은 `VISIT`, `EAT`, `EXPERIENCE`, `TRAVEL`, `STAY`, `WATCH`, `BUY`, `LEARN`, `ACHIEVE`, `APPLY`, `DO`, `OTHER` 또는 `null`이에요.
 - `title_candidates`는 모델이 고른 제목 후보예요. 점수순으로 최대 3개이고, `target`이 있으면 맨 앞이에요. 미분석이거나 후보가 없으면 빈 목록이에요. 앱은 후보를 보여 주고, 사용자가 고르면 `PATCH`의 `user_title`로 저장해요(KAN-59). 다시 분석해도 고른 제목은 유지돼요.
 - `display_title`은 `user_title`, `target`, `activity` 순으로 비어 있지 않은 첫 값이에요. 모두 비었으면 `null`이고 앱이 직접 입력을 안내해요. 사용자 활동은 `user_activity`로 따로 내려요.
-- 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 모델 버전마다 달라요(final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77). gp2-v1은 제목 구간을 못 찾은 캡처도 숨겨요(KAN-130).  점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
+- 모델 결과를 저장할 때 `p_skip >= SHOT_HIDE_THRESHOLD`이면 `model_hidden=true`예요. 기본 기준은 모델 버전마다 달라요(final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77, d5-v1 0.51). gp2-v1과 d5-v1은 제목 구간을 못 찾은 캡처도 숨겨요(KAN-130, KAN-145).  점수가 기준과 같아도 숨겨요. 최종 `hidden`은 `model_hidden`이 참이고 `user_restored`가 거짓일 때만 참이에요.
 - `preview_url`은 서버 경로예요. 글자만 올린 캡처는 `null`이에요. 소유자가 인증 토큰을 넣어 호출하면 이미지를 받아요. 이미지 응답의 캐시 정책은 `private, no-store`예요.
 
 ### 목록 `GET /shots`

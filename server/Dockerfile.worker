@@ -36,19 +36,19 @@ ENV LINKING_MODEL_DIR=/srv/models/linking-v1
 COPY scripts/__init__.py scripts/pack_linking_model.py ./scripts/
 RUN python -m scripts.pack_linking_model && rm -rf "$HF_HOME/hub" "$HF_HOME/xet"
 
-# 4) 캡처 모델(SHOT_MODEL_VERSION, 지금 gp2-v1 약 280MB, KAN-130)도 미리 받아요(KAN-103). 비공개 저장소라 빌드 비밀 HF_TOKEN이 필요해요.
-#    되돌리기용으로 n2-v1(약 280MB)도 같이 받아 둬요. 그래서 fly.worker.toml의 SHOT_MODEL_VERSION만 "n2-v1"로 바꾸면 돼요
-#    (숨김 기준도 버전 기본값 0.59로 따라가요). 이미지는 다시 만들지만 모델 파일은 이미 있어요.
+# 4) 캡처 모델(SHOT_MODEL_VERSION, 지금 d5-v1 약 280MB, gp2-v1과 같은 구조)도 미리 받아요(KAN-103). 비공개 저장소라 빌드 비밀 HF_TOKEN이 필요해요.
+#    되돌리기용으로 gp2-v1(약 280MB, KAN-130)도 같이 받아 둬요. 그래서 fly.worker.toml의 SHOT_MODEL_VERSION만 "gp2-v1"로 바꾸면 돼요
+#    (숨김 기준도 버전 기본값 0.77로 따라가요). 이미지는 다시 만들지만 모델 파일은 이미 있어요.
 #    fly deploy -c fly.worker.toml --build-secret HF_TOKEN=hf_...  토큰은 이 단계에서만 읽고 이미지에 남지 않아요.
 #    한국어 OCR 모델(RapidOCR PP-OCRv5)은 처음 쓸 때 패키지 폴더로 받아서, 여기서 한 번 불러 미리 받아 둬요.
 #    (실행 사용자 worker는 패키지 폴더에 쓸 수 없어요.)
 ENV SHOT_MODEL_DIR=/srv/models/shots-v1
-ENV SHOT_MODEL_VERSION=gp2-v1
+ENV SHOT_MODEL_VERSION=d5-v1
 COPY scripts/download_shot_model.py ./scripts/
 RUN --mount=type=secret,id=HF_TOKEN \
-    HF_TOKEN="$(cat /run/secrets/HF_TOKEN)" SHOT_MODEL_VERSION=n2-v1 python -m scripts.download_shot_model \
+    HF_TOKEN="$(cat /run/secrets/HF_TOKEN)" SHOT_MODEL_VERSION=gp2-v1 python -m scripts.download_shot_model \
     && HF_TOKEN="$(cat /run/secrets/HF_TOKEN)" python -m scripts.download_shot_model \
-    && python -c "from pathlib import Path; from app.shot_model.pipeline import ShotPipeline; [ShotPipeline(Path('/srv/models/shots-v1'), v) for v in ('n2-v1', 'gp2-v1')]"
+    && python -c "from pathlib import Path; from app.shot_model.pipeline import ShotPipeline; [ShotPipeline(Path('/srv/models/shots-v1'), v) for v in ('gp2-v1', 'd5-v1')]"
 
 # 5) 켜질 때는 Hugging Face에 접속하지 않고 이미지 안 캐시만 써요. 캐시가 없으면 받지 않고 바로 멈춰요.
 ENV HF_HUB_OFFLINE=1
