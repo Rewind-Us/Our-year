@@ -1,9 +1,9 @@
-"""캡처 모델 gp2-v1(KAN-130): 제목 구간을 시작, 끝 따로가 아니라 구간 통째로 점수 매겨요(GlobalPointer).
+"""캡처 모델 gp2-v1(KAN-130)과 d5-v1(같은 구조, 학습 데이터만 다름): 제목 구간을 시작, 끝 따로가 아니라 구간 통째로 점수 매겨요(GlobalPointer).
 
 학습 실험 span_flat.py(TITLE_HEAD=gp, FLAT=space, LAYOUT=0)와 infer_flat.py의 GP 디코딩을 옮겼어요.
 - 입력은 n2-v1과 같은 줄(lines.merge_lines)이지만 줄 앞 표시("위 | " 등)를 붙이지 않아요(학습 NOTAG=1). 줄 사이에 [SEP]를 넣지 않고 끝에만 넣어요.
 - 구간 점수 s_ij = RoPE(q_i) . RoPE(k_j) / 8, 시작 <= 끝, 토큰 거리 < 24. 시드 다섯 개의 점수(로짓)를 평균해요.
-- 숨김: [CLS] 숨김 확률 p_skip >= 0.77(설정의 숨김 기준)이거나, 점수가 GP_MIN_SCORE 이상인 구간이 없으면(target None) 숨겨요.
+- 숨김: [CLS] 숨김 확률 p_skip >= 설정의 숨김 기준(gp2-v1 0.77, d5-v1 0.51)이거나, 점수가 버전의 구간 점수 기준(GP_MIN_SCORE, D5_MIN_SCORE) 이상인 구간이 없으면(target None) 숨겨요.
   뒤쪽은 서버(Shot.apply_analysis_result, hide_without_title)가 해요. "제목이 없으면 1등 후보" 규칙은 이 버전에서 쓰지 않아요.
 - 제목 = 점수 1등 구간(화면당 1개, 실험 이름 GP2 k=1). 후보 = 기준을 넘는 구간 중 겹치고 글자가 서로 포함되는 것을 뺀 뒤 서로 다른 글자 상위 세 개.
 - 관심 분야와 행동은 제목 구간의 [시작; 끝; 평균] 표현으로 골라요(그 구간을 상위 20에 둔 모델의 확률 평균).
@@ -16,13 +16,14 @@ import torch
 from torch import nn
 from transformers import AutoTokenizer, ElectraConfig, ElectraModel
 
-from app.shot_model.files import MANIFESTS, TOKENIZER_DIR, VERSION_GP2
+from app.shot_model.files import MANIFESTS, TOKENIZER_DIR, VERSION_D5, VERSION_GP2
 from app.shot_model.flat import encode, pick_spans, span_text
 from app.shot_model.result import ACTIONS, CATEGORY_IDS, INTERESTS, MAX_CANDIDATES, SKIP, Prediction
 
 GP_MAX = 24  # 구간의 최대 토큰 수(끝 - 시작 < 24)
 GP_D = 64  # q, k 차원
 GP_MIN_SCORE = -9.82  # 검증 캡처에서 n2 재현율에 맞춘 구간 점수 기준(12/13, 실험 E2 k=1)
+D5_MIN_SCORE = -5.66  # d5-v1: 같은 검증 캡처에서 gp2-v1과 같은 재현율(0.6984)에 맞춘 기준(12/22)
 GP_TOP = 20  # 관심 분야, 행동을 계산하는 모델별 상위 구간 수(실험과 같아요)
 GP_KEEP = 10  # 중복 제거 뒤 남기는 구간 수(실험 GP_N). 같은 글자가 여러 곳에 있어도 후보 세 개를 채우려고 넉넉히 둬요.
 
@@ -83,13 +84,21 @@ def _squash(text: str) -> str:
     return "".join(text.split()).lower()
 
 
-def choose(texts: list[str], ij: tuple[list[int], list[int]], mean: list[float], actions: list[int | None], limit: int):
+def choose(
+    texts: list[str],
+    ij: tuple[list[int], list[int]],
+    mean: list[float],
+    actions: list[int | None],
+    limit: int,
+    min_score: float | None = None,
+):
     """점수 순서로 구간 번호를 골라요(실험 GP_DEDUP=contain).
     토큰이 겹치고 글자가 서로 포함되면 점수 높은 하나만 남겨요. 단 행동이 다르면(같은 대상, 다른 행동) 둘 다 남겨요."""
+    min_score = GP_MIN_SCORE if min_score is None else min_score
     order = sorted(range(len(mean)), key=lambda q: -mean[q])
     chosen: list[int] = []
     for q in order:
-        if mean[q] < GP_MIN_SCORE:
+        if mean[q] < min_score:
             break
         i, j, t = ij[0][q], ij[1][q], _squash(texts[q])
         if any(
@@ -116,11 +125,12 @@ def _argmax(values: list[float]) -> int:
 
 
 class GPModel:
-    def __init__(self, model_dir: Path):
+    def __init__(self, model_dir: Path, version: str = VERSION_GP2):
+        self.version = version
         base = model_dir / TOKENIZER_DIR
         self._tokenizer = AutoTokenizer.from_pretrained(base, local_files_only=True)
         config = ElectraConfig.from_pretrained(base, local_files_only=True)
-        seeds = MANIFESTS[VERSION_GP2][2]
+        seeds = MANIFESTS[version][2]
         self._models = [self._load(model_dir / seed / "full.pt", config) for seed in seeds]
 
     @staticmethod
@@ -129,6 +139,9 @@ class GPModel:
         model = GPTagger(config)
         model.load_state_dict(state)  # 학습 파일의 출력층이 모두 이 구조와 같아야 해요(빠지거나 남으면 오류).
         return model.eval()
+
+    def min_score(self) -> float:
+        return D5_MIN_SCORE if self.version == VERSION_D5 else GP_MIN_SCORE
 
     @torch.inference_mode()
     def predict(self, lines: list[dict]) -> Prediction:
@@ -163,11 +176,12 @@ class GPModel:
         if logits:
             mean = torch.stack(logits).mean(0).tolist()
             texts = [span_text(lines, positions[cands[i]], positions[cands[j]]) for i, j in zip(*ij, strict=True)]
+            min_score = self.min_score()
             span_actions = []
             for q in range(len(mean)):
-                probs = _mean_probs(span_probs, q, 1) if mean[q] >= GP_MIN_SCORE else None
+                probs = _mean_probs(span_probs, q, 1) if mean[q] >= min_score else None
                 span_actions.append(_argmax(probs) if probs else None)
-            chosen = choose(texts, ij, mean, span_actions, GP_KEEP)
+            chosen = choose(texts, ij, mean, span_actions, GP_KEEP, min_score)
         # 분야와 행동: 제목 구간의 확률(학습한 구간 분류). 제목이 없으면(숨김) [CLS] 확률이에요.
         best_interest = _mean_probs(span_probs, chosen[0], 0) if chosen else None
         best_action = _mean_probs(span_probs, chosen[0], 1) if chosen else None

@@ -2,7 +2,6 @@
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 import logging
 import re
 import sys
@@ -12,7 +11,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app import analysis, shot_analysis, worker
+from app import shot_analysis, worker
 from app.config import get_settings
 from app.db import Base, get_sessionmaker
 from app.main import app
@@ -152,54 +151,14 @@ def test_failed_analysis_retry_preserves_user_edits(
     assert {key: item[key] for key in edits} == edits
 
 
-def test_model_selection_fails_with_clear_code(client, wookyung, worker_settings, storage, db_sessionmaker):
+def test_inline_without_model_fails_with_clear_code(client, wookyung, monkeypatch):
+    # inline은 나중에 가져갈 워커가 없어서 바로 실패로 알려요. 워커는 줄에 남겨 둬요(test_shot_retries.py).
+    monkeypatch.setenv("SHOT_ANALYZER", "model")
+    monkeypatch.setenv("SHOT_MODEL_DIR", "")
+    get_settings.cache_clear()
     shot_id = upload_id(client, wookyung)
-    settings = worker_settings.model_copy(update={"shot_analyzer": "model", "shot_model_dir": None})
-    assert worker.run_once(db_sessionmaker, settings, storage=storage)
-    assert capture(client, wookyung, shot_id)["error_code"] == "shot_model_not_configured"
-
-
-@pytest.mark.parametrize("state", ["queued", "processing"])
-def test_expired_capture_job_fails_with_matching_capture(
-    client, wookyung, worker_settings, storage, db_sessionmaker, state
-):
-    shot_id = upload_id(client, wookyung)
-    job_id = shot_job(db_sessionmaker, shot_id, "queued").id
-    with db_sessionmaker.begin() as session:
-        if state == "processing":
-            assert analysis.claim_job(session, job_id)
-    with db_sessionmaker.begin() as session:
-        job = session.get(Job, job_id)
-        if state == "queued":
-            job.created_at = utc_now() - timedelta(seconds=worker_settings.analysis_queue_timeout_seconds + 10)
-        else:
-            job.started_at = utc_now() - timedelta(seconds=worker_settings.analysis_timeout_seconds + 10)
-    if state == "queued":
-        assert not worker.run_once(db_sessionmaker, worker_settings, storage=storage)
     item = capture(client, wookyung, shot_id)
-    assert (item["status"], item["error_code"]) == ("failed", "analysis_timeout")
-    assert shot_job(db_sessionmaker, shot_id, "failed").error_code == "analysis_timeout"
-
-
-def test_result_after_timeout_is_discarded(
-    client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch
-):
-    shot_id = upload_id(client, wookyung)
-    job_id = shot_job(db_sessionmaker, shot_id, "queued").id
-
-    def slow(_capture):
-        with db_sessionmaker.begin() as session:
-            session.get(Job, job_id).started_at = utc_now() - timedelta(
-                seconds=worker_settings.analysis_timeout_seconds + 10
-            )
-        assert capture(client, wookyung, shot_id)["status"] == "failed"
-        return ShotResult("늦게 나온 제목", None, None, None, 0.1)
-
-    monkeypatch.setattr(shot_analysis, "get_shot_analyzer", lambda _: slow)
-    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
-    item = capture(client, wookyung, shot_id)
-    assert item["target"] is None
-    assert item["error_code"] == "analysis_timeout"
+    assert (item["status"], item["error_code"]) == ("failed", "shot_model_not_configured")
 
 
 def test_worker_handles_linking_and_capture_from_same_queue(
@@ -264,59 +223,51 @@ def test_worker_takes_linking_before_older_captures(
                for owner, shot_id in zip((wookyung, minji, wookyung), shot_ids))
 
 
-def big_png(width=1206, height=2622):
-    import io
-    import random
-
-    from PIL import Image
-
-    # 사진과 글자가 섞인 실제 캡처처럼 압축이 잘 안 되는 PNG예요(아이폰 캡처 원본은 장당 1~2.5MB).
-    rng = random.Random(0)
-    image = Image.new("RGB", (width, height), "white")
-    band = height // 4  # 사진이 들어간 부분만 잡음으로 채워요. 5MB 업로드 한도 안이에요.
-    image.paste(Image.frombytes("RGB", (width, band), rng.randbytes(width * band * 3)), (0, height // 3))
-    out = io.BytesIO()
-    image.save(out, "PNG")
-    return out.getvalue()
-
-
-def test_finished_capture_is_kept_as_small_jpeg(
-    client, wookyung, worker_settings, storage, db_sessionmaker
-):
-    original = big_png()
-    shot_id = upload_id(client, wookyung, key="big", image=original)
+def test_finished_capture_image_is_dropped(client, wookyung, worker_settings, storage, db_sessionmaker):
+    shot_id = upload_id(client, wookyung, key="done")
+    assert storage.files
     assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
 
+    item = capture(client, wookyung, shot_id)
+    assert item["status"] == "done" and item["preview_url"] is None
+    assert item["client_shot_id"] == "done"  # 앱은 이 사진첩 ID로 그림을 찾아요.
+    assert not storage.files
+    assert client.get(f"/shots/{shot_id}/preview", headers=wookyung).status_code == 404
+    # 1.1.0 앱이 같은 캡처를 다시 보내도 새로 만들거나 이미지를 남기지 않아요.
+    assert upload(client, wookyung, key="done").status_code == 200
+    assert not storage.files
+
+
+def test_image_left_by_failed_delete_goes_with_the_account(
+    client, wookyung, worker_settings, storage, auth_admin, db_sessionmaker
+):
+    shot_id = upload_id(client, wookyung, key="done")
+    storage.fail_delete = True
+    assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
     assert capture(client, wookyung, shot_id)["status"] == "done"
-    (path, (data, content_type)), = storage.files.items()
-    assert path.endswith(".compact.jpg") and content_type == "image/jpeg"
-    assert len(data) < len(original) / 3
-    preview = client.get(f"/shots/{shot_id}/preview", headers=wookyung)
-    assert preview.status_code == 200 and preview.headers["content-type"] == "image/jpeg"
-    assert preview.content == data
-    thumb = client.get(f"/shots/{shot_id}/preview?width=360", headers=wookyung)
-    assert thumb.status_code == 200 and thumb.content[:2] == b"\xff\xd8"
+    assert len(storage.files) == 1  # 저장소 오류로 못 지웠어요. 경로가 DB에 남아 있어야 나중에 찾아요(KAN-91).
+
+    storage.fail_delete = False
+    assert client.request("DELETE", "/me", headers=wookyung).status_code == 200
+    assert not storage.files
 
 
-def test_failed_capture_keeps_original(client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch):
+def test_failed_capture_keeps_image(client, wookyung, worker_settings, storage, db_sessionmaker, monkeypatch):
     def fail(_capture):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(shot_analysis, "get_shot_analyzer", lambda _settings: fail)
-    original = big_png(300, 600)
-    shot_id = upload_id(client, wookyung, key="fails", image=original)
+    shot_id = upload_id(client, wookyung, key="fails")
     assert worker.run_once(db_sessionmaker, worker_settings, storage=storage)
-    assert capture(client, wookyung, shot_id)["status"] == "failed"
-    (path, (data, content_type)), = storage.files.items()
-    assert not path.endswith(".compact.jpg") and data == original and content_type == "image/png"
+    item = capture(client, wookyung, shot_id)
+    assert item["status"] == "failed" and item["preview_url"] == f"/shots/{shot_id}/preview"
+    assert len(storage.files) == 1
 
 
-def test_compaction_can_be_turned_off(client, wookyung, storage, db_sessionmaker, monkeypatch, worker_settings):
-    monkeypatch.setenv("SHOT_STORED_MAX_EDGE", "0")
+def test_keep_image_setting(client, wookyung, storage, db_sessionmaker, monkeypatch, worker_settings):
+    monkeypatch.setenv("SHOT_KEEP_IMAGE", "true")
     get_settings.cache_clear()
-    settings = get_settings()
-    original = big_png(300, 600)
-    upload_id(client, wookyung, key="keep", image=original)
-    assert worker.run_once(db_sessionmaker, settings, storage=storage)
-    (_path, (data, _type)), = storage.files.items()
-    assert data == original
+    shot_id = upload_id(client, wookyung, key="keep")
+    assert worker.run_once(db_sessionmaker, get_settings(), storage=storage)
+    assert capture(client, wookyung, shot_id)["preview_url"] is not None
+    assert len(storage.files) == 1

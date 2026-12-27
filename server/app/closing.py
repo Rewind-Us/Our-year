@@ -47,6 +47,7 @@ from app.auth import CurrentUser, get_current_user
 from app.bucket import delete_user_bucket_rows
 from app.candidates import _load_states
 from app.db import get_session
+from app.demo_reviewer import demo_friend_for
 from app.models import (
     AnalysisConsent,
     Candidate,
@@ -66,6 +67,7 @@ from app.models import (
     Submission,
     SubmissionPhoto,
 )
+from app.photo_times import delete_photo_times
 from app.push import friend_left, notify_after_commit
 from app.rooms import _error, _is_member, _not_room_member, missing_room
 from app.storage import PhotoStorage, StorageError, get_photo_storage
@@ -149,9 +151,19 @@ def _other_member_ids(session: Session, room_id: str, user_id: str) -> list[str]
     ]
 
 
+def _staying_member_ids(session: Session, room_id: str, leaver_id: str) -> list[str]:
+    """leaver_id가 나간 뒤 방에 남는 진짜 사람.
+
+    심사용 가상 친구(app/demo_reviewer.py)는 빼요. 가상 친구의 사진은 심사 계정 사진을 잘라 만든 사본이라,
+    가상 친구를 남은 사람으로 치면 심사 계정이 탈퇴해도 그 사람 사진의 사본이 남아요(KAN-91).
+    """
+    demo_friend = demo_friend_for(session, leaver_id)
+    return [uid for uid in _other_member_ids(session, room_id, leaver_id) if uid != demo_friend]
+
+
 def paths_to_delete(session: Session, room: Room, user_id: str) -> list[str]:
     """나갈 때 지울 파일. 마지막 사람이면 방의 모든 사진, 아니면 내 사진만."""
-    if _other_member_ids(session, room.id, user_id):
+    if _staying_member_ids(session, room.id, user_id):
         return member_photo_paths(session, room.id, user_id)
     return room_photo_paths(session, room.id)
 
@@ -163,7 +175,7 @@ def remove_member(session: Session, room: Room, leaver_id: str, reason: ClosureR
     커밋은 부른 쪽에서 해요. Storage 파일은 부르기 전에 지워 둬야 해요(paths_to_delete).
     """
     room_id = room.id
-    others = _other_member_ids(session, room_id, leaver_id)
+    others = _staying_member_ids(session, room_id, leaver_id)
     if not others:
         delete_room_rows(session, room, leaver_id, reason)
         return True
@@ -198,6 +210,8 @@ def remove_member(session: Session, room: Room, leaver_id: str, reason: ClosureR
         delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id, AnalysisConsent.user_id == leaver_id)
     )
     session.execute(delete(Photo).where(Photo.room_id == room_id, Photo.user_id == leaver_id))
+    # 분석이 시작된 뒤에 나갔으면 다시 고를 수 없어서 남은 사람의 시각 목록도 필요 없어요.
+    delete_photo_times(session, room_id, leaver_id if before_analysis else None)
     # 나간 사람이 앨범에서 "친구가 나갔어요" 표시를 받았던 줄도 지워요(둘 다 나간 경우는 위에서 방째 지움).
     session.execute(delete(RoomClosure).where(RoomClosure.room_id == room_id, RoomClosure.user_id == leaver_id))
     _delete_share_links(session, room_id)
@@ -231,11 +245,7 @@ def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: Closu
     커밋은 부른 쪽에서 해요. Storage 파일은 부르기 전에 지워 둬야 해요.
     """
     room_id = room.id
-    others = [
-        user_id
-        for user_id in session.scalars(select(RoomMember.user_id).where(RoomMember.room_id == room_id))
-        if user_id != leaver_id
-    ]
+    others = _staying_member_ids(session, room_id, leaver_id)
     candidate_ids = select(Candidate.id).where(Candidate.room_id == room_id).scalar_subquery()
     session.execute(delete(CandidateResponse).where(CandidateResponse.room_id == room_id))
     session.execute(delete(CandidatePhoto).where(CandidatePhoto.candidate_id.in_(candidate_ids)))
@@ -244,6 +254,7 @@ def delete_room_rows(session: Session, room: Room, leaver_id: str, reason: Closu
     session.execute(delete(Submission).where(Submission.room_id == room_id))
     session.execute(delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id))
     session.execute(delete(Photo).where(Photo.room_id == room_id))
+    delete_photo_times(session, room_id)
     # rooms.job_id와 jobs.room_id가 서로 가리켜서, 방의 작업 연결을 먼저 끊어요.
     session.execute(update(Room).where(Room.id == room_id).values(job_id=None))
     session.execute(delete(Job).where(Job.room_id == room_id))
@@ -305,6 +316,7 @@ def delete_member_photos(session: Session, room: Room, user_id: str) -> int:
         delete(AnalysisConsent).where(AnalysisConsent.room_id == room_id, AnalysisConsent.user_id == user_id)
     )
     session.execute(delete(Photo).where(Photo.room_id == room_id, Photo.user_id == user_id))
+    delete_photo_times(session, room_id, user_id)
 
     session.refresh(room)
     if keep:
@@ -388,6 +400,7 @@ def delete_me(
     지우는 것: 들어간 방마다 나가기(내 사진만 지우고 친구에게 friend_left 푸시, 혼자 남은 방은 통째로),
     내 캡처와 이미지, 버킷리스트와 제안, 우리 버킷리스트, 닉네임, 약관 동의 기록,
     푸시 토큰, 방 닫힘 기록, Supabase 로그인 계정. Apple로 가입했으면 Apple 로그인 연결도 끊어요.
+    표마다 어떻게 지우는지는 docs/data-deletion.md에 있어요. 새 표를 만들면 tests/test_data_deletion.py가 알려 줘요.
     """
     # 1. Apple 연결 끊기. 코드가 5분만 유효해서 맨 먼저 해요. 실패해도 삭제는 계속해요.
     apple_result: AppleRevokeResult
@@ -409,7 +422,7 @@ def delete_me(
     # 새 캡처가 계정을 지우는 도중에 올라오지 않도록 업로드와 같은 프로필 행을 잠가요.
     session.get(Profile, user.id, with_for_update=True)
     paths = [path for room in rooms for path in paths_to_delete(session, room, user.id)]
-    paths.extend(session.scalars(select(Shot.storage_path).where(Shot.user_id == user.id)))
+    paths.extend(session.scalars(select(Shot.storage_path).where(Shot.user_id == user.id, Shot.storage_path.is_not(None))))
     try:
         storage.delete_many(paths)
     except StorageError as exc:

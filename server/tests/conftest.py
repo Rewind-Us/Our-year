@@ -4,11 +4,15 @@
 테스트가 끝나면 DB도 사라져서, 테스트끼리 데이터가 섞이지 않아요.
 """
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+
+os.environ["SENTRY_DSN"] = ""  # .env에 있어도 테스트 오류가 Sentry로 나가지 않게 앱을 부르기 전에 꺼요(KAN-86).
 
 from app import models  # noqa: F401  테이블 모델을 Base에 등록해요.
 from app.account_services import FakeAppleRevoker, MemoryAuthAdmin, get_apple_revoker, get_auth_admin

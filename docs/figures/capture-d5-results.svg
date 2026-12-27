@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 470" font-family="-apple-system, Apple SD Gothic Neo, sans-serif">
+<rect width="100%%" height="100%%" fill="white"/>
+<text x="30.0" y="34.0" font-size="18" text-anchor="start" font-weight="bold" fill="#111">사이트 수를 늘린 모델: 처음 보는 사이트 세 묶음 모두에서 잘못 보여 줌이 줄었다</text>
+<text x="30.0" y="58.0" font-size="12" text-anchor="start" font-weight="normal" fill="#555">앙상블 5개, 같은 재현율에 맞춘 기준값 고정. 막대 위 숫자는 장수. 실사용은 버킷 2장뿐이라 비율을 해석하지 않는다.</text>
+<text x="30.0" y="98.0" font-size="14" text-anchor="start" font-weight="bold" fill="#111">100장당 잘못 보여 줌</text>
+<text x="30.0" y="116.0" font-size="12" text-anchor="start" font-weight="normal" fill="#555">아님 화면에 결과를 보여 준 수, 낮을수록 좋음</text>
+<line x1="60" x2="590" y1="400.0" y2="400.0" stroke="#ddd"/>
+<text x="54.0" y="404.0" font-size="11" text-anchor="end" font-weight="normal" fill="#666">0</text>
+<line x1="60" x2="590" y1="322.9" y2="322.9" stroke="#ddd"/>
+<text x="54.0" y="326.9" font-size="11" text-anchor="end" font-weight="normal" fill="#666">10</text>
+<line x1="60" x2="590" y1="245.7" y2="245.7" stroke="#ddd"/>
+<text x="54.0" y="249.7" font-size="11" text-anchor="end" font-weight="normal" fill="#666">20</text>
+<line x1="60" x2="590" y1="168.6" y2="168.6" stroke="#ddd"/>
+<text x="54.0" y="172.6" font-size="11" text-anchor="end" font-weight="normal" fill="#666">30</text>
+<line x1="60" x2="590" y1="400" y2="400" stroke="#333"/>
+<rect x="101.0" y="353.4" width="32" height="46.6" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="117.0" y="347.4" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">7</text>
+<rect x="137.0" y="366.7" width="32" height="33.3" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="153.0" y="360.7" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">5</text>
+<text x="135.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">처음 보는 사이트</text>
+<text x="135.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">기존 116장, 37곳</text>
+<rect x="231.0" y="168.2" width="32" height="231.8" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="247.0" y="162.2" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">70</text>
+<rect x="267.0" y="247.7" width="32" height="152.3" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="283.0" y="241.7" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">46</text>
+<text x="265.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">처음 보는 사이트</text>
+<text x="265.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">추가 233장, 46곳</text>
+<rect x="361.0" y="267.1" width="32" height="132.9" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="377.0" y="261.1" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">97</text>
+<rect x="397.0" y="346.6" width="32" height="53.4" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="413.0" y="340.6" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">39</text>
+<text x="395.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">처음 보는 사이트</text>
+<text x="395.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">2차 추가 563장, 100곳</text>
+<rect x="491.0" y="363.3" width="32" height="36.7" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="507.0" y="357.3" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">3</text>
+<rect x="527.0" y="363.3" width="32" height="36.7" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="543.0" y="357.3" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">3</text>
+<text x="525.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">실사용 캡처</text>
+<text x="525.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">63장</text>
+<text x="650.0" y="98.0" font-size="14" text-anchor="start" font-weight="bold" fill="#111">맞힌 버킷 비율(%)</text>
+<text x="650.0" y="116.0" font-size="12" text-anchor="start" font-weight="normal" fill="#555">버킷 화면 중 맞는 이름을 보여 준 비율, 높을수록 좋음</text>
+<line x1="680" x2="1210" y1="400.0" y2="400.0" stroke="#ddd"/>
+<text x="674.0" y="404.0" font-size="11" text-anchor="end" font-weight="normal" fill="#666">0</text>
+<line x1="680" x2="1210" y1="322.9" y2="322.9" stroke="#ddd"/>
+<text x="674.0" y="326.9" font-size="11" text-anchor="end" font-weight="normal" fill="#666">20</text>
+<line x1="680" x2="1210" y1="245.7" y2="245.7" stroke="#ddd"/>
+<text x="674.0" y="249.7" font-size="11" text-anchor="end" font-weight="normal" fill="#666">40</text>
+<line x1="680" x2="1210" y1="168.6" y2="168.6" stroke="#ddd"/>
+<text x="674.0" y="172.6" font-size="11" text-anchor="end" font-weight="normal" fill="#666">60</text>
+<line x1="680" x2="1210" y1="400" y2="400" stroke="#333"/>
+<rect x="721.0" y="200.0" width="32" height="200.0" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="737.0" y="194.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">42/81</text>
+<rect x="757.0" y="185.7" width="32" height="214.3" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="773.0" y="179.7" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">45/81</text>
+<text x="755.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">처음 보는 사이트</text>
+<text x="755.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">기존 116장, 37곳</text>
+<rect x="851.0" y="258.9" width="32" height="141.1" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="867.0" y="252.9" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">15/41</text>
+<rect x="887.0" y="240.1" width="32" height="159.9" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="903.0" y="234.1" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">17/41</text>
+<text x="885.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">처음 보는 사이트</text>
+<text x="885.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">추가 233장, 46곳</text>
+<rect x="981.0" y="229.5" width="32" height="170.5" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="997.0" y="223.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">61/138</text>
+<rect x="1017.0" y="218.3" width="32" height="181.7" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="1033.0" y="212.3" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">65/138</text>
+<text x="1015.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">처음 보는 사이트</text>
+<text x="1015.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">2차 추가 563장, 100곳</text>
+<rect x="1111.0" y="207.1" width="32" height="192.9" fill="#333" stroke="#333" stroke-width="1.5"/>
+<text x="1127.0" y="201.1" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">1/2</text>
+<rect x="1147.0" y="207.1" width="32" height="192.9" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="1163.0" y="201.1" font-size="11" text-anchor="middle" font-weight="normal" fill="#111">1/2</text>
+<text x="1145.0" y="420.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#111">실사용 캡처</text>
+<text x="1145.0" y="436.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#555">63장</text>
+<rect x="900" y="72" width="14" height="14" fill="#333"/>
+<text x="920.0" y="84.0" font-size="12" text-anchor="start" font-weight="normal" fill="#111">앱 모델</text>
+<rect x="990" y="72" width="14" height="14" fill="white" stroke="#333" stroke-width="1.5"/>
+<text x="1010.0" y="84.0" font-size="12" text-anchor="start" font-weight="normal" fill="#111">사이트 늘린 모델</text>
+</svg>

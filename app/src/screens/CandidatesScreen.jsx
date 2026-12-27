@@ -7,12 +7,16 @@ import Button from '../components/Button';
 import PhotoBox from '../components/PhotoBox';
 import Screen from '../components/Screen';
 import { friendPhoto, confirm, formatWhen, matchLabel, myPhoto, sharedCandidates } from '../rooms/linkingView';
+import { nextCandidateIndex } from '../rooms/nextCandidate';
 import { useLinking } from '../rooms/useLinking';
 import { color, space } from '../theme';
 
 // 06.5 후보 확인
 // 후보마다 「맞아요」(same_moment), 「아니에요」(different_moment)를 골라요. 모두 「아니에요」면 방이 no_candidates가 되어 07.5로, 하나라도 맞으면 06.7로 가요.
+// 답하면 아직 답하지 않은 다음 후보로 저절로 넘어가요(KAN-144).
 // 후보는 1~MAX_CANDIDATES(24)개까지 와요. 위에 「3 / 24」, 달 칩으로 그 달 첫 후보로 건너뛰고, 「‹ 이전」으로 돌아가 답을 바꿀 수 있어요(KAN-56).
+const ADVANCE_MS = 350;
+
 export default function CandidatesScreen({ navigation, route }) {
   const { roomId } = route.params;
   const { data, setData, myName, friendName, reload, message: loadMessage } = useLinking(roomId, { poll: true });
@@ -89,8 +93,14 @@ export default function CandidatesScreen({ navigation, route }) {
     setMessage('');
     try {
       const result = await confirm(roomId, cur.candidate_id, decision);
-      if (data.server) await reload();
-      else setData(result);
+      const fresh = data.server ? await reload() : result;
+      if (!data.server) setData(result);
+      // 고른 답이 칠해진 걸 잠깐 보여 준 뒤 다음 후보로 넘어가요. 잇따라 눌러도 다음 후보에 답하지 않게 그동안 버튼을 잠가요(KAN-144).
+      const next = nextCandidateIndex(sharedCandidates(fresh ?? data), cur.candidate_id, isDone);
+      if (next !== null) {
+        await new Promise((resolve) => setTimeout(resolve, ADVANCE_MS));
+        setIndex(next);
+      }
     } catch (error) {
       setMessage(error.message || '답을 저장하지 못했어요.');
     } finally {
@@ -183,7 +193,11 @@ export default function CandidatesScreen({ navigation, route }) {
                 </Pressable>
               ) : null}
             </View>
-            <Text style={styles.left}>{left > 0 ? `남은 후보 ${left}개` : '다 답했어요'}</Text>
+            {allAnswered && !last ? (
+              <Pressable accessibilityRole="button" onPress={finish} style={styles.navButton}>
+                <Text style={styles.navText}>확인 마치기</Text>
+              </Pressable>
+            ) : <Text style={styles.left}>{left > 0 ? `남은 후보 ${left}개` : '다 답했어요'}</Text>}
             <View style={[styles.navSide, styles.navRight]}>
               {last || single ? (
                 <Pressable accessibilityRole="button" disabled={!allAnswered} onPress={finish} style={styles.navButton}>

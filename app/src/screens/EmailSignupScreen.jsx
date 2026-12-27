@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { authErrorMessage } from '../auth/authErrors';
 import Button from '../components/Button';
 import { Field, FieldGroup, FormMessage } from '../components/FieldGroup';
+import ResendSignupEmail from '../components/ResendSignupEmail';
 import Screen from '../components/Screen';
 import { PASSWORD_MIN_LENGTH } from '../config';
 import { SvgXml } from 'react-native-svg';
@@ -51,7 +52,12 @@ export default function EmailSignupScreen({ navigation }) {
         title={'메일함을\n확인해 주세요'}
         description={`${sentTo}로 보낸\n인증 링크를 누른 뒤 로그인해 주세요.`}
         art={<SvgXml xml={LIVING_ROOM} width={300} height={169} />}
-        footer={<Button label="로그인하러 가기" onPress={() => navigation.replace('Login')} />}
+        footer={
+          <>
+            <Button label="로그인하러 가기" onPress={() => navigation.replace('Login')} />
+            <ResendSignupEmail email={sentTo} justSent />
+          </>
+        }
       />
     );
   }

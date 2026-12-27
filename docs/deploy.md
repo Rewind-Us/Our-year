@@ -34,7 +34,7 @@ flowchart LR
 | 앱 | 설정 파일 | 이미지 | 기계 | 바깥 주소 | 켜지는 때 | 월 비용(대략) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `our-year-api` | `server/fly.toml` | `server/Dockerfile` | shared-cpu-1x, 512MB | `https://our-year-api.fly.dev` | 앱 요청이 오면 Fly가 켬, 몇 분 조용하면 멈춤 | 켜진 시간만 (항상 켜면 약 $5) |
-| `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x(공유 CPU 2개), 4GB, 3대 | 없음 | API가 작업을 넣을 때 멈춘 기계를 모두 켬, 줄이 5분 비면 각자 끝남 | 켜진 시간만 (공유 CPU라 전용보다 훨씬 쌈) |
+| `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x(공유 CPU 2개), 4GB, 3대 | 없음 | API가 작업을 넣을 때 멈춘 기계를 모두 켬, 곧 잇기 분석이 올 것 같으면 1대만 미리 켬(KAN-142), 줄이 5분 비면 각자 끝남 | 켜진 시간만 (공유 CPU라 전용보다 훨씬 쌈) |
 
 - **베타 예상: 월 약 $1~3.** 예: 방 100개 x (분석 1분 + 기다림 5분) = 약 10시간 x 시간당 약 $0.045 ≈ $0.5, API 몇 시간, 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.3. **Fly에는 무료 사용량이나 월 구독료가 없어요**(2026-12 확인, 새 조직은 쓴 만큼 카드 청구).
 - 계산 근거(2026-10 가격): shared-cpu-1x 512MB 월 $3.69, shared-cpu-2x 4GB 월 약 $25.4(CPU $1.39 + RAM 4GB x $6), 도쿄 약 1.3배 → API 약 $4.8, 워커 약 $33. 멈춘 기계는 디스크(rootfs)값 GB당 월 $0.15만 내요.
@@ -55,6 +55,7 @@ fly secrets list -a our-year-api       # FLY_API_TOKEN이 있어야 워커를 �
 
 - **GPU는 필요 없어요.** 60장x2명 분석이 4코어 CPU 약 33초, 2코어 약 58초, 메모리 최대 약 2.9GB예요(KAN-44 측정). 분석 제한 10분 안이에요.
 - 워커 이미지는 만들 때 모델(약 920MB)을 미리 받아 둬요. 그래서 워커가 다시 켜져도 Hugging Face에서 다시 받지 않고, 이미지가 약 2GB예요.
+- **공유 CPU 2개짜리 기계는 디스크를 1초에 16MiB까지만 읽어요**([Fly 문서](https://docs.fly.io/volumes/overview), 이미지 디스크도 같아요). 잇기 모델 872MiB를 읽는 데만 약 55초라, 이미지를 만들 때 분석에 먼저 필요한 336MiB와 나머지로 나눠 저장해요(`LINKING_MODEL_DIR`, `scripts/pack_linking_model.py`, KAN-142). 워커 로그의 `잇기 모델 v1 준비 끝(N초)`가 분석을 시작할 수 있게 된 시간이에요. 이미지에 큰 파일을 더하거나 워커가 켜질 때 부르는 라이브러리를 늘리면 이 시간이 같이 늘어요.
 - 워커는 공유 CPU(shared-cpu-2x) 3대예요(KAN-118, 2026-12-12 대흠 결정). 공유 CPU는 몇 분 뒤 기본 성능으로 묶여 캡처 한 장에 30~70초가 걸려서, 3대로 나눠 처리해요. 전용 CPU(performance-2x)는 Fly 무료 플랜에서 막혀서(배포 실패) 유료 종량제로 바꾼 뒤에 써요. 기계는 `fly scale count 3 -c fly.worker.toml`로 3대를 둬요. 줄은 `SKIP LOCKED`로 꺼내서 여러 대가 같은 작업을 잡지 않아요.
 
 ### Fly.io로 올리기
@@ -140,7 +141,8 @@ from jobs;
 | 분석 하나가 3분 넘음 | `fly logs -c fly.worker.toml`에서 처리 시간을 보고, 3대로도 모자라면 `fly scale count 5 -c fly.worker.toml` |
 | 몰림이 끝남(줄이 하루 넘게 거의 빔) | `fly scale count 3 -c fly.worker.toml`, 필요할 때만 켜기로 되돌리기 |
 
-- 워커를 여러 대 띄워도 작업 하나는 한 대만 처리해요(KAN-43 `SKIP LOCKED`). 1시간 넘게 시작 못 한 작업은 실패(`analysis_timeout`)로 바뀌니까 **기다림이 30분을 넘기 전에 늘려요.**
+- 워커를 여러 대 띄워도 작업 하나는 한 대만 처리해요(KAN-43 `SKIP LOCKED`). 1시간 넘게 시작 못 한 잇기 작업은 실패(`analysis_timeout`)로 바뀌니까 **기다림이 30분을 넘기 전에 늘려요.** 캡처는 7일까지 기다려요(KAN-141).
+- 워커 로그에 「캡처 분석기를 준비하지 못해」가 보이면 모델이나 OCR 파일 문제예요. 캡처는 줄에 남아 있으니 이미지를 고쳐 다시 배포하면 이어서 분석해요.
 - 워커 1대가 DB 연결을 1~2개 써요. Supabase 무료 플랜 연결 수 안에서 5대 정도까지는 괜찮아요.
 
 ## 배포 검증 기록 (KAN-47 완료 기준)
@@ -165,6 +167,7 @@ from jobs;
 | `SUPABASE_URL` | 필수 | Supabase > Project Settings > API | 로그인 토큰 확인, Storage |
 | `SUPABASE_SERVICE_ROLE_KEY` | 필수 | Supabase > API Keys > secret | 사진 저장, **계정 삭제** |
 | `APP_ENV` | 권장 | `production` | |
+| `SENTRY_DSN` | 선택(KAN-86) | Sentry > 프로젝트 > DSN | 서버 오류 자동 알림. API와 워커 둘 다에. 비어 있으면 꺼짐. [켜는 순서](error-monitoring.md) |
 | `PUSH_PROVIDER` | 선택 | 기본 `expo` | `off`면 알림을 보내지 않음 |
 | `EXPO_ACCESS_TOKEN` | 선택 | expo.dev > Access tokens | Enhanced push security를 켰을 때만 |
 | `APPLE_CLIENT_ID` | Apple 로그인 시 | `com.rewindus.ouryear` | Apple 연결 끊기 |
@@ -178,13 +181,18 @@ from jobs;
 
 워커(`fly.worker.toml`)에는 `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`(사진 받기)를 API와 같은 값으로 넣어요. 분석 끝남 푸시도 워커가 보내요. `FLY_API_TOKEN`은 API에만 넣어요.
 
+### 분석에 실패한 캡처 다시 분석하기 (KAN-141)
+
+1. 미리 보기: `fly ssh console -a our-year-api -C "python -m scripts.retry_failed_shots"`. 실패한 날, 오류 코드, 이미지가 남았는지별로 수만 보여 주고 아무것도 바꾸지 않아요.
+2. 수를 확인한 뒤 `--apply`를 붙이면 이미지가 남은 것을 다시 줄에 세우고 워커를 켜요. 글자만 올린 캡처는 앱의 「분석하지 못한 캡처 다시 분석」으로 해요.
+
 ### 사진 저장을 Cloudflare R2로 옮기기 (KAN-135)
 
 Supabase 무료 플랜은 저장 공간 1GB, 전송량 5GB라 금방 차요. R2는 10GB까지, 전송량은 늘 무료예요(12/22 대흠 결정, 0원 운영).
 
 1. Cloudflare 가입 → R2 시작(카드 등록, 10GB까지 0원) → 버킷 `our-year-photos`(위치 아시아 태평양), 공개하지 않음.
 2. R2 > API 토큰 관리 > 토큰 만들기: 「객체 읽기 및 쓰기」, 버킷 `our-year-photos`만. 키는 맥미니 `~/our-year-deploy-secrets/r2.env`에만 둬요.
-3. API와 워커 **둘 다**에 같은 네 값을 넣어요: `fly secrets set -c fly.toml R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=our-year-photos`, 같은 명령을 `-c fly.worker.toml`로 한 번 더.
+3. **KAN-146이 들어간 워커를 먼저 배포해요.** 그 전 워커는 잇기 사진을 Supabase에서만 찾아서, R2를 켜면 새 사진의 분석이 실패해요. 그다음 API와 워커 **둘 다**에 같은 네 값을 넣어요: `fly secrets set -c fly.toml R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=our-year-photos`, 같은 명령을 `-c fly.worker.toml`로 한 번 더.
 4. 그 뒤 새 사진과 캡처는 R2에 올라가고, R2에 없는 옛 파일은 Supabase에서 읽어요. 지울 때는 둘 다에서 지워요.
 5. 옛 파일 옮기기: `fly ssh console -a our-year-api -C "python -m scripts.copy_storage_to_r2"`(복사만, 여러 번 돌려도 됨). 결과에 실패가 0이면 `--delete`를 붙여 한 번 더 돌려 Supabase에서 지워요.
 6. 되돌리려면 네 값을 `fly secrets unset`해요. 단, 그동안 R2에만 올라간 파일은 Supabase로 다시 옮겨야 보여요.
@@ -229,6 +237,7 @@ Supabase > SQL Editor에서 `server/migrations/0007_push_tokens_room_closures.sq
 1.1부터 `expo-updates`가 들어가서, JS와 화면만 바뀐 수정은 새 심사 없이 EAS Update로 보낼 수 있어요. 네이티브 설정(권한 문구, 새 모듈, 아이콘)이 바뀌면 여전히 새 빌드와 심사가 필요해요.
 
 - `runtimeVersion`은 앱 버전을 따라요(`policy: appVersion`). 1.1.0으로 만든 빌드는 1.1.0으로 올린 업데이트만 받아요. 1.0 빌드는 원격 업데이트를 받지 못해요.
+- develop은 2026-12-23부터 1.2.0, 12/26부터 1.2.1, 12/27부터 1.2.2예요(스토어 1.2.1은 잇기 자동 고르기 #161을 뺀 브랜치 feature/KAN-144-release-1-2-1-images로 만들었어요. runtimeVersion이 버전을 따라가서 다른 버전 앱에는 업데이트가 가지 않아요)(글자 읽기 `shot-ocr`와 별점 요청 `expo-store-review` 네이티브 모듈이 들어 있어요). **develop에서 1.1.0으로 원격 업데이트를 보내지 않아요.** `expo-store-review`가 없는 1.1.0 앱이 멈출 수 있어요. 1.1.0을 꼭 고쳐야 하면 마지막으로 보낸 커밋 76e1ce3에서 브랜치를 만들어 보내요.
 - 빌드 프로필마다 같은 이름의 채널을 써요: development, preview, production.
 - 올리는 법(`app` 폴더에서): `eas update --channel production --message "고친 내용"`. 먼저 preview 채널로 TestFlight 빌드에서 확인하고 production에 올려요.
 - 앱은 켤 때 업데이트를 확인하고, 받은 업데이트는 다음에 켤 때 적용돼요.

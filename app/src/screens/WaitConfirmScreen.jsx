@@ -10,6 +10,7 @@ import { friendPhoto, formatWhen, myPhoto, partnerConfirmDone, recapItems, share
 import { nudgeFriend } from '../rooms/nudgeFriend';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
+import { CARD_WIDTH } from '../photos/sizedSource';
 
 // 06.7 친구 확인 대기
 // 내가 「맞아요」한 순간마다 친구 응답을 보여 줘요. 친구 응답은 예시로 3초마다 하나씩 들어와요.
@@ -52,8 +53,8 @@ export default function WaitConfirmScreen({ navigation, route }) {
             <View key={c.candidate_id} style={styles.row}>
               {i < rows.length - 1 ? <SketchLine /> : null}
               <View style={styles.thumbs}>
-                <PhotoBox uri={myPhoto(c).preview_url} radius={0} style={[styles.thumb, styles.thumbLeft]} />
-                <PhotoBox uri={friendPhoto(c)?.preview_url} radius={0} style={[styles.thumb, styles.thumbRight]} />
+                <PhotoBox uri={myPhoto(c).preview_url} width={CARD_WIDTH} radius={0} style={[styles.thumb, styles.thumbLeft]} />
+                <PhotoBox uri={friendPhoto(c)?.preview_url} width={CARD_WIDTH} radius={0} style={[styles.thumb, styles.thumbRight]} />
               </View>
               <View style={styles.info}>
                 <Text style={styles.when}>{formatWhen(myPhoto(c).captured_at)}</Text>

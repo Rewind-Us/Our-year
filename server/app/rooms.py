@@ -34,7 +34,7 @@ from app.db import get_session
 from app.me import onboarding_state
 from app.push import friend_joined, notify_after_commit
 from app.models import INVITE_CODE_LENGTH, Job, Profile, Room, RoomClosure, RoomMember, Submission
-from app.worker_wake import wake_worker
+from app.worker_wake import prewarm_worker, wake_worker
 
 # 헷갈리는 글자(0과 O, 1과 I와 L)를 뺀 31글자. 8자리면 경우의 수가 약 8,500억 개라 맞혀서 들어오기 어려워요.
 INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -384,7 +384,21 @@ def read_room(
     expire_if_stale(session, room, settings)
     if waiting_too_long(session, room, settings):
         background_tasks.add_task(wake_worker)
-    return _build_room(session, room, user.id)
+    response = _build_room(session, room, user.id)
+    if settings.analysis_runner == "worker" and _only_my_photos_left(response):
+        # 이제 사진을 고를 테니 워커를 미리 켜요. 앱은 「제출하기」를 눌러야 사진을 올려서, 그때 켜면 모델을 기다리게 돼요(KAN-142).
+        background_tasks.add_task(prewarm_worker)
+    return response
+
+
+def _only_my_photos_left(room: RoomResponse) -> bool:
+    """친구는 모두 제출했고 나만 남은 방인지. 내가 제출하면 바로 분석이 시작돼요."""
+    return (
+        room.status == "awaiting_submission"
+        and not room.partner_left
+        and len(room.members) == room.capacity
+        and all((member.submission_status == "pending") == member.is_me for member in room.members)
+    )
 
 
 # 작업이 이만큼(초) 넘게 줄에서 기다리면 워커가 꺼져 있다고 보고 다시 켜요(KAN-47).

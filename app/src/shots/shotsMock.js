@@ -148,7 +148,7 @@ export const fill = (text, me) => (text || '').replace('{me}', josa(me || '나',
 
 export const friendByName = (name) => FRIENDS.find((f) => f.name === name) || FRIENDS[0];
 
-const empty = () => ({ edits: {}, decisions: {}, added: [], done: [], sent: {}, ours: {} });
+const empty = () => ({ edits: {}, decisions: {}, added: [], done: [], removed: [], deletedShots: [], sent: {}, ours: {} });
 
 export async function getBucket() {
   try {
@@ -175,7 +175,7 @@ async function update(fn) {
 // 내 버킷리스트 = 첫 예시 + 캡처에서 고른 것
 export function bucketItems(state) {
   const extra = state.added.filter((a) => !FIRST_BUCKET.some((b) => b.title === a.title));
-  return [...FIRST_BUCKET, ...extra].map((b) => ({ ...b, done: state.done.includes(b.id) }));
+  return [...FIRST_BUCKET, ...extra].filter((b) => !state.removed.includes(b.id)).map((b) => ({ ...b, done: state.done.includes(b.id) }));
 }
 
 
@@ -184,16 +184,20 @@ export const decide = (shot, decision) =>
   update((st) => {
     const decisions = { ...st.decisions, [shot.shot_id]: decision };
     const added = st.added.filter((a) => a.id !== `s-${shot.shot_id}`);
+    const removed = st.removed.filter((id) => id !== `s-${shot.shot_id}`); // 뺐던 것도 다시 고르면 담겨요.
     if (decision === 'next_year') {
       const month = savedMonth(shot);
       const when = shot.saved_count > 1 ? `${month}월에 ${shot.saved_count}번 저장` : `${month}월에 저장`;
       added.push({ id: `s-${shot.shot_id}`, title: shot.display_title ?? '제목 없는 캡처', meta: `${categoryOf(shot.category_id).label}, ${when}` });
     }
-    return { ...st, decisions, added };
+    return { ...st, decisions, added, removed };
   });
 
 export const toggleDone = (id) =>
   update((st) => ({ ...st, done: st.done.includes(id) ? st.done.filter((x) => x !== id) : [...st.done, id] }));
+
+export const removeBucketItem = (id) =>
+  update((st) => ({ ...st, removed: [...new Set([...st.removed, id])] }));
 
 // 12.5 친구에게 제안하기. 보낸 것은 친구 답을 기다리는 상태가 돼요.
 export const sendToFriend = (name, titles) =>
@@ -238,8 +242,11 @@ function withMockEdits(base, state) {
 
 export async function getMockShots() {
   const state = await getBucket();
-  return SHOTS.map((shot) => withMockEdits(shot, state)).filter((shot) => !shot.hidden);
+  return SHOTS.map((shot) => withMockEdits(shot, state)).filter((shot) => !shot.hidden && !state.deletedShots.includes(shot.shot_id));
 }
+
+export const deleteMockShot = (shotId) =>
+  update((st) => ({ ...st, deletedShots: [...new Set([...st.deletedShots, shotId])] }));
 
 export async function getMockShot(shotId) {
   const base = SHOTS.find((shot) => shot.shot_id === shotId);

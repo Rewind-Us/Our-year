@@ -5,6 +5,7 @@ import Button from './Button';
 import PhotoBox from './PhotoBox';
 import SketchBorder from './SketchBorder';
 import Screen from './Screen';
+import { CARD_WIDTH } from '../photos/sizedSource';
 
 export default function YearbookSuggestions({ proposals, pages, friendName, busy, onClose, onApply }) {
   const [chosen, setChosen] = useState(() => new Set());
@@ -37,13 +38,13 @@ export default function YearbookSuggestions({ proposals, pages, friendName, busy
             <View style={styles.row}>
               <View style={styles.column}>
                 <Text style={styles.note}>현재</Text>
-                <PhotoBox uri={pages[pair.month]?.uri} label="빈 달" radius={8} style={styles.tall} />
+                <PhotoBox uri={pages[pair.month]?.uri} label="빈 달" width={CARD_WIDTH} radius={8} style={styles.tall} />
               </View>
               <View style={styles.column}>
                 <Text style={styles.note}>잇기로 바꾼 뒤</Text>
                 <View style={styles.row}>
-                  <PhotoBox uri={pair.own} radius={8} style={styles.tall} />
-                  {pair.friend ? <PhotoBox uri={pair.friend} radius={8} style={styles.tall} /> : null}
+                  <PhotoBox uri={pair.own} width={CARD_WIDTH} radius={8} style={styles.tall} />
+                  {pair.friend ? <PhotoBox uri={pair.friend} width={CARD_WIDTH} radius={8} style={styles.tall} /> : null}
                 </View>
               </View>
             </View>

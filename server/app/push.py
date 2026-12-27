@@ -14,6 +14,9 @@
     friend_reviewed    친구가 공개 여부와 같은 순간 확인을 마쳤어요 → 방의 다른 사람
     recap_ready        회고 카드가 준비됐어요              → 방의 다른 사람(마지막으로 답한 사람은 화면을 보고 있어요)
 
+    photo_times_waiting  친구가 사진을 같이 고르려고 기다려요 → 방의 다른 사람(app/photo_times.py, KAN-143)
+    photo_times_ready    두 사람 시각을 맞춰 봤어요          → 먼저 와서 기다리던 사람
+
     friend_left        친구가 앨범을 나갔어요(계정 삭제 포함) → 남은 사람(12/10 대흠 결정. 12/5에는 안 보내기로 했었어요)
     share_requested    친구가 회고 공유 링크를 만들었어요(동의 필요) → 방의 다른 사람(app/share.py)
     share_ready        모두 동의해서 공유 링크가 열렸어요      → 방의 다른 사람
@@ -52,7 +55,8 @@ EXPO_BATCH_SIZE = 100  # Expo는 요청 한 번에 메시지 100개까지 받아
 _PENDING_KEY = "kan48_pending_push"
 
 PushType = Literal[
-    "friend_submitted", "analysis_finished", "friend_reviewed", "recap_ready", "friend_left", "share_requested", "share_ready"
+    "friend_submitted", "analysis_finished", "friend_reviewed", "recap_ready", "friend_left", "share_requested", "share_ready",
+    "photo_times_waiting", "photo_times_ready",
 ]
 
 
@@ -243,6 +247,18 @@ def friend_joined(room_id: str, nickname: str | None) -> PushMessage:
     """친구가 초대 코드로 방에 들어왔어요(KAN-129). 방 대기 화면을 나가 있어도 알 수 있게 해요."""
     who = f"{nickname}님이" if nickname else "친구가"
     return PushMessage("friend_joined", f"{who} 들어왔어요", "이제 같이 보낸 날 사진을 골라 보세요.", room_id)
+
+
+def photo_times_waiting(room_id: str, nickname: str | None) -> PushMessage:
+    """친구가 먼저 사진 고르기를 열고 기다려요(KAN-143)."""
+    who = f"{nickname}님이" if nickname else "친구가"
+    return PushMessage(
+        "photo_times_waiting", f"{who} 사진을 같이 고르려고 기다려요", "앨범에서 「사진 고르기」를 열어 주세요.", room_id
+    )
+
+
+def photo_times_ready(room_id: str) -> PushMessage:
+    return PushMessage("photo_times_ready", "친구와 찍은 시각을 맞춰 봤어요", "이제 사진을 확인하고 제출해 주세요.", room_id)
 
 
 def friend_left(room_id: str, nickname: str | None) -> PushMessage:

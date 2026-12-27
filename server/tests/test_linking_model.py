@@ -102,10 +102,9 @@ def test_features_runs_backbone_once():
         def __init__(self):
             super().__init__()
             self.backbone = Backbone()
-
-        def aggregator(self, inputs):
-            pf, cls = inputs
-            return cls[:, :16] * 3
+            self.aggregator = torch.nn.Module()
+            self.aggregator.agg = lambda inputs: inputs[1][:, :16]
+            self.aggregator.linear = lambda x: x * 3
 
     patches, glob = model.features(Net(), torch.zeros(5, 3, 322, 322), batch=2)
 
@@ -158,15 +157,14 @@ class ColorNet(torch.nn.Module):
     def __init__(self):
         super().__init__()
         self.w = torch.nn.Parameter(torch.ones(1))
+        self.aggregator = torch.nn.Module()
+        self.aggregator.agg = lambda inputs: inputs[1][:, :3]
+        self.aggregator.linear = torch.nn.Identity()
 
     def backbone(self, X):
         pooled = torch.nn.functional.avg_pool2d(X, PATCH)  # (N, 3, 23, 23)
         pf = torch.cat([pooled, torch.zeros(len(X), 765, G, G)], dim=1)
         return pf, pf.mean((2, 3))
-
-    def aggregator(self, inputs):
-        pf, cls = inputs
-        return cls[:, :3]
 
 
 def test_person_patches_are_left_out_of_score():

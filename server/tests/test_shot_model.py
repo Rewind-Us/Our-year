@@ -17,7 +17,7 @@ from app.config import Settings
 from app.models import ShotActionType
 from app.shot_categories import CATALOG
 from app.shot_model import files
-from app.shot_model.lines import line_features, merge_lines, tag_lines
+from app.shot_model.lines import line_features, merge_lines, tag_lines, vision_lines
 from app.shot_model.result import (
     ACTIONS,
     CATEGORY_IDS,
@@ -71,6 +71,36 @@ def test_tag_lines_drops_noise_and_buttons_but_uses_buy_button():
     assert tag_lines([line(text, 0.3) for text in noise]) == []
     assert tag_lines([line("blurry", 0.3, c=0.6)]) == []
     assert len(tag_lines([line("clear", 0.3, c=0.9)])) == 1
+
+
+# --- 아이폰이 읽은 줄(KAN-128) ---
+
+
+def read(*lines, w=1179, h=2556):
+    return [z["t"] for z in vision_lines({"w": w, "h": h, "lines": list(lines)})]
+
+
+def test_vision_lines_drop_bars_only_on_phone_screens():
+    lines = [line("상태바 글자", 0.02), line("별빛 빵집", 0.5), line("탭바 글자", 0.94)]
+    assert read(*lines) == ["별빛 빵집"]
+    assert read(*lines, w=1000, h=1000) == ["상태바 글자", "별빛 빵집", "탭바 글자"]
+
+
+def test_vision_lines_measure_small_text_against_all_lines():
+    # 높이 중앙값은 버릴 상태바 줄까지 넣어 재요(학습 vision_v2.py와 같아요). 상태바를 빼고 재면 작은 줄이 버려져요.
+    bars = [line(f"상태바 {i}번", 0.01, h=0.01) for i in range(3)]
+    assert read(*bars, line("별빛 빵집", 0.3, h=0.02), line("작은 안내", 0.5, h=0.01)) == ["별빛 빵집", "작은 안내"]
+    assert read(line("별빛 빵집", 0.3), line("소금빵 맛집", 0.4), line("깨알 글씨", 0.5, h=0.011)) == [
+        "별빛 빵집",
+        "소금빵 맛집",
+    ]
+
+
+def test_vision_lines_sort_skip_blank_and_use_confidence():
+    assert read(line("둘째 줄", 0.4), line("  ", 0.1), line("첫째 줄", 0.3)) == ["첫째 줄", "둘째 줄"]
+    # Vision 신뢰도는 0.3, 0.5, 1.0으로 와요. 1.0이 아닌 영문 줄은 학습 때도 버렸어요.
+    assert read(line("Starlight", 0.3, c=0.5), line("Bakery", 0.4, c=1.0)) == ["Bakery"]
+    assert read() == []
 
 
 # --- 문단 합치기 ---
@@ -204,6 +234,7 @@ def test_check_files_rejects_missing_and_changed(tmp_path):
 
 def test_empty_model_dir_is_none():
     assert Settings(_env_file=None, shot_model_dir="").shot_model_dir is None
+    assert Settings(_env_file=None, linking_model_dir="").linking_model_dir is None
     assert Settings(_env_file=None, shot_model_dir="/models").shot_model_dir == Path("/models")
 
 
@@ -223,18 +254,38 @@ def test_model_analyzer_returns_server_result(monkeypatch):
     assert seen == [(Path("/models"), "final-ens-v1", b"image")]
 
 
+def test_model_analyzer_sends_phone_text_to_vision_path(monkeypatch):
+    found = Prediction("별빛가상빵집", (), None, "EAT", "food", 0.1)
+    seen = []
+    pipeline = SimpleNamespace(predict_vision=lambda ocr: seen.append(ocr) or found)
+    analyzer = use_pipeline(monkeypatch, lambda model_dir, version: pipeline)
+    ocr = {"w": 1, "h": 2, "lines": [line("별빛가상빵집", 0.3)]}
+    assert analyzer(shot_analysis.ShotInput(None, None, CAPTURE.saved_at, ocr)).target == "별빛가상빵집"
+    assert seen == [ocr]
+
+
 def test_model_analyzer_reports_not_configured(monkeypatch):
     def missing(_model_dir, _version):
         raise files.ShotModelNotConfigured("캡처 모델 파일이 없어요: s0/full.pt")
 
-    with pytest.raises(shot_analysis.ShotAnalysisError) as error:
+    # 캡처 탓이 아니라서 ShotAnalysisError가 아니에요. 워커는 작업을 줄에 남겨 둬요(KAN-141).
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
         use_pipeline(monkeypatch, missing)(CAPTURE)
-    assert error.value.code == "shot_model_not_configured"
 
     monkeypatch.setitem(sys.modules, "app.shot_model.pipeline", None)  # 모델 패키지가 설치되지 않은 서버
-    with pytest.raises(shot_analysis.ShotAnalysisError) as error:
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
         shot_analysis.model_analyzer(CAPTURE, Path("/models"))
-    assert error.value.code == "shot_model_not_configured"
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
+        shot_analysis.model_analyzer(CAPTURE, None)
+
+
+def test_model_analyzer_reports_any_load_error_as_unavailable(monkeypatch):
+    # 12/12에는 OCR 모델 파일이 빠지고 폴더에 쓸 수 없어서, 모델을 불러오다 PermissionError가 났어요.
+    def broken(_model_dir, _version):
+        raise PermissionError("rapidocr/models")
+
+    with pytest.raises(shot_analysis.ShotAnalyzerUnavailable):
+        use_pipeline(monkeypatch, broken)(CAPTURE)
 
 
 # --- n2-v1(KAN-124): 버전 선택, 숨김 기준, 한 줄 구간 고르기 ---
@@ -342,6 +393,7 @@ def tiny_gp_model(gp):
                            num_attention_heads=2, intermediate_size=32, max_position_embeddings=520)
     torch.manual_seed(0)
     model = gp.GPModel.__new__(gp.GPModel)
+    model.version = files.VERSION_GP2
     model._tokenizer = FakeTokenizer()
     model._models = [gp.GPTagger(config).eval(), gp.GPTagger(config).eval()]
     return model
@@ -367,3 +419,33 @@ def test_gp_predict_hides_without_candidates_and_handles_empty_and_long_input(mo
     found = model.predict([{"t": "별빛가상빵집", "tags": ["위"]}])
     assert found.target is None and found.title_candidates == ()
     assert found.category_id in CATEGORY_IDS.values() and found.action_type in ACTIONS
+
+
+# --- d5-v1: gp2-v1과 같은 구조, 학습 데이터와 기준값만 달라요 ---
+
+
+def test_d5_settings_hide_threshold_and_hide_without_title():
+    settings = Settings(_env_file=None, shot_model_version="d5-v1")
+    assert settings.hide_threshold() == 0.51 and settings.hide_without_title()
+    assert Settings(_env_file=None, shot_model_version="gp2-v1").hide_threshold() == 0.77  # 되돌리면 기준도 따라가요.
+
+
+def test_d5_manifest_has_five_seeds_under_its_folder_and_uses_gp_head():
+    revision, model_files, seeds = files.MANIFESTS[files.VERSION_D5]
+    assert seeds == tuple(f"d5-v1/s{i}" for i in range(5))
+    assert set(model_files) == {f"{seed}/{name}" for seed in seeds for name in ("full.pt", "full_config.json")}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in model_files.values())
+    assert re.fullmatch(r"[0-9a-f]{40}", revision)
+    assert files.GP_VERSIONS == (files.VERSION_GP2, files.VERSION_D5)
+    assert not set(model_files) & set(files.MANIFESTS[files.VERSION_GP2][1])  # gp2-v1 파일과 겹치지 않아요.
+
+
+def test_d5_uses_its_own_span_score_threshold():
+    gp = pytest.importorskip("app.shot_model.gp")
+    model = tiny_gp_model(gp)
+    assert model.min_score() == gp.GP_MIN_SCORE == -9.82
+    model.version = files.VERSION_D5
+    assert model.min_score() == gp.D5_MIN_SCORE == -5.66
+    texts, ij = ["별빛빵집", "소금빵"], ([1, 3], [2, 4])
+    assert gp.choose(texts, ij, [-6.0, -7.0], [0, 0], 3) == [0, 1]  # gp2-v1 기준(-9.82)이면 둘 다
+    assert gp.choose(texts, ij, [-6.0, -7.0], [0, 0], 3, gp.D5_MIN_SCORE) == []  # d5-v1 기준(-5.66)이면 없음

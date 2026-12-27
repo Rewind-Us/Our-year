@@ -43,6 +43,7 @@ def _cached_sessionmaker() -> sessionmaker[Session]:
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout,
+        hide_parameters=True,  # DB 오류 로그에 저장하던 값(캡처 글자, 닉네임 등)이 찍히지 않게 해요(KAN-128).
     )
     return sessionmaker(bind=engine, expire_on_commit=False)
 

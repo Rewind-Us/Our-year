@@ -7,7 +7,23 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const SESSION_KEY = 'ouryear.demoSession';
 const FRIEND = { user_id: 'demo-friend', nickname: '지수' };
-const db = { users: {}, consented: new Set(), nick: {}, rooms: {} };
+const db = { users: {}, consented: new Set(), nick: {}, rooms: {}, photoTimes: {} };
+
+// 찍은 시각 맞추기 예시(KAN-143). 친구는 8초 뒤에 오고, 나와 닷새에 하루꼴로 같이 찍은 것으로 봐요.
+const DEMO_FRIEND_MS = 8000;
+const DAY_MINUTES = 24 * 60;
+
+function demoPhotoTimes(sent) {
+  if (!sent) return { status: 'not_sent', minutes: [] };
+  if (Date.now() - sent.at < DEMO_FRIEND_MS) return { status: 'waiting', minutes: [] };
+  const days = new Map();
+  for (const minute of sent.minutes) {
+    const day = Math.floor(minute / DAY_MINUTES);
+    if (day % 5 === 0) days.set(day, [...(days.get(day) || []), minute]);
+  }
+  const turns = [...days.values()].flatMap((list) => list.map((minute, turn) => ({ minute, turn })));
+  return { status: 'ready', minutes: turns.sort((a, b) => a.turn - b.turn).slice(0, 120).map(({ minute }) => minute) };
+}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -188,6 +204,14 @@ export async function demoServer(method, path, body, token) {
     if (!room) return fail(404, 'room_not_found', '방을 찾을 수 없어요.');
     if (!room.members.includes(email)) return fail(403, 'not_room_member', '이 방의 참여자가 아니에요.');
     return { status: 200, data: roomOut(room, email) };
+  }
+  const times = path.match(/^\/rooms\/([^/]+)\/photo-times$/);
+  if (times) {
+    if (method === 'PUT') {
+      const sent = db.photoTimes[times[1]];
+      db.photoTimes[times[1]] = { minutes: body.minutes, at: sent?.at ?? Date.now() };
+    }
+    return { status: 200, data: demoPhotoTimes(db.photoTimes[times[1]]) };
   }
   return fail(404, 'not_found', '예시 모드에 없는 API예요.');
 }

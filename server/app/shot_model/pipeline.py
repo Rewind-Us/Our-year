@@ -4,8 +4,8 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
-from app.shot_model.files import VERSION_GP2, VERSION_N2, VERSION_V1, check_files
-from app.shot_model.lines import merge_lines, tag_lines
+from app.shot_model.files import GP_VERSIONS, VERSION_N2, VERSION_V1, check_files
+from app.shot_model.lines import merge_lines, tag_lines, vision_lines
 from app.shot_model.ocr import LineReader, prepare_image
 from app.shot_model.result import Prediction, combine
 
@@ -16,10 +16,10 @@ class ShotPipeline:
     def __init__(self, model_dir: Path, version: str = VERSION_V1):
         check_files(model_dir, version)
         self.version = version
-        if version == VERSION_GP2:
+        if version in GP_VERSIONS:
             from app.shot_model.gp import GPModel
 
-            self._model = GPModel(model_dir)
+            self._model = GPModel(model_dir, version)
         elif version == VERSION_N2:
             from app.shot_model.flat import FlatModel
 
@@ -34,9 +34,13 @@ class ShotPipeline:
         return merge_lines(tag_lines(self._reader.read(prepare_image(image))))
 
     def predict_lines(self, lines: list[dict]) -> Prediction:
-        if self.version in (VERSION_N2, VERSION_GP2):
+        if self.version == VERSION_N2 or self.version in GP_VERSIONS:
             return self._model.predict(lines)  # 다섯 모델 평균까지 FlatModel, GPModel이 해요.
         return combine(self._model.predict(lines))
+
+    def predict_vision(self, ocr: dict) -> Prediction:
+        """아이폰이 읽은 글자로 분석해요(KAN-128). 서버 OCR은 거치지 않아요."""
+        return self.predict_lines(merge_lines(vision_lines(ocr)))
 
     def __call__(self, image: bytes) -> Prediction:
         return self.predict_lines(self.read_lines(image))

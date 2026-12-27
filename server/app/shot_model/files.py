@@ -6,6 +6,7 @@
     ├── s0/full.pt, s0/full_config.json          final-ens-v1 학습 시드 0 (s1, s2도 같아요)
     ├── n2-v1/s0/full.pt, s0/full_config.json    n2-v1 학습 시드 0 (s1~s4도 같아요)
     ├── gp2-v1/s0/full.pt, s0/full_config.json   gp2-v1 학습 시드 0 (s1~s4도 같아요, KAN-130)
+    ├── d5-v1/s0/full.pt, s0/full_config.json    d5-v1 학습 시드 0 (s1~s4도 같아요, gp2-v1과 같은 구조)
     └── tokenizer/config.json, tokenizer_config.json, vocab.txt
 """
 
@@ -22,7 +23,10 @@ BASE_REVISION = "7488f8db0f208beff4a1f3f9bb3ed04650a89ed7"
 VERSION_V1 = "final-ens-v1"
 VERSION_N2 = "n2-v1"
 VERSION_GP2 = "gp2-v1"
-VERSIONS = (VERSION_V1, VERSION_N2, VERSION_GP2)
+VERSION_D5 = "d5-v1"
+VERSIONS = (VERSION_V1, VERSION_N2, VERSION_GP2, VERSION_D5)
+# 구간 통째로 점수 매기는 머리(gp.py)를 쓰는 버전
+GP_VERSIONS = (VERSION_GP2, VERSION_D5)
 
 SEEDS = ("s0", "s1", "s2")
 TOKENIZER_DIR = "tokenizer"
@@ -67,11 +71,28 @@ GP2_FILES = {
     "gp2-v1/s4/full.pt": "5dd9ff324994bf4a3e30a9d60cce0a75c5ab402acf9da1588c05b371b2051e99",
     "gp2-v1/s4/full_config.json": "a56bfe406d2ae455bb5df5e077a823149a5d5158f304e2494adc02a9785b1c22",
 }
+# d5-v1: gp2-v1과 같은 구조와 학습 방식, 학습 데이터에 새 사이트 113곳 웹 화면 680장을 더했어요. 저장소의 d5-v1/ 폴더에 있어요.
+D5_DIR = "d5-v1"
+D5_REVISION = "cc58c13d2472dea8c87fb70f53101f5dfefdbe3a"
+D5_SEEDS = tuple(f"{D5_DIR}/s{i}" for i in range(5))
+D5_FILES = {
+    "d5-v1/s0/full.pt": "f18e3872276fcd4a34bd285e4372ed2e25e3187bb81d9c9b9da45f4518685f16",
+    "d5-v1/s0/full_config.json": "8c0b1d6f898697a90b171aed17195817d722ad01862fd60e3c28583175fd2485",
+    "d5-v1/s1/full.pt": "d65452bc4e63b084537b83cd84b9ee47b2ce436c2ba8dbaa92241736ca50f27e",
+    "d5-v1/s1/full_config.json": "000759664dd05808f0d93a3876b68407015ab5c6f2c197dc0728be9843fb8fe4",
+    "d5-v1/s2/full.pt": "2990f049409e466f1c16f3a5ecc232b860afcd7b10e09492a10796832a1a65e1",
+    "d5-v1/s2/full_config.json": "76925a494c34ea918314f7541e0c6e32723764d51e27a282b7c351829e85fa88",
+    "d5-v1/s3/full.pt": "f304c78636e7f1d7d3f83a1e1b91d112716e3009e4ddf0d5ba361e95847d2946",
+    "d5-v1/s3/full_config.json": "8bc22ddd22c7165eb7664965a49c6ea163cb0d5d502ff2164af6b1bb2b4ed4ef",
+    "d5-v1/s4/full.pt": "bc83b72021ef359a95d3de5a5b51be990e6679343e0721124338519de5d560b3",
+    "d5-v1/s4/full_config.json": "afd6808155f79fa041522c79f9b3c884c7fb6c995dd93fdb7c8ac7c60720fb89",
+}
 # 버전마다 (저장소 커밋, 받을 파일, 시드 폴더)
 MANIFESTS = {
     VERSION_V1: (MODEL_REVISION, MODEL_FILES, SEEDS),
     VERSION_N2: (N2_REVISION, N2_FILES, N2_SEEDS),
     VERSION_GP2: (GP2_REVISION, GP2_FILES, GP2_SEEDS),
+    VERSION_D5: (D5_REVISION, D5_FILES, D5_SEEDS),
 }
 TOKENIZER_FILES = {
     "config.json": "f243c4994815a04b20a084cd2ec24cc78326842d56a4923a8c6751ca0ea40c25",

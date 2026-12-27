@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
   option56: { minHeight: 56 },
   loginRow: { ...font.small, color: color.muted, textAlign: 'center', marginBottom: 8 },
   loginLink: { color: color.text, fontWeight: '700' },
-  option: { fontSize: 15, color: color.muted },
+  option: { fontSize: font.button.fontSize, color: color.muted },
   optionStrong: { color: color.text, fontWeight: '700' },
   terms: { fontSize: 11, lineHeight: 18, color: color.muted, textAlign: 'center', marginTop: 8 },
 });

@@ -2,6 +2,7 @@
 // 서버 알림의 data는 { type, room_id }뿐이라, 분석 결과는 방 상태를 한 번 물어보고 정해요.
 //   friend_joined      → 03 방 대기 (친구가 초대 코드로 들어왔어요, KAN-129)
 //   friend_submitted   → 05 분석 상태
+//   photo_times_waiting, photo_times_ready → 05를 거쳐 04 사진 고르기 (이미 냈으면 05에 남아요, KAN-143)
 //   analysis_finished  → 06 공개 승인, 이미 공개 승인을 마쳤으면 06.5 후보 확인 (후보 없음이나 실패면 07.5)
 //   friend_reviewed    → 위와 같아요 (친구만 확인을 마쳤을 때 와요. 같은 순간이 0개면 07.5)
 //   recap_ready        → 07 회고 카드
@@ -34,6 +35,7 @@ export async function routeForPush(data, loadRoom, loadCandidates = async () => 
   if (data.type === 'recap_ready') return { name: 'Recap', params: { roomId } };
   if (data.type === 'friend_joined') return { name: 'Room', params: { roomId } };
   if (data.type === 'friend_submitted') return { name: 'Status', params: { roomId } };
+  if (data.type === 'photo_times_waiting' || data.type === 'photo_times_ready') return { name: 'Status', params: { roomId } };
   if (data.type === 'friend_left') return { name: 'AlbumDetail', params: { roomId } };
   // 친구가 공유 링크를 만들면 공유 시트에서 동의해요(KAN-89). 링크가 열려도 공유 시트로 가서 바로 복사할 수 있어요(KAN-76).
   if (data.type === 'share_requested') return { name: 'Export', params: { roomId, from: 'recap' } };

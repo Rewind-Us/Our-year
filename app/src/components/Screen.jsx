@@ -44,7 +44,8 @@ export default function Screen({
       {backdrop ? <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>{backdrop}</View> : null}
       {showHeader ? <Header title={headerTitle} onBack={onBack} onClose={onClose} right={headerRight} /> : null}
       {scroll ? (
-        <ScrollView contentContainerStyle={[styles.content, !showHeader && styles.noHeader]} keyboardShouldPersistTaps="handled">
+        // 키보드가 올라오면 그만큼 여백을 두고, 쓰고 있는 입력 칸이 보이게 올려요(iOS, KAN-144).
+        <ScrollView contentContainerStyle={[styles.content, !showHeader && styles.noHeader]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           {heading}
           {children}
           {art ? <View style={[styles.art, { paddingBottom: Math.max(0, artGap - space.lg) }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{art}</View> : null}

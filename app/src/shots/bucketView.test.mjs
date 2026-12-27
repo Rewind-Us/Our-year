@@ -14,7 +14,7 @@ test('버킷 항목 설명은 분류, 처음 저장한 달, 저장 횟수로 만
   const item = { category_id: 'concert', first_saved_at: '2026-05-10T03:00:00Z', saved_count: 2 };
   assert.equal(bucketItemMeta(item, catalog), '문화생활, 5월에 2번 저장');
   assert.equal(bucketItemMeta({ ...item, saved_count: 1, category_id: null }, catalog), '5월에 저장');
-  assert.equal(bucketItemMeta({ first_saved_at: null, saved_count: 0 }, catalog), '직접 적었어요');
+  assert.equal(bucketItemMeta({ first_saved_at: null, saved_count: 0 }, catalog), '연결된 캡처가 없어요');
 });
 
 test('친구 줄은 같이 할 것과 새 제안을 먼저, 없으면 기다리는 수를 보여 준다', () => {

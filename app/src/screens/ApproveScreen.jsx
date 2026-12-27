@@ -9,6 +9,7 @@ import Screen from '../components/Screen';
 import { candidateItems, formatWhen, myPhoto, saveVisibility } from '../rooms/linkingView';
 import { useLinking } from '../rooms/useLinking';
 import { color } from '../theme';
+import { CARD_WIDTH } from '../photos/sizedSource';
 
 // 06 공개 승인
 // 같이 보낸 순간 후보에 들어간 내 사진만 보여 주고, 친구에게 보여 줄지 골라요.
@@ -84,7 +85,7 @@ export default function ApproveScreen({ navigation, route }) {
               onPress={() => toggle(p.id)}
               style={[small ? styles.tileSmall : styles.tile, !on && styles.tileOff]}
             >
-              <PhotoBox uri={p.uri} radius={small ? 10 : 14} style={StyleSheet.absoluteFill} />
+              <PhotoBox uri={p.uri} width={CARD_WIDTH} radius={small ? 10 : 14} style={StyleSheet.absoluteFill} />
               <View style={[styles.when, small && styles.whenSmall]}>
                 <Text style={[styles.whenText, small && styles.whenTextSmall]}>{small ? `${new Date(p.time).getMonth() + 1}월` : formatWhen(p.time).split(' 오')[0]}</Text>
               </View>

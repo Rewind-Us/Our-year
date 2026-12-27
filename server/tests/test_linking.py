@@ -18,7 +18,9 @@ from sqlalchemy import select
 from app import linking, worker
 from app.analysis import SubmittedPhoto
 from app.config import Settings, get_settings
+from app.main import app
 from app.models import MAX_CANDIDATES, Candidate, CandidatePhoto
+from app.storage import MemoryPhotoStorage, get_photo_storage
 from tests.test_photos import submit, upload
 from tests.test_retry_reselect import read_room
 
@@ -52,7 +54,8 @@ class ColorEngine:
         self.table = table or (lambda a, b: 0.9 if a == b else 0.3)
         self.prepared_counts: list[int] = []
 
-    def prepare(self, images):
+    def prepare(self, images, needs_glob=True):
+        self.needs_glob = needs_glob
         pairs = list(images)
         images = [image for image, _ in pairs]
         self.masks = [mask for _, mask in pairs]
@@ -134,6 +137,51 @@ def test_pipeline_decides_like_router(seed):
         if v == "ask" and owners[i] != owners[j] and label[i] != label[j]
     )
     assert sorted(tuple(sorted((a, b))) for a, b, _ in result.ask) == expected_ask
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_global_vectors_do_not_matter_up_to_eleven_photos(seed):
+    """KAN-142: 묶음이 top_k + 1 = 11장 이하면 모든 쌍을 비교해서, 전역 벡터를 0으로 넘겨도 결과가 같아요."""
+    from app.linking_v1 import pipeline
+
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(2, 12))
+    S = rng.uniform(0.3, 0.8, (n, n))
+    S = (S + S.T) / 2
+    photos = [pipeline.Photo(str(i), "ab"[i % 2], 0.0) for i in range(n)]
+    glob = rng.normal(size=(n, 16))
+    glob /= np.linalg.norm(glob, axis=1, keepdims=True)
+
+    results = [
+        pipeline.link(photos, g, lambda pairs: [S[i, j] for i, j in pairs], pipeline.load_config())
+        for g in (glob, np.zeros((n, 1)))
+    ]
+
+    assert results[0] == results[1]
+    assert results[0].stats["pairs_scored"] == n * (n - 1) // 2
+
+
+@pytest.mark.parametrize(("per_person", "needs_glob"), [((6, 5), False), ((6, 6), True)])
+def test_global_vectors_are_read_only_for_big_pools(per_person, needs_glob):
+    """12장부터 비슷한 10장만 추리느라 전역 벡터가 필요해요. 그 전에는 읽지 않아요(KAN-142)."""
+
+    class NoGlob(ColorPrepared):
+        glob = property(lambda self: pytest.fail("전역 벡터를 읽었어요"), lambda self, value: None)
+
+    class Engine(ColorEngine):
+        def prepare(self, images, needs_glob=True):
+            prepared = super().prepare(images, needs_glob)
+            return prepared if needs_glob else NoGlob(prepared.colors, prepared.table)
+
+    album, engine = Album(), Engine()
+    for user, count in zip(("wookyung", "minji"), per_person):
+        for k in range(count):
+            album.add(f"{user}{k}", user, "red" if k % 2 else "green", k)
+
+    drafts = find(album, engine)
+
+    assert engine.needs_glob is needs_glob
+    assert len(drafts) == 2
 
 
 # --- 후보 찾기 ---
@@ -304,6 +352,7 @@ def model_worker(monkeypatch, storage):
     monkeypatch.setenv("LINKING_ENGINE", "model")
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-key")
+    monkeypatch.setenv("R2_BUCKET", "")  # .env에 R2 설정이 있어도 테스트는 메모리 저장소만 써요.
     monkeypatch.setattr("app.storage._cached_storage", lambda *_: storage)
     engine = ColorEngine()
     linking.set_linking_engine(engine)
@@ -345,6 +394,30 @@ def test_worker_uses_model(client, full_room, wookyung, minji, model_worker, db_
     # (우경 초록 사진 두 장이 서로 더 닮아서 확인 질문 짝도 생기지 않아요.)
     assert photos == {mine[0], theirs[0]}
     assert candidate.match_kind == "same_scene"
+
+
+def test_worker_reads_new_photos_from_r2(
+    client, full_room, wookyung, minji, model_worker, storage, db_sessionmaker, monkeypatch
+):
+    """R2를 켜면 새 사진은 R2에만 있어요. 켜기 전에 올린 사진은 Supabase에 남아 있어요(KAN-146)."""
+    [old] = upload_colors(client, wookyung, full_room, [("red", "2026-07-04T12:00:00+09:00")])
+
+    r2 = MemoryPhotoStorage()
+    for name in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"):
+        monkeypatch.setenv(name, "test")
+    monkeypatch.setattr("app.storage._r2", lambda *_: r2)
+    get_settings.cache_clear()
+    settings = get_settings()
+    # API도 진짜 저장소 고르기를 그대로 써요. 진짜 R2와 Supabase만 메모리로 바꿨어요.
+    monkeypatch.setitem(app.dependency_overrides, get_photo_storage, lambda: get_photo_storage(settings))
+    [new] = upload_colors(client, minji, full_room, [("red", "2026-07-04T12:10:00+09:00")])
+    assert len(r2.files) == 1 and len(storage.files) == 1
+
+    submit(client, wookyung, full_room, [old])
+    submit(client, minji, full_room, [new])
+    assert worker.run_once(db_sessionmaker, settings) is True
+
+    assert read_room(client, wookyung, full_room)["status"] == "reviewing"
 
 
 def test_worker_model_no_match_means_no_candidates(client, full_room, wookyung, minji, model_worker, db_sessionmaker):

@@ -1,5 +1,4 @@
-import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAuthorizationHeaders } from '../api/client';
@@ -7,10 +6,11 @@ import { getAllShots, getShotCategories } from '../api/shots';
 import Button from '../components/Button';
 import { FormMessage } from '../components/FieldGroup';
 import Header from '../components/Header';
+import ShotImage from '../components/ShotImage';
 import SketchBorder from '../components/SketchBorder';
 import Snow from '../components/Snow';
-import { API_URL, DEMO_MODE } from '../config';
-import { categoryOfShot, groupSameTitle, savedMonth, shotStatusText, shotTitle } from '../shots/shotView';
+import { DEMO_MODE } from '../config';
+import { categoryOfShot, groupSameTitle, savedMonth, shotPollMs, shotStatusText, shotTitle } from '../shots/shotView';
 import { CATEGORY_RESPONSE, getMockShots } from '../shots/shotsMock';
 import { useShotQuery } from '../shots/useShotQuery';
 import { color } from '../theme';
@@ -29,61 +29,31 @@ async function loadCategoryView(options) {
   return { catalog, shots, authorization: headers.Authorization };
 }
 
-function thumbSource(shot, authorization, attempt) {
-  const path = `/shots/${encodeURIComponent(shot.shot_id)}/preview`;
-  if (!authorization || shot.preview_url !== path) return null;
-  const retry = attempt ? `&try=${attempt}` : '';
-  return { uri: `${API_URL}${path}?width=${THUMB_WIDTH}${retry}`, headers: { Authorization: authorization } };
-}
+const categoryPollMs = (data) => shotPollMs(data.shots);
 
-// 썸네일을 한꺼번에 많이 부르면 서버가 잠깐 바빠서(503) 실패할 수 있어요. 조금 기다렸다가 다시 불러요.
-const RETRY_DELAYS_MS = [1500, 4000, 10000];
-
-// 진짜 캡처 그림을 보여 줘요. 예시 모드이거나 끝내 그림을 못 받으면 캡처 모양 자리표시를 그려요.
+// 그림을 못 받으면 캡처 모양 자리표시를 그려요.
 function Thumb({ shot, index, authorization }) {
-  const [attempt, setAttempt] = useState(0);
-  const [waiting, setWaiting] = useState(false);
-  const failed = attempt > RETRY_DELAYS_MS.length;
-  useEffect(() => {
-    if (!waiting) return undefined;
-    const timer = setTimeout(() => {
-      setWaiting(false);
-      setAttempt((n) => n + 1);
-    }, RETRY_DELAYS_MS[attempt] ?? 0);
-    return () => clearTimeout(timer);
-  }, [waiting, attempt]);
-  const source = thumbSource(shot, authorization, attempt);
-  if (source && !failed) {
-    return (
-      <View style={[styles.thumb, styles.thumbImageWrap]} accessible={false}>
-        {waiting ? null : (
-          <Image
-            key={attempt}
-            source={source}
-            cachePolicy="memory"
-            contentFit="cover"
-            contentPosition="top"
-            recyclingKey={`${shot.shot_id}-${attempt}`}
-            onError={() => (attempt < RETRY_DELAYS_MS.length ? setWaiting(true) : setAttempt(RETRY_DELAYS_MS.length + 1))}
-            style={styles.thumbImage}
-          />
-        )}
-      </View>
-    );
-  }
   return (
-    <View style={[styles.thumb, { backgroundColor: TONES[index % 4] }]} accessible={false}>
-      <View style={[styles.bar, { width: '40%', height: 4 }]} />
-      <View style={[styles.block, { height: HEIGHTS[index % 4] }]}><SketchBorder corner={9} /></View>
-      <View style={[styles.bar, { width: '86%' }]} />
-      <View style={[styles.bar, { width: '62%' }]} />
-    </View>
+    <ShotImage
+      shot={shot}
+      authorization={authorization}
+      width={THUMB_WIDTH}
+      style={[styles.thumb, styles.thumbImageWrap]}
+      fallback={(
+        <View style={[styles.thumb, { backgroundColor: TONES[index % 4] }]} accessible={false}>
+          <View style={[styles.bar, { width: '40%', height: 4 }]} />
+          <View style={[styles.block, { height: HEIGHTS[index % 4] }]}><SketchBorder corner={9} /></View>
+          <View style={[styles.bar, { width: '86%' }]} />
+          <View style={[styles.bar, { width: '62%' }]} />
+        </View>
+      )}
+    />
   );
 }
 
 export default function ShotCategoryScreen({ navigation, route }) {
   const [cat, setCat] = useState(route.params?.cat ?? null);
-  const { data, error, reload } = useShotQuery(loadCategoryView, !DEMO_MODE);
+  const { data, error, reload } = useShotQuery(loadCategoryView, !DEMO_MODE && categoryPollMs);
   const catalog = data?.catalog ?? { items: [], retired: [] };
   const current = cat === null ? null : categoryOfShot(catalog, cat);
   const categories = data ? [...catalog.items].sort((a, b) => a.order - b.order) : [];
@@ -155,7 +125,8 @@ const styles = StyleSheet.create({
   head: { paddingHorizontal: 20 },
   eyebrow: { marginTop: 8, marginBottom: 4, fontSize: 15, color: color.muted },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.8, color: color.text },
-  tabsWrap: { flexGrow: 0 },
+  // 아래 목록이 길어도 칩 줄이 눌려 잘리지 않게 해요(KAN-144).
+  tabsWrap: { flexGrow: 0, flexShrink: 0 },
   // 손그림 테두리가 칩 바깥으로 조금 나와서 위아래 여백을 넉넉히 둬요(아래가 잘려 보였어요).
   tabs: { gap: 6, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10, alignItems: 'center' },
   tab: { minHeight: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: color.soft, justifyContent: 'center' },
@@ -166,8 +137,7 @@ const styles = StyleSheet.create({
   row: { gap: 8, marginBottom: 14 },
   card: { flex: 1, maxWidth: '33.3%', gap: 6 },
   thumb: { height: 196, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 6 },
-  thumbImageWrap: { padding: 0, overflow: 'hidden', backgroundColor: '#EFEFF4' },
-  thumbImage: { flex: 1 },
+  thumbImageWrap: { paddingVertical: 0, paddingHorizontal: 0 },
   bar: { height: 5, borderRadius: 3, backgroundColor: '#D1D1D6' },
   block: { borderRadius: 8, backgroundColor: '#E0E0E5' },
   cardText: { gap: 1 },

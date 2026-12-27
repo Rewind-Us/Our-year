@@ -5,6 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { SketchLine } from '../components/SketchCard';
 import { leaveRoom } from '../api/endpoints';
 import { DEMO_MODE } from '../config';
+import { forgetSubmittedPhotos } from '../photos/submittedPhotos';
 import { clearLinking } from '../rooms/linkingMock';
 import { removeRoom } from '../rooms/roomStore';
 import { color, space } from '../theme';
@@ -49,6 +50,7 @@ export default function AlbumMenuScreen({ navigation, route }) {
     }
     await removeRoom(roomId);
     await clearLinking(roomId);
+    await forgetSubmittedPhotos(roomId);
     setConfirm(false);
     navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   };

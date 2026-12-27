@@ -6,12 +6,8 @@ export function categoryOfShot(catalog, categoryId) {
     ?? catalog.items.find((item) => item.category_id === 'other');
 }
 
-// 캡처 화면에서 숨긴 캡처 버튼 위에 보여 줄 안내예요. visible은 숨기지 않은 캡처 수예요(분석 중인 것도 세요).
-export function hiddenShotsNote(visible) {
-  return visible
-    ? '관련 없어 보이는 캡처는 숨겨 뒀어요.'
-    : '담을 만한 캡처가 없어 모두 숨겨 뒀어요.';
-}
+// 보이는 캡처가 하나도 없을 때(분석 중인 것도 세요) 캡처 화면에 보여 줄 안내예요.
+export const ALL_HIDDEN_NOTE = '담을 만한 캡처가 없어 모두 숨겨 뒀어요.';
 
 export function shotStatusText(shot) {
   switch (shot.status) {
@@ -20,6 +16,21 @@ export function shotStatusText(shot) {
     case 'failed': return '분석에 실패했어요.';
     default: return '';
   }
+}
+
+const isPending = (shot) => shot.status === 'queued' || shot.status === 'analyzing';
+export const pendingShots = (shots) => shots.filter(isPending);
+
+// 목록을 몇 ms 뒤에 다시 받을지예요. 분석 중인 캡처가 없으면 0(다시 받지 않음)이에요(KAN-144).
+// 캡처가 많으면 한 번에 여러 쪽을 받아야 해서 덜 자주 물어봐요.
+export function shotPollMs(shots) {
+  if (!shots.some(isPending)) return 0;
+  return shots.length > 300 ? 15000 : 5000;
+}
+
+// 한 번에 다시 분석할 수 있는 캡처예요(KAN-141). 서버에 이미지가 없는 캡처는 휴대폰이 글자를 다시 읽을 수 있을 때만 돼요.
+export function retriableShots(shots, canReadText) {
+  return shots.filter((shot) => shot.status === 'failed' && Boolean(shot.preview_url || canReadText));
 }
 
 const PAIRS = { '[': ']', '(': ')', '<': '>', '「': '」', '『': '』', '"': '"', "'": "'", '“': '”', '‘': '’', '{': '}' };
@@ -82,6 +93,14 @@ export function groupSameTitle(shots) {
   }
   return cards;
 }
+
+// 관심사 카드에 보여 줄 캡처예요. 같은 제목은 한 번만, 분석이 끝난 것부터 골라요.
+export function coverShots(shots, limit = 2) {
+  const cards = groupSameTitle(shots).map((card) => card.shot);
+  const ready = cards.filter((shot) => shot.status === 'done');
+  return [...ready, ...cards.filter((shot) => shot.status !== 'done')].slice(0, limit);
+}
+
 export const savedMonth = (shot) => new Date(shot.saved_at).getMonth() + 1;
 
 // 머리말 숫자예요. 목록은 30장씩 받아서, 캡처 탭이 알려 준 전체 수에서 되돌린 수를 빼요.

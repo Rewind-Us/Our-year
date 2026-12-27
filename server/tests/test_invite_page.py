@@ -54,3 +54,20 @@ def test_app_site_association(client, monkeypatch):
 def test_invite_pages_are_not_in_api_docs(client):
     paths = client.get("/openapi.json").json()["paths"]
     assert "/i/{invite_code}" not in paths
+
+
+def test_invite_page_has_preview_image(client, room):
+    response = client.get(f"/i/{room['invite_code']}")
+    assert 'og:image" content="http://testserver/og-image.png"' in response.text
+    image = client.get("/og-image.png")
+    assert image.status_code == 200
+    assert image.headers["content-type"] == "image/png"
+
+
+def test_invite_page_tells_android_it_is_iphone_only(client, room):
+    ua = "Mozilla/5.0 (Linux; Android 15; SM-S928N) AppleWebKit/537.36 KAKAOTALK"
+    response = client.get(f"/i/{room['invite_code']}", headers={"User-Agent": ua})
+    assert response.status_code == 200
+    assert "아직 아이폰만 돼요" in response.text
+    assert "앱 설치하고 방 들어가기" not in response.text
+    assert 'og:image"' in response.text

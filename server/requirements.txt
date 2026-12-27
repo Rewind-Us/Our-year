@@ -14,5 +14,9 @@ numpy==2.5.3
 # Supabase Storage API 호출(테스트의 TestClient도 써요).
 httpx==0.29.0
 
+# 서버 오류 자동 알림(app/monitoring.py, KAN-86). SENTRY_DSN이 있을 때만 켜져요.
+# 2.x와 3.x는 개인정보 기본값이 달라요. 버전을 올리면 tests/test_monitoring.py를 꼭 확인해요.
+sentry-sdk==3.1.0
+
 # 테스트
 pytest==9.2.0

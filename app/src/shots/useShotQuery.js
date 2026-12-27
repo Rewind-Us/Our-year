@@ -1,13 +1,18 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-const POLL_MS = 5000;
+const CHECK_MS = 5000;
 
-export function useShotQuery(load, poll = true) {
+// 화면에 들어올 때 한 번 불러와요. poll은 받은 내용으로 「몇 ms 뒤에 다시 받을지」를 정하는 함수예요(0이면 다시 받지 않아요).
+// 처음부터 불러오지 못했거나 마지막 요청이 실패했으면 5초 뒤에 다시 해 봐요. poll이 false면 한 번만 불러와요.
+export function useShotQuery(load, poll = false) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const pending = useRef(null);
   const focused = useRef(false);
+  // 다시 받을지는 화면에서 바꾼 내용(다시 분석 등)까지 반영한 값으로 정해요.
+  const latest = useRef({ data: null, error: null });
+  useEffect(() => { latest.current = { data, error }; }, [data, error]);
 
   const reload = useCallback(async () => {
     if (!focused.current) return;
@@ -37,11 +42,17 @@ export function useShotQuery(load, poll = true) {
     focused.current = true;
     let active = true;
     let timer;
-    const refresh = async () => {
-      await reload();
-      if (active && poll) timer = setTimeout(refresh, POLL_MS);
+    const waitMs = () => {
+      const { data: shown, error: failed } = latest.current;
+      return shown && !failed ? poll(shown) : CHECK_MS;
     };
-    refresh();
+    const tick = async () => {
+      if (waitMs()) await reload();
+      if (active) timer = setTimeout(tick, waitMs() || CHECK_MS);
+    };
+    reload().then(() => {
+      if (active && poll) timer = setTimeout(tick, waitMs() || CHECK_MS);
+    });
     return () => {
       active = false;
       focused.current = false;

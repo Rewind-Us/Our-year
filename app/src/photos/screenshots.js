@@ -2,10 +2,14 @@ import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Platform } from 'react-native';
-import { uploadShot } from '../api/shots';
+import { uploadShot, uploadShotText } from '../api/shots';
+import { shotTextBody, toShotText } from '../shots/shotText';
 import { formFile } from './formFile';
+import { shotOcr } from './shotOcr';
 
 export const CAN_READ_SCREENSHOTS = Platform.OS === 'ios';
+// 아이폰이 글자를 직접 읽을 수 있으면 글자만 올려요(KAN-128). 읽는 모듈이 없는 옛 빌드만 이미지를 올려요.
+export const CAN_READ_SHOT_TEXT = Boolean(shotOcr);
 const SHOT_MAX_EDGE = 2560;
 const MAX_BYTES = 5 * 1024 * 1024;
 const FILE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic' };
@@ -61,7 +65,20 @@ function send(asset, file, type, name, signal) {
   return uploadShot(form, { signal });
 }
 
+// 사진첩 ID로 캡처를 찾아 글자를 읽어요. 다시 분석할 때도 써요.
+export async function readShotText(id) {
+  try {
+    return toShotText(await shotOcr.readText(id));
+  } catch (err) {
+    throw new Error(err.code === 'ERR_SHOT_NOT_FOUND'
+      ? '사진첩에서 이 캡처를 찾지 못했어요. 제목을 직접 적어 주세요.'
+      : '캡처의 글자를 읽지 못했어요. 다시 시도해 주세요.');
+  }
+}
+
 export async function uploadScreenshot(asset, signal) {
+  // 글자를 읽을 수 있는데 실패한 캡처는 이미지로 대신 올리지 않아요. 이미지를 보내지 않는다고 안내했어요.
+  if (CAN_READ_SHOT_TEXT) return uploadShotText(shotTextBody(asset, await readShotText(asset.id)), { signal });
   const info = await MediaLibrary.getAssetInfoAsync(asset, { shouldDownloadFromNetwork: true });
   const uri = info.localUri ?? info.uri;
   if (!uri) throw new Error('캡처 파일을 열지 못했어요.');

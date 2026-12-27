@@ -18,6 +18,7 @@ import { seedYearbookTestBook, YEARBOOK_TEST_IMAGES, YEARBOOK_TEST_ROOM, YEARBOO
 import { groupYearPhotos, loadYear, pickForMonth } from '../photos/library';
 import { cameraPhotos, withoutScreenshots } from '../photos/screenshotFilter';
 import { useYearbookScorer } from '../photos/nimaForYearbook';
+import { readYearbookFavorite } from '../photos/yearbookFavorite';
 import { albumPage, applyYearbookProposals, approvedYearbookLinks, blankYearbook, mergeYearbookRecommendations, reconcileYearbook, resolveYearbookPage, undoYearbookLink, YEARBOOK_MONTHS, yearbookProposals } from '../photos/yearbookBook';
 import { fillYearbookMonths, pickYearbookPhoto, YEARBOOK_RECOMMENDATION_COUNT } from '../photos/yearbookPicking';
 import { useYearbookPerformance, yearbookPerformanceLine, yearbookTimingSources } from '../photos/yearbookPerformance';
@@ -41,6 +42,7 @@ const EMPTY_BOOK = blankYearbook();
 const emptyMessages = {
   pending: '이 달의 사진을 고르는 중이에요',
   no_photos: '이 달은 사진이 없어요',
+  all_filtered: '이 달은 필터를 통과한 사진이 없어요. 직접 사진을 골라 주세요.',
   below_quality_threshold: '이 달에 화질 기준을 통과한 사진이 없어요',
   unavailable: '이 달은 사진을 확인할 수 없어요',
   no_permission: '사진 접근을 허용하면 이 달을 채울 수 있어요',
@@ -54,17 +56,17 @@ export default function YearbookScreen({ navigation, route }) {
   const linking = useLinking(testRoomOpen ? null : roomId, { poll: true, tickMs: 1000 });
   const { now, loaded, myName, friendName } = linking;
   const { session, me } = useAuth();
-  const { loadScorer, loadPersonDetector, modelView } = useYearbookScorer();
+  const { loadScorer, loadClassifier, modelView } = useYearbookScorer();
   const rankMonthPhotos = useCallback(async (photos, isCancelled) => {
     const score = await loadScorer().catch(() => null);
     if (!score || isCancelled()) return [];
-    const detectPerson = loadPersonDetector ? await loadPersonDetector().catch(() => null) : null;
+    const classify = loadClassifier ? await loadClassifier().catch(() => null) : null;
     // 사진 바꾸기 화면의 「추천 사진」에도 캡처와 저장한 그림은 넣지 않아요(KAN-122).
     const result = await pickYearbookPhoto(cameraPhotos(photos), score, isCancelled, undefined, {
-      detectPerson, rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
+      classify, rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
     });
     return result?.candidates ?? [];
-  }, [loadScorer, loadPersonDetector]);
+  }, [loadScorer, loadClassifier]);
   const year = TARGET_YEAR;
   const fixture = useMemo(() => testRoomOpen ? yearbookTestRoom(year, YEARBOOK_TEST_IMAGES, { scenario, revokedMonth })
     : null, [testRoomOpen, year, scenario, revokedMonth]);
@@ -199,7 +201,8 @@ export default function YearbookScreen({ navigation, route }) {
           confirmedMonths,
           loadMonth: async (month) => photosByMonth.get(month) ?? [],
           loadScorer,
-          loadPersonDetector,
+          loadClassifier,
+          readFavorite: readYearbookFavorite,
           pickFallback: pickForMonth,
           rankLimit: YEARBOOK_RECOMMENDATION_COUNT,
           onMonth: (month, result) => {
@@ -252,7 +255,7 @@ export default function YearbookScreen({ navigation, route }) {
     return () => {
       alive = false;
     };
-  }, [loaded, linksKey, linksKnown, personalFirst, scan, storeKey, year, loadScorer, loadPersonDetector,
+  }, [loaded, linksKey, linksKnown, personalFirst, scan, storeKey, year, loadScorer, loadClassifier,
     selection, picking, fixture, revokedMonth, failMeasurement, completeMeasurement]);
 
   useEffect(() => {
@@ -419,6 +422,14 @@ export default function YearbookScreen({ navigation, route }) {
             ? <Button label="방으로 돌아가기" variant="secondary" onPress={returnToRoom} />
             : <Button label="앨범으로" variant="secondary" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })} />}
         </>
+      ) : !roomId && videoParams().videoPages.length ? (
+        // 친구 없이 만든 이어북도 영상으로 저장하고 공유해요(KAN-144).
+        <Button disabled={!bookReady} onPress={() => navigation.navigate('Export', { from: 'yearbook', ...storyCover(), ...videoParams() })}>
+          <View style={styles.shareRow}>
+            <Icon paths={UPLOAD} size={18} stroke={bookReady ? color.onPrimary : color.muted} />
+            <Text style={[styles.shareLabel, !bookReady && { color: color.muted }]}>{bookReady ? '공유하기' : '사진을 고르는 중이에요'}</Text>
+          </View>
+        </Button>
       ) : null}
     >
       {modelView}
@@ -662,6 +673,9 @@ export default function YearbookScreen({ navigation, route }) {
           onPress={() => canAskAgain ? setScan((value) => value + 1) : Linking.openSettings().catch(() => {})}
         />
       ) : null}
+      {Object.values(album).some((result) => result.classifierUnavailable)
+        ? <Text style={styles.loading}>일부 달은 문서나 화면을 찍은 사진을 거르지 못하고 골랐어요.</Text>
+        : null}
       {Object.values(album).some((result) => result.status === 'fallback')
         ? <Text style={styles.loading}>이 환경에서는 촬영일을 기준으로 사진을 골랐어요.</Text>
         : null}

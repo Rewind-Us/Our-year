@@ -32,7 +32,9 @@ def stored_paths(session: Session) -> list[tuple[str, str]]:
         rows.append((path, content_type))
         if mask:
             rows.append((mask, "image/png"))
-    rows.extend(session.execute(select(Shot.storage_path, Shot.content_type)).tuples())
+    # 아이폰이 글자만 올린 캡처(KAN-128)는 파일이 없어요.
+    shots = select(Shot.storage_path, Shot.content_type).where(Shot.storage_path.is_not(None))
+    rows.extend((path, content_type) for path, content_type in session.execute(shots))
     return rows
 
 
