@@ -1,6 +1,6 @@
 # 잇기 구현 상세
 
-두 사람이 각자 고른 사진에서 함께 있었던 순간을 찾는 기능이에요. README의 [Challenge 01, 02](../../README.md#05-engineering-challenges)를 자세히 풀어 둔 문서예요. API 요청과 응답은 [잇기 API 계약](../linking-api.md), 모델 학습과 가중치는 [잇기 모델 카드](../../ml/linking/v1/README.md)에 있어요.
+두 사람이 각자 고른 사진에서 함께 있었던 순간을 찾는 기능이에요. README의 [2-1. 잇기](../../README.md#2-1-잇기-다른-방향에서-찍은-같은-장소-알아보기)와 [3-4. GPU 없는 효율](../../README.md#3-4-gpu-없는-효율)를 자세히 풀어 둔 문서예요. API 요청과 응답은 [잇기 API 계약](../linking-api.md), 모델 학습과 가중치는 [잇기 모델 카드](../../ml/linking/v1/README.md)에 있어요.
 
 ## 사용자 흐름
 
