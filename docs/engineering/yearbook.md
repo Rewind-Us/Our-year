@@ -1,6 +1,6 @@
 # 이어북 구현 상세
 
-열두 달을 대표 사진 한 장씩으로 채우고 영상으로 내보내는 기능이에요. README의 [Challenge 03](../../README.md#05-engineering-challenges)을 자세히 풀어 둔 문서예요. 측정 원본은 [이어북 성능 기록](../yearbook-performance.md), Python 기준선은 [추천 기준선](../../ml/picking/README.md)에 있어요.
+열두 달을 대표 사진 한 장씩으로 채우고 영상으로 내보내는 기능이에요. README의 [2-2. 이어북](../../README.md#2-2-이어북-보기-좋은-사진과-기억할-사진-구분하기)을 자세히 풀어 둔 문서예요. 측정 원본은 [이어북 성능 기록](../yearbook-performance.md), Python 기준선은 [추천 기준선](../../ml/picking/README.md)에 있어요.
 
 이어북은 1년치 사진첩 전체를 봐야 해서, **사진을 서버에 올리지 않고 휴대폰 안에서** 처리해요.
 

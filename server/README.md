@@ -335,11 +335,11 @@ GET /me
 - `POST /shots/text`는 아이폰이 읽은 글자만 받아요(KAN-128). JSON으로 `client_shot_id`, `ocr`(`w`, `h`, `lines`), `consent=true`, 선택 `captured_at`을 보내요. 이미지가 없어서 `storage_path`와 `preview_url`이 비어 있고, 분석이 끝나면(성공, 실패, 시간 초과) `ocr`을 지워요. 다시 분석할 때는 `ocr`을 다시 보내요. 옛 앱의 `POST /shots`도 그대로 받아요. 글자를 읽는 조건은 [캡처 API 계약](../docs/shots-api.md#글자만-올리기-post-shotstext-kan-128)에 있어요.
 - `GET /shots`는 최근 저장 시각부터 보여 줘요. 숨김까지 보려면 `include_hidden=true`, 숨긴 캡처만 보려면 `hidden_only=true`를 보내요. `limit`과 응답의 `next_cursor`로 다음 페이지를 받아요. `GET /shots/{shot_id}`는 캡처 하나를 돌려줘요.
 - `PATCH /shots/{shot_id}`로 `user_title`, `user_activity`, `user_restored`, `decision`을 저장해요. 제목과 활동은 공백을 지운 뒤 200자까지 받고 빈 값은 `null`로 저장해요. `display_title`은 사용자 제목, 모델 대상, 모델 활동 순으로 고르고 모두 비었으면 `null`이에요.
-- 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD` 이상이면(비우면 모델 버전 기본값: final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77) `model_hidden=true`예요. gp2-v1은 제목을 못 찾은 캡처(`target` 없음)도 숨겨요(KAN-130). 사용자가 복구하면 목록에 다시 보여요.
+- 모델 결과를 저장할 때 `p_skip`이 `SHOT_HIDE_THRESHOLD` 이상이면(비우면 모델 버전 기본값: final-ens-v1 0.38, n2-v1 0.59, gp2-v1 0.77, d5-v1 0.51) `model_hidden=true`예요. gp2-v1과 d5-v1은 제목을 못 찾은 캡처(`target` 없음)도 숨겨요(KAN-130). 사용자가 복구하면 목록에 다시 보여요.
 - `POST /shots/{shot_id}/analysis/retry`는 `failed` 캡처만 `queued`로 돌려요(다른 상태는 409). 사용자 수정, 결정과 복구는 분석을 다시 해도 유지돼요. 업로드와 재시도는 캡처와 대기 작업을 함께 저장해요.
 - 워커가 작업을 가져가면 캡처 상태는 `analyzing`이 돼요. 분석에 성공하면 `done`, 실패하면 `failed`와 오류 코드가 저장돼요. 대기와 분석 제한은 각각 기본 1시간과 10분이고, 워커가 다음 작업을 가져가기 전과 캡처 조회 및 재시도에서 검사해요.
 - `SHOT_ANALYZER=mock`(기본값)은 Storage에서 읽은 이미지 바이트와 저장 시각, 이미지 형식을 분석기에 넘겨 가상 결과를 저장해요. 같은 이미지 바이트에서 같은 결과가 나와요.
-- `SHOT_ANALYZER=model`은 캡처 모델(`app/shot_model/`, KAN-60)을 써요. 버전은 `SHOT_MODEL_VERSION`으로 골라요: `final-ens-v1`(기본, 줄 고르기 모델 세 개) `n2-v1`(한 줄 입력 모델 다섯 개, KAN-124) 또는 `gp2-v1`(n2-v1 입력에 제목 구간을 통째로 점수 매기는 머리, 다섯 개, KAN-130). 버전을 바꾸면 `download_shot_model`로 그 버전 파일을 받아요. 분석 워커에서만 켜고, 다음 순서로 준비해요. 파일이 없거나 버전이 다르면 `shot_model_not_configured`로 실패해요.
+- `SHOT_ANALYZER=model`은 캡처 모델(`app/shot_model/`, KAN-60)을 써요. 버전은 `SHOT_MODEL_VERSION`으로 골라요: `final-ens-v1`(기본, 줄 고르기 모델 세 개) `n2-v1`(한 줄 입력 모델 다섯 개, KAN-124), `gp2-v1`(n2-v1 입력에 제목 구간을 통째로 점수 매기는 머리, 다섯 개, KAN-130), `d5-v1`(gp2-v1과 같은 구조, 새 사이트 화면으로 학습, 운영 모델, KAN-145). 버전을 바꾸면 `download_shot_model`로 그 버전 파일을 받아요. 분석 워커에서만 켜고, 다음 순서로 준비해요. 파일이 없거나 버전이 다르면 `shot_model_not_configured`로 실패해요.
   1. `python -m pip install -r requirements.txt -r requirements-model.txt`
   2. `.env`에 `SHOT_MODEL_DIR`(모델을 둘 폴더)과 비공개 저장소를 읽을 수 있는 `HF_TOKEN`을 적고 `python -m scripts.download_shot_model`(약 170MB, 커밋 해시 고정, sha256 확인)
   3. `python -m scripts.check_shot_model`로 가상 캡처의 결과, 시간, 메모리 확인. 이때 RapidOCR이 글자 읽기 모델(약 18MB)을 설치 폴더에 받아요.
