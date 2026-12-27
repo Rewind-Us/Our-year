@@ -36,8 +36,8 @@ flowchart LR
 | `our-year-api` | `server/fly.toml` | `server/Dockerfile` | shared-cpu-1x, 512MB | `https://our-year-api.fly.dev` | 앱 요청이 오면 Fly가 켬, 몇 분 조용하면 멈춤 | 켜진 시간만 (항상 켜면 약 $5) |
 | `our-year-worker` | `server/fly.worker.toml` | `server/Dockerfile.worker` | shared-cpu-2x(공유 CPU 2개), 4GB, 3대 | 없음 | API가 작업을 넣을 때 멈춘 기계를 모두 켬, 곧 잇기 분석이 올 것 같으면 1대만 미리 켬(KAN-142), 줄이 5분 비면 각자 끝남 | 켜진 시간만 (공유 CPU라 전용보다 훨씬 쌈) |
 
-- **베타 예상: 월 약 $1~3.** 예: 방 100개 x (분석 1분 + 기다림 5분) = 약 10시간 x 시간당 약 $0.045 ≈ $0.5, API 몇 시간, 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.3. **Fly에는 무료 사용량이나 월 구독료가 없어요**(2026-12 확인, 새 조직은 쓴 만큼 카드 청구).
-- 계산 근거(2026-10 가격): shared-cpu-1x 512MB 월 $3.69, shared-cpu-2x 4GB 월 약 $25.4(CPU $1.39 + RAM 4GB x $6), 도쿄 약 1.3배 → API 약 $4.8, 워커 약 $33. 멈춘 기계는 디스크(rootfs)값 GB당 월 $0.15만 내요.
+- **베타 예상: 월 약 $1~3.** 예: 방 100개를 따로따로 분석하면 방마다 워커 1대가 분석 1분, 3대가 모두 기다림 5분씩 켜져요. 약 27시간 x 시간당 $0.0461 ≈ $1.2, 멈춘 워커 3대의 디스크(이미지 약 2GB, GB당 월 $0.15) 약 $0.9, API 몇 시간이에요. 캡처 분석은 넣지 않았어요. Fly Free 플랜은 카드를 등록하면 매달 $5까지 무료지만, 이 추정은 무료 사용량을 빼기 전 값이에요(2026-12-27 가격표 확인).
+- 계산 근거(2026-12-26 가격 기준, 10월과 같음): 도쿄에서 shared-cpu-1x 512MB 월 $4.83, shared-cpu-2x 4GB 월 $33.21이에요(12/27 가격표에서 다시 확인). 멈춘 기계는 디스크(rootfs)값 GB당 월 $0.15만 내요.
 
 ### 정말 꺼져 있는지 확인하기
 
@@ -102,7 +102,7 @@ curl.exe https://our-year-api.fly.dev/health
 | Render | 싱가포르 | $85 (2 CPU, 4GB) | 자동 | 1 CPU 2GB($25)는 메모리 부족. 꺼 두기 없음 |
 | AWS Lightsail | 도쿄 | $24 (2 vCPU 버스트, 4GB) | 직접(Caddy + 도메인) | 가장 싼 고정 요금, 서버 관리 직접 |
 
-출처: [Fly.io](https://fly.io/docs/about/pricing/)(도쿄는 1.308배, 2026-10 RAM GB당 $6, [2026 가격 변경](https://fly.io/pricing-update/)), [Render](https://render.com/pricing), [Lightsail](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)
+출처: [Fly.io](https://fly.io/docs/about/pricing/)(도쿄는 1.308배, 2026-12 RAM GB당 $6, [2026 가격 변경](https://fly.io/pricing-update/)), [Render](https://render.com/pricing), [Lightsail](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)
 
 - **맥미니는 베타 테스트에만 써요.** 출시용 워커는 위 클라우드에서 돌려요(집 인터넷, 전원, 보안 때문에).
 
